@@ -10,4 +10,4 @@ integration/context/tars/mz1562.tar.gz
 integration/context/tars/mz1562_symlink.tar
 # differential fuzzer run logs and findings (local, not committed)
 integration/fuzz-out/
-fuzz-out/
+fuzz-out*/
