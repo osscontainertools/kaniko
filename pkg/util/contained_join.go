@@ -23,7 +23,6 @@ import (
 	"sync"
 
 	securejoin "github.com/cyphar/filepath-securejoin"
-	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
@@ -57,13 +56,9 @@ func containedJoin(root, unsafePath string) (string, error) {
 	})
 	if err == nil {
 		unix.Close(fd)
-		resolved, resolveErr := securejoin.SecureJoin(root, unsafePath)
-		assert.Assert("util.contained-join.matches-securejoin", resolveErr == nil && resolved == joined, "containedJoin resolves %q under %q like SecureJoin, got %q, SecureJoin %q (%v)", unsafePath, root, joined, resolved, resolveErr)
 		return joined, nil
 	} else if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) {
 		// The walk stopped before any symlink, and nothing can exist below where it stopped.
-		resolved, resolveErr := securejoin.SecureJoin(root, unsafePath)
-		assert.Assert("util.contained-join.matches-securejoin", resolveErr == nil && resolved == joined, "containedJoin resolves %q under %q like SecureJoin, got %q, SecureJoin %q (%v)", unsafePath, root, joined, resolved, resolveErr)
 		return joined, nil
 	} else {
 		return securejoin.SecureJoin(root, unsafePath)

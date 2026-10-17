@@ -312,9 +312,6 @@ type ruleUsage struct {
 }
 
 func ReportHints(files []string, source HintSource, from string, env []string, workdir string) {
-	if !config.FF.LayerHints {
-		return
-	}
 	origin := ""
 	switch source {
 	case SourceStage:

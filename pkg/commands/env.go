@@ -56,7 +56,7 @@ func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	if err != nil {
 		return err
 	}
-	if kConfig.FF.LayerHints && !e.cmd.Unset {
+	if !e.cmd.Unset {
 		for _, keyVal := range newEnvs {
 			key, err := util.ResolveEnvironmentReplacement(keyVal.Key, replacementEnvs, false)
 			if err != nil {
