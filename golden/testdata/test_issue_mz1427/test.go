@@ -47,32 +47,12 @@ var Tests = types.GoldenTests{
 			Plan: "fetch_reproducible",
 		},
 		{
-			Args: []string{"--destination=registry.example.com/team/app:1", "--reproducible"},
-			Env:  map[string]string{"FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS": "0"},
-			Plan: "fetch_reproducible",
-		},
-		{
 			Args: []string{"--no-push", "--reproducible"},
 			Plan: "fetch_reproducible_no_push",
 		},
 		{
 			Args: []string{"--destination=registry.example.com/team/app:1", "--registry-map=registry.example.com=mirror.example.com"},
 			Plan: "fetch_registry_map",
-		},
-		{
-			Args: []string{"--destination=registry.example.com/team/app:1"},
-			Env:  map[string]string{"FF_KANIKO_CROSS_REPO_MOUNT": "0"},
-			Plan: "stream",
-		},
-		{
-			Args: []string{"--destination=other.example.com/team/app:1"},
-			Env:  map[string]string{"FF_KANIKO_CROSS_REPO_MOUNT": "0"},
-			Plan: "fetch_other_registry",
-		},
-		{
-			Args: []string{"--destination=registry.example.com/team/app:1", "--image-format=oci"},
-			Env:  map[string]string{"FF_KANIKO_CROSS_REPO_MOUNT": "0"},
-			Plan: "stream_image_format",
 		},
 	},
 }

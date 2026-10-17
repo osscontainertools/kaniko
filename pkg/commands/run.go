@@ -39,7 +39,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/seccomp"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
-	otiai10Cpy "github.com/otiai10/copy"
 	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/otel/attribute"
 )
@@ -115,7 +114,7 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 				defer assignIfNil(&reterr, func() error {
 					return swapDir(m.Target, cacheDir)
 				})
-				if kConfig.FF.LayerHints && filepath.Clean(m.Target) == "/var/cache/apk" {
+				if filepath.Clean(m.Target) == "/var/cache/apk" {
 					mount, err := filepath.EvalSymlinks(m.Target)
 					if err != nil {
 						return err
@@ -344,19 +343,7 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 					})
 				}
 
-				if kConfig.FF.NativeCopy {
-					err = util.CopyTree(src, target, mountFileContext, false)
-				} else {
-					err = otiai10Cpy.Copy(src, target, otiai10Cpy.Options{
-						PreserveTimes:     true,
-						PreserveOwner:     true,
-						PermissionControl: otiai10Cpy.PerservePermission,
-						FS:                util.FSys,
-						Skip: func(_ os.FileInfo, srcPath, _ string) (bool, error) {
-							return mountFileContext.ExcludesFile(srcPath), nil
-						},
-					})
-				}
+				err = util.CopyTree(src, target, mountFileContext, false)
 				if err != nil {
 					return fmt.Errorf("copying bind source %s to %s: %w", src, target, err)
 				}
@@ -459,10 +446,6 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	logrus.Infof("Cmd: %s", newCommand[0])
 	logrus.Infof("Args: %s", newCommand[1:])
 
-	if kConfig.FF.RunViaTini {
-		newCommand = append([]string{kConfig.TiniExec, "-s", "--"}, newCommand...)
-	}
-
 	cmd := exec.Command(newCommand[0], newCommand[1:]...)
 
 	cmd.Dir = setWorkDirIfExists(config.WorkingDir)
@@ -478,12 +461,9 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 		return fmt.Errorf("resolving user %s: %w", userAndGroup[0], err)
 	}
 
-	credential := userStr
-	if kConfig.FF.RunHonorGroup {
-		credential, err = util.ResolveEnvironmentReplacement(u, replacementEnvs, false)
-		if err != nil {
-			return fmt.Errorf("resolving user %s: %w", u, err)
-		}
+	credential, err := util.ResolveEnvironmentReplacement(u, replacementEnvs, false)
+	if err != nil {
+		return fmt.Errorf("resolving user %s: %w", u, err)
 	}
 
 	// If specified, run the command as a specific user

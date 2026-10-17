@@ -45,7 +45,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/timing"
-	otiai10Cpy "github.com/otiai10/copy"
 	"github.com/sirupsen/logrus"
 	mode "github.com/tonistiigi/dchapes-mode"
 	"golang.org/x/sync/errgroup"
@@ -158,8 +157,7 @@ func ConfineDest(dest string, intoDir bool) error {
 type ExtractFunction func(string, *tar.Header, string, io.Reader) error
 
 type FSConfig struct {
-	includeWhiteout bool
-	extractFunc     ExtractFunction
+	extractFunc ExtractFunction
 }
 
 type FSOpt func(*FSConfig)
@@ -180,12 +178,6 @@ func AddToDefaultIgnoreList(entry IgnoreListEntry) {
 		Path:            filepath.Clean(entry.Path),
 		PrefixMatchOnly: entry.PrefixMatchOnly,
 	})
-}
-
-func IncludeWhiteout() FSOpt {
-	return func(opts *FSConfig) {
-		opts.includeWhiteout = true
-	}
 }
 
 func ExtractFunc(extractFunc ExtractFunction) FSOpt {
@@ -302,10 +294,8 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []st
 			whitedOut = append(whitedOut, path)
 
 			// mz774: whiteout deletion is already applied, the marker is not needed in the filesystem
-			if !cfg.includeWhiteout || config.FF.SkipWriteWhiteouts {
-				logrus.Trace("Not including whiteout files")
-				continue
-			}
+			logrus.Trace("Not including whiteout files")
+			continue
 		}
 
 		if err := cfg.extractFunc(root, hdr, cleanedName, tr); err != nil {
@@ -316,12 +306,10 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []st
 		timing.ExtractedBytes.Add(hdr.Size)
 	}
 	timing.ExtractedEntries.Add(int64(len(extractedFiles)))
-	if config.FF.VerifyLayerDigest {
-		// the blob digest is only checked once the stream hits EOF, and tar stops at its end-of-archive marker
-		_, err = io.Copy(io.Discard, r)
-		if err != nil {
-			return nil, nil, fmt.Errorf("verifying layer %d: %w", i, err)
-		}
+	// the blob digest is only checked once the stream hits EOF, and tar stops at its end-of-archive marker
+	_, err = io.Copy(io.Discard, r)
+	if err != nil {
+		return nil, nil, fmt.Errorf("verifying layer %d: %w", i, err)
 	}
 	return extractedFiles, whitedOut, nil
 }
@@ -455,7 +443,7 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.
 			return nil, err
 		}
 		cleanedName := filepath.Clean(hdr.Name)
-		if cleanedName == "." && config.FF.UntarSkipRoot {
+		if cleanedName == "." {
 			continue
 		}
 		if exclude == nil {
@@ -609,36 +597,22 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 
 	case tar.TypeLink:
 		logrus.Tracef("Link from %s to %s", hdr.Linkname, path)
-		if !config.FF.ConfineHardlinkTarget {
-			abs, err := filepath.Abs(hdr.Linkname)
-			if err != nil {
-				return err
-			}
-			if CheckCleanedPathAgainstIgnoreList(abs) {
-				logrus.Tracef("Skipping link from %s to %s because %s is ignored", hdr.Linkname, path, hdr.Linkname)
-				return nil
-			}
+		cleanedLink := filepath.Clean(hdr.Linkname)
+		if cleanedLink == ".." || strings.HasPrefix(cleanedLink, "../") {
+			return fmt.Errorf("hardlink target %q is not allowed: references parent directory", hdr.Linkname)
 		}
-		var link string
-		if config.FF.ConfineHardlinkTarget {
-			cleanedLink := filepath.Clean(hdr.Linkname)
-			if cleanedLink == ".." || strings.HasPrefix(cleanedLink, "../") {
-				return fmt.Errorf("hardlink target %q is not allowed: references parent directory", hdr.Linkname)
-			}
-			resolved, err := securejoin.SecureJoin(dest, hdr.Linkname)
-			if err != nil {
-				return fmt.Errorf("invalid hardlink target %q: %w", hdr.Linkname, err)
-			}
-			absLink, err := filepath.Abs(resolved)
-			if err != nil {
-				return err
-			}
-			// SecureJoin follows symlinks, so an earlier entry can route Linkname into an ignored path.
-			if CheckCleanedPathAgainstIgnoreList(absLink) && !checkIgnoreListRoot(dest) {
-				logrus.Warnf("Skipping hardlink %s: its target %s resolves to ignored path %s", hdr.Name, hdr.Linkname, absLink)
-				return nil
-			}
-			link = resolved
+		link, err := securejoin.SecureJoin(dest, hdr.Linkname)
+		if err != nil {
+			return fmt.Errorf("invalid hardlink target %q: %w", hdr.Linkname, err)
+		}
+		absLink, err := filepath.Abs(link)
+		if err != nil {
+			return err
+		}
+		// SecureJoin follows symlinks, so an earlier entry can route Linkname into an ignored path.
+		if CheckCleanedPathAgainstIgnoreList(absLink) && !checkIgnoreListRoot(dest) {
+			logrus.Warnf("Skipping hardlink %s: its target %s resolves to ignored path %s", hdr.Name, hdr.Linkname, absLink)
+			return nil
 		}
 		// The base directory for a link may not exist before it is created.
 		if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -654,17 +628,6 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 			if skip {
 				return nil
 			}
-		}
-		if !config.FF.ConfineHardlinkTarget {
-			cleanedLink := filepath.Clean(hdr.Linkname)
-			if cleanedLink == ".." || strings.HasPrefix(cleanedLink, "../") {
-				return fmt.Errorf("hardlink target %q is not allowed: references parent directory", hdr.Linkname)
-			}
-			resolved, err := securejoin.SecureJoin(dest, hdr.Linkname)
-			if err != nil {
-				return fmt.Errorf("invalid hardlink target %q: %w", hdr.Linkname, err)
-			}
-			link = resolved
 		}
 		if err := os.Link(link, path); err != nil {
 			return err
@@ -688,7 +651,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 			if err != nil {
 				return fmt.Errorf("error removing %s to make way for new symlink: %w", hdr.Name, err)
 			}
-			if skip && config.FF.PreserveMountedSymlinks {
+			if skip {
 				freed, err := relocateMountedPaths(dest, path, hdr.Linkname)
 				if err != nil {
 					return err
@@ -1040,11 +1003,9 @@ type timestampUpdate struct {
 // CopyDir copies the file or directory at src to dest
 // It returns a list of files it copied over
 func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
-	if config.FF.ConfineCopySource {
-		err := CheckSource(src, context)
-		if err != nil {
-			return nil, err
-		}
+	err := CheckSource(src, context)
+	if err != nil {
+		return nil, err
 	}
 	files, err := RelativeFiles("", src)
 	if err != nil {
@@ -1152,7 +1113,7 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			// This loop already skipped matches
 			assert.Assert("util.copydir.fifo-not-excluded", !exclude, "CreateFifo refused to copy %s to %s", fullPath, destPath)
 			updates = append(updates, timestampUpdate{src: fi, dest: destPath})
-		} else if !fi.Mode().IsRegular() && config.FF.CopySkipSpecialFiles {
+		} else if !fi.Mode().IsRegular() {
 			logrus.Warnf("Ignoring special file %s, not copying to %s", fullPath, destPath)
 			continue
 		} else {
@@ -1248,11 +1209,9 @@ func checkCopyHardlink(fi os.FileInfo, dest string, seen map[hardlinkKey]string)
 // CopyTree copies the file, symlink or directory at src to dest. Everything is
 // copied in one pass, so hardlinks within the tree are preserved.
 func CopyTree(src, dest string, context FileContext, skipIgnoreList bool) error {
-	if config.FF.ConfineCopySource {
-		err := CheckSource(src, context)
-		if err != nil {
-			return err
-		}
+	err := CheckSource(src, context)
+	if err != nil {
+		return err
 	}
 	files, err := RelativeFiles("", src)
 	if err != nil {
@@ -1270,17 +1229,7 @@ func MoveDir(src, dest string) error {
 
 	if errors.Is(err, syscall.EXDEV) {
 		// Cross-device move: copy + delete
-		if config.FF.NativeCopy {
-			err = CopyTree(src, dest, FileContext{AllowedPath: config.KanikoDir}, true)
-		} else {
-			opts := otiai10Cpy.Options{
-				PreserveTimes:     true,
-				PreserveOwner:     true,
-				PermissionControl: otiai10Cpy.PerservePermission,
-				FS:                FSys,
-			}
-			err = otiai10Cpy.Copy(src, dest, opts)
-		}
+		err = CopyTree(src, dest, FileContext{AllowedPath: config.KanikoDir}, true)
 		if err != nil {
 			return err
 		}
@@ -1298,11 +1247,9 @@ func MoveDir(src, dest string) error {
 
 // CopySymlink copies the symlink at src to dest. fi is the Lstat of src.
 func CopySymlink(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, skipIgnoreList bool) (bool, error) {
-	if config.FF.ConfineCopySource {
-		err := CheckSource(src, context)
-		if err != nil {
-			return false, err
-		}
+	err := CheckSource(src, context)
+	if err != nil {
+		return false, err
 	}
 	return copySymlink(src, dest, fi, context, owner, skipIgnoreList)
 }
@@ -1352,11 +1299,9 @@ func copySymlink(src, dest string, fi os.FileInfo, context FileContext, owner *O
 // CopyFile copies the file at src to dest. fi is the Lstat of src, so a symlink
 // handed here would be written with its own mode and times rather than its target's.
 func CopyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, intoDir bool) (bool, error) {
-	if config.FF.ConfineCopySource {
-		err := CheckSource(src, context)
-		if err != nil {
-			return false, err
-		}
+	err := CheckSource(src, context)
+	if err != nil {
+		return false, err
 	}
 	return copyFile(src, dest, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList, intoDir)
 }
@@ -1441,13 +1386,11 @@ func NewFileContextFromDockerfile(dockerfilePath, buildcontext string) (FileCont
 		return fileContext, err
 	}
 	fileContext.ExcludedFiles = excludedFiles
-	if config.FF.PrecompileDockerignore {
-		matcher, err := patternmatcher.New(excludedFiles)
-		if err != nil {
-			return fileContext, err
-		}
-		fileContext.matcher = matcher
+	matcher, err := patternmatcher.New(excludedFiles)
+	if err != nil {
+		return fileContext, err
 	}
+	fileContext.matcher = matcher
 	return fileContext, nil
 }
 
@@ -1679,72 +1622,14 @@ func getSymlink(path string) error {
 	return nil
 }
 
-// For cross stage dependencies kaniko must persist the referenced path so that it can be used in
-// the dependent stage. For symlinks we copy the target path because copying the symlink would
-// result in a dead link
-func CopyFileOrSymlink(src string, destDir string, root string) error {
-	destFile := filepath.Join(destDir, src)
-	src = filepath.Join(root, src)
-	if config.FF.ConfineCopySource {
-		err := CheckSource(src, FileContext{AllowedPath: config.KanikoInterStageDepsDir})
-		if err != nil {
-			return err
-		}
-	}
-	fi, err := os.Lstat(src)
-	if err != nil {
-		return fmt.Errorf("getting file info: %w", err)
-	}
-	if IsSymlink(fi) {
-		link, err := os.Readlink(src)
-		if err != nil {
-			return fmt.Errorf("copying file or symlink: %w", err)
-		}
-		if err := createParentDirectory(destFile, nil); err != nil {
-			return err
-		}
-		if err := os.Symlink(link, destFile); err != nil {
-			return err
-		}
-		if !config.FF.CopySymlinkOwner {
-			return nil
-		}
-		stat := fi.Sys().(*syscall.Stat_t)
-		return os.Lchown(destFile, int(stat.Uid), int(stat.Gid))
-	}
-	opts := otiai10Cpy.Options{
-		PreserveTimes: true,
-		Skip: func(_ os.FileInfo, src, _ string) (bool, error) {
-			return strings.HasSuffix(src, config.KanikoDir), nil
-		},
-		FS: FSys,
-	}
-	if err := otiai10Cpy.Copy(src, destFile, opts); err != nil {
-		return fmt.Errorf("copying file: %w", err)
-	}
-	if err := CopyOwnership(src, destDir, root); err != nil {
-		return fmt.Errorf("copying ownership: %w", err)
-	}
-	if err := os.Chmod(destFile, fi.Mode()); err != nil {
-		return fmt.Errorf("copying file mode: %w", err)
-	}
-	if err := CopyTimestamps(fi, destFile); err != nil {
-		return fmt.Errorf("copying file timestamps: %w", err)
-	}
-
-	return CopyCapabilities(src, destFile)
-}
-
 // CopyPaths persists paths from srcRoot to dstRoot for cross-stage COPY --from.
 // One pass over all paths, so hardlinks spanning them are linked, not duplicated.
 func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 	var files []string
 	for _, p := range paths {
-		if config.FF.ConfineCopySource {
-			err := CheckSource(filepath.Join(srcRoot, p), FileContext{AllowedPath: config.KanikoInterStageDepsDir})
-			if err != nil {
-				return err
-			}
+		err := CheckSource(filepath.Join(srcRoot, p), FileContext{AllowedPath: config.KanikoInterStageDepsDir})
+		if err != nil {
+			return err
 		}
 		relative, err := RelativeFiles("", filepath.Join(srcRoot, p))
 		if err != nil {
@@ -1804,53 +1689,6 @@ func CopyParentDirs(srcRoot, dstRoot, path string, owner *Owner, chmod mode.Set)
 		}
 	}
 	return nil
-}
-
-// CopyOwnership copies the file or directory ownership recursively at src to dest
-func CopyOwnership(src string, destDir string, root string) error {
-	return fs.WalkDir(FSys, src, func(path string, info fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		fileInfo, err := info.Info()
-		if err != nil {
-			return err
-		}
-		if IsSymlink(fileInfo) && !config.FF.CopySymlinkOwner {
-			return nil
-		}
-		relPath, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		destPath := filepath.Join(destDir, relPath)
-
-		if CheckCleanedPathAgainstIgnoreList(src) && CheckCleanedPathAgainstIgnoreList(destPath) {
-			if !isExist(destPath) {
-				logrus.Debugf("Path %s ignored, but not exists", destPath)
-				return nil
-			}
-			if info.IsDir() {
-				return filepath.SkipDir
-			}
-			logrus.Debugf("Not copying ownership for %s, as it's ignored", destPath)
-			return nil
-		}
-		if CheckIgnoreList(destDir) && CheckCleanedPathAgainstIgnoreList(path) {
-			if !isExist(path) {
-				logrus.Debugf("Path %s ignored, but not exists", path)
-				return nil
-			}
-			if info.IsDir() {
-				return filepath.SkipDir
-			}
-			logrus.Debugf("Not copying ownership for %s, as it's ignored", path)
-			return nil
-		}
-
-		stat := fileInfo.Sys().(*syscall.Stat_t)
-		return os.Lchown(destPath, int(stat.Uid), int(stat.Gid))
-	})
 }
 
 // CopyCapabilities copies the file capabilities from src to dest
