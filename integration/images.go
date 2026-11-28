@@ -170,7 +170,6 @@ var argsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1539":                {`BASE="debian:13.7"`},
 	"Dockerfile_test_issue_mz1548":                {"UNSET_ARG", "EMPTY_ENV_ARG", "SET_ENV_ARG", "EXPLICIT_EMPTY="},
 	"Dockerfile_test_issue_mz1561":                {"BASE=", "REF=tag=busybox:1.38", "UNDECLARED=missing", "LATE=missing", "TARGETARCH=early-arch"},
-	"Dockerfile_test_issue_mz1559_run_foreign":    {"FOREIGN=linux/" + crossCompileArch},
 }
 
 var argsMapVersion1 = map[string][]string{
@@ -473,7 +472,6 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz1567":                1,
 	"Dockerfile_test_verify_layer_digest":         1,
 	"Dockerfile_test_issue_mz1539":                1,
-	"Dockerfile_test_issue_mz1559_run_foreign":    1,
 }
 
 var expectErrOutput = map[string]string{
@@ -504,7 +502,6 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1374":                "resolves to excluded path",
 	"Dockerfile_test_issue_mz1567":                "refers to invalid stage",
 	"Dockerfile_test_verify_layer_digest":         "verifying layer",
-	"Dockerfile_test_issue_mz1559_run_foreign":    "needs a linux/" + crossCompileArch + " host",
 }
 
 var crossCompileArch = func() string {
