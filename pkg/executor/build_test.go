@@ -341,7 +341,7 @@ COPY --from=second /bar /bat
 			defer func() {
 				dockerfile.GetRemoteConfig = original
 			}()
-			dockerfile.GetRemoteConfig = func(baseName string, _ []instructions.ArgCommand, _ *config.KanikoOptions) (v1.Config, string, error) {
+			dockerfile.GetRemoteConfig = func(baseName, _ string, _ []instructions.ArgCommand, _ *config.KanikoOptions) (v1.Config, string, error) {
 				switch baseName {
 				case "alpine":
 					// if image is "alpine" then add ONBUILD to its config

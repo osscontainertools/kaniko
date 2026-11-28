@@ -57,6 +57,7 @@ type FeatureFlags struct {
 	FastSecureJoin                 bool
 	FormatIndependentCacheKey      bool
 	FromLexOnce                    bool
+	FromPlatform                   bool
 	FromPredefinedArgs             bool
 	GlobCharPaths                  bool
 	GlobalBuildArgs                bool
@@ -177,6 +178,7 @@ func InitFeatureFlags() {
 		FastSecureJoin:                 featureFlag("FF_KANIKO_FAST_SECUREJOIN", false),
 		FormatIndependentCacheKey:      featureFlag("FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY", false),
 		FromLexOnce:                    featureFlag("FF_KANIKO_FROM_LEX_ONCE", false),
+		FromPlatform:                   featureFlag("FF_KANIKO_FROM_PLATFORM", false),
 		FromPredefinedArgs:             featureFlag("FF_KANIKO_FROM_PREDEFINED_ARGS", false),
 		GlobCharPaths:                  featureFlag("FF_KANIKO_GLOB_CHAR_PATHS", false),
 		GlobalBuildArgs:                featureFlag("FF_KANIKO_GLOBAL_BUILD_ARGS", false),

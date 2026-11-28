@@ -22,6 +22,7 @@ FF_KANIKO_DEFER_CACHE_PUSH=true
 FF_KANIKO_FAST_SECUREJOIN=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_LEX_ONCE=true
+FF_KANIKO_FROM_PLATFORM=true
 FF_KANIKO_FROM_PREDEFINED_ARGS=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
 FF_KANIKO_GLOBAL_BUILD_ARGS=true
@@ -271,6 +272,12 @@ The base name in `FROM` is lexed a second time after its build args are substitu
 Set this flag to `true` to lex the base name once, so the value is used as is and the quoted example fails to parse.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_FROM_PLATFORM`
+
+`FROM --platform=<platform>` is ignored, every base image is pulled for `--custom-platform`.
+Set this flag to `true` to pull the base image of that stage for `<platform>`, for example `FROM --platform=$BUILDPLATFORM golang AS build`. The warmer fetches it for the same platform. A stage built on another stage inherits its platform. Kaniko only runs commands natively, so a `RUN` that misses the cache fails the build in a stage whose platform the host cannot run. `COPY` and `ADD` work on any platform.
+Defaults to `false`.
 
 ## Flag `FF_KANIKO_FROM_PREDEFINED_ARGS`
 
