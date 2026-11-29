@@ -26,6 +26,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/moby/patternmatcher"
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/assert"
@@ -105,6 +106,15 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 		cwd = filepath.Join(kConfig.RootDir, cwd)
 	}
 
+	var exclude *patternmatcher.PatternMatcher
+	if kConfig.FF.CopyExclude && len(a.cmd.ExcludePatterns) > 0 {
+		matcher, err := patternmatcher.New(a.cmd.ExcludePatterns)
+		if err != nil {
+			return fmt.Errorf("compiling exclude patterns: %w", err)
+		}
+		exclude = matcher
+	}
+
 	var unresolvedSrcs []string
 	// If any of the sources are local tar archives:
 	// 	1. Unpack them to the specified destination
@@ -113,6 +123,15 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	// Else, add to the list of unresolved sources
 	for _, src := range srcs {
 		fullPath := filepath.Join(a.fileContext.Root, src)
+		// an excluded archive is not unpacked, the copy below drops it by name
+		excluded := false
+		if exclude != nil {
+			matched, err := exclude.MatchesOrParentMatches(filepath.Base(src))
+			if err != nil {
+				return fmt.Errorf("matching exclude patterns: %w", err)
+			}
+			excluded = matched
+		}
 		if checksum != "" && !util.IsSrcRemoteFileURL(src) {
 			return fmt.Errorf("checksum requires HTTP(S) sources, got %s", src)
 		}
@@ -216,7 +235,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				}
 				a.snapshotFiles = append(a.snapshotFiles, urlDest)
 			}
-		} else if unpackLocal && util.IsFileLocalTarArchive(fullPath) {
+		} else if unpackLocal && !excluded && util.IsFileLocalTarArchive(fullPath) {
 			if kConfig.FF.ConfineCopySource {
 				resolved, err := filepath.EvalSymlinks(fullPath)
 				if err != nil {

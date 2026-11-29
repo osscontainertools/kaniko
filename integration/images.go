@@ -570,6 +570,7 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_scratch": {"--extra-ignore-layer-length-mismatch"},
 	// The Dockerfile reference excludes a source that matches an --exclude pattern, buildkit copies it.
 	"TestRun/test_Dockerfile_test_copy_exclude": {"--ignore-path=file/main.txt", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_add_exclude":  {"--extra-ignore-files=skipped/add_exclude_test/", "--extra-ignore-layer-length-mismatch"},
 	// The base image's WorkingDir is relative. We resolve WORKDIR sub to /relwd/sub, buildkit to /sub.
 	"TestRun/test_Dockerfile_test_issue_mz725": {"--extra-ignore-layer-length-mismatch"},
 }
