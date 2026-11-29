@@ -55,7 +55,7 @@ var (
 
 // RetrieveSourceImage returns the base image of the stage at index
 func RetrieveSourceImage(stage config.KanikoStage, opts *config.KanikoOptions) (v1.Image, error) {
-	return RetrieveSourceImageInternal(stage.BaseName, stage.Platform, stage.BaseImageStoredLocally, stage.BaseImageIndex, stage.MetaArgs, opts)
+	return RetrieveSourceImageInternal(stage.Base, stage.Platform, stage.MetaArgs, opts)
 }
 
 func RelexBaseName(baseName string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) (string, error) {
@@ -70,7 +70,17 @@ func RelexBaseName(baseName string, metaArgs []instructions.ArgCommand, opts *co
 	return util.ResolveEnvironmentReplacement(baseName, buildArgs, false)
 }
 
-func RetrieveSourceImageInternal(baseName, platform string, baseImageStoredLocally bool, baseImageIndex int, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) (v1.Image, error) {
+func RetrieveSourceImageInternal(base config.StageRef, platform string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) (v1.Image, error) {
+	var baseName string
+	switch b := base.(type) {
+	case config.NoBase:
+		logrus.Info("No base image, nothing to extract")
+		return EmptyBaseImage, nil
+	case config.StageIndex:
+		return retrieveOciImage(int(b))
+	case config.ImageRef:
+		baseName = string(b)
+	}
 	currentBaseName := baseName
 	if !config.FF.FromLexOnce {
 		relexed, err := RelexBaseName(baseName, metaArgs, opts)
@@ -83,11 +93,6 @@ func RetrieveSourceImageInternal(baseName, platform string, baseImageStoredLocal
 	if currentBaseName == constants.NoBaseImage {
 		logrus.Info("No base image, nothing to extract")
 		return EmptyBaseImage, nil
-	}
-	// Next, check if the base image of the current stage is built from a previous stage
-	// If so, retrieve the image from the stored OCI layout
-	if baseImageStoredLocally {
-		return retrieveOciImage(baseImageIndex)
 	}
 
 	// Finally, check if local caching is enabled

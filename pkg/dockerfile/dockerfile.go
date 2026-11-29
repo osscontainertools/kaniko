@@ -89,21 +89,17 @@ func StageIndices(stages []instructions.Stage) map[string]int {
 	return stageByName
 }
 
-// BaseImageIndex returns the index of the stage the current stage is built off
-// returns -1 if the current stage isn't built off a previous stage
-func BaseImageIndex(currentStage int, stages []instructions.Stage) int {
-	currentStageBaseName := strings.ToLower(stages[currentStage].BaseName)
-
-	for i, stage := range stages {
-		if i >= currentStage {
-			break
-		}
-		if stage.Name == currentStageBaseName {
-			return i
-		}
+// A name that only matches a later stage is an image.
+func ResolveBase(i int, baseName string, stageByName map[string]int) config.StageRef {
+	idx, ok := stageByName[strings.ToLower(baseName)]
+	switch {
+	case ok && idx < i:
+		return config.StageIndex(idx)
+	case baseName == constants.NoBaseImage:
+		return config.NoBase{}
+	default:
+		return config.ImageRef(baseName)
 	}
-
-	return -1
 }
 
 func lintWarnFunc(rulename, _, url, fmtmsg string, location []parser.Range) {
@@ -422,10 +418,9 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		if len(stage.Name) > 0 {
 			logrus.Infof("Resolved base name of %s to %s", stage.Name, stage.BaseName)
 		}
-		baseImageIndex := BaseImageIndex(i, stages)
-		baseImageStoredLocally := baseImageIndex != -1
+		base := ResolveBase(i, stage.BaseName, stageByName)
 		platform := opts.CustomPlatform
-		if config.FF.FromPlatform && !baseImageStoredLocally && stage.BaseName != constants.NoBaseImage && stage.Platform != "" {
+		if _, ok := base.(config.ImageRef); ok && config.FF.FromPlatform && stage.Platform != "" {
 			expanded, err := util.ResolveEnvironmentReplacement(stage.Platform, platformArgs, false)
 			if err != nil {
 				return nil, nil, fmt.Errorf("stage %d: resolving platform %s: %w", i, stage.Platform, err)
@@ -440,20 +435,21 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		var onBuild []string
 		var baseConfig v1.Config
 		var baseImageDigest string
-		if stage.BaseName == constants.NoBaseImage {
-			// pass
-		} else if baseImageStoredLocally {
-			onBuild = getOnBuild(stages[baseImageIndex].Commands)
-		} else {
+		switch b := base.(type) {
+		case config.NoBase:
+		case config.StageIndex:
+			onBuild = getOnBuild(stages[b].Commands)
+			stagesDependencies[b]++
+		case config.ImageRef:
 			if opts.RequireDigest {
-				_, err = name.NewDigest(stage.BaseName)
+				_, err = name.NewDigest(string(b))
 				if err != nil {
 					return nil, nil, fmt.Errorf("stage %d: --require-digest: %w", i, err)
 				}
 			}
-			baseConfig, baseImageDigest, err = GetRemoteConfig(stage.BaseName, platform, metaArgs, opts)
+			baseConfig, baseImageDigest, err = GetRemoteConfig(string(b), platform, metaArgs, opts)
 			if err != nil && opts.WarmerMode {
-				logrus.Warnf("Ignoring ONBUILD of %s: %v", stage.BaseName, err)
+				logrus.Warnf("Ignoring ONBUILD of %s: %v", b, err)
 			} else if err != nil {
 				return nil, nil, err
 			}
@@ -467,9 +463,6 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		err = resolveCrossStageCommands(stage.Commands, stageByName, len(stages))
 		if err != nil {
 			return nil, nil, fmt.Errorf("stage %d: %w", i, err)
-		}
-		if baseImageStoredLocally {
-			stagesDependencies[baseImageIndex]++
 		}
 		for _, c := range stage.Commands {
 			switch cmd := c.(type) {
@@ -496,35 +489,34 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			}
 		}
 		kanikoStages[i] = config.KanikoStage{
-			Name:                   stage.Name,
-			BaseName:               stage.BaseName,
-			Commands:               stage.Commands,
-			BaseImageIndex:         baseImageIndex,
-			BaseImageDigest:        baseImageDigest,
-			BaseEnv:                baseConfig.Env,
-			BaseImageStoredLocally: baseImageStoredLocally,
-			SaveStage:              stagesDependencies[i] > 0,
-			Push:                   i == pushStage,
-			Final:                  i == finalStage,
-			MetaArgs:               metaArgs,
-			Index:                  i,
-			Platform:               platform,
+			Name:            stage.Name,
+			Base:            base,
+			Commands:        stage.Commands,
+			BaseImageDigest: baseImageDigest,
+			BaseEnv:         baseConfig.Env,
+			SaveStage:       stagesDependencies[i] > 0,
+			Push:            i == pushStage,
+			Final:           i == finalStage,
+			MetaArgs:        metaArgs,
+			Index:           i,
+			Platform:        platform,
 		}
 	}
 	for i, s := range kanikoStages {
 		if buildTargets[i] || stagesDependencies[i] > 0 || copyDependencies[i] > 0 {
-			if s.BaseImageStoredLocally {
-				kanikoStages[i].Platform = kanikoStages[s.BaseImageIndex].Platform
+			b, local := s.Base.(config.StageIndex)
+			if local {
+				kanikoStages[i].Platform = kanikoStages[b].Platform
 			}
-			if s.BaseImageStoredLocally && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 {
-				sb := kanikoStages[s.BaseImageIndex]
+			if local && stagesDependencies[b] == 1 && copyDependencies[b] == 0 {
+				sb := kanikoStages[b]
 				// squash stages[i] into stages[i].BaseName
 				logrus.Infof("Squashing stages: %s into %s", s.Name, sb.Name)
 				// We squash the base stage into the current stage because,
 				// no one else depends on the base stage so it can be freely moved,
 				// the current stage might depend on other stages so it is not safe to move it.
 				kanikoStages[i] = Squash(sb, s)
-				stagesDependencies[s.BaseImageIndex] = 0
+				stagesDependencies[b] = 0
 			}
 		}
 	}
@@ -616,7 +608,7 @@ func getOnBuild(cmds []instructions.Command) []string {
 }
 
 func getRemoteConfig(baseName, platform string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) (v1.Config, string, error) {
-	image, err := image_util.RetrieveSourceImageInternal(baseName, platform, false, -1, metaArgs, opts)
+	image, err := image_util.RetrieveSourceImageInternal(config.ImageRef(baseName), platform, metaArgs, opts)
 	if err != nil {
 		return v1.Config{}, "", err
 	}
@@ -647,18 +639,16 @@ func filterOnBuild(cmds []instructions.Command) []instructions.Command {
 func Squash(a, b config.KanikoStage) config.KanikoStage {
 	acmds := filterOnBuild(a.Commands)
 	return config.KanikoStage{
-		Name:                   b.Name,
-		BaseName:               a.BaseName,
-		BaseImageDigest:        a.BaseImageDigest,
-		BaseEnv:                a.BaseEnv,
-		Commands:               append(acmds, b.Commands...),
-		BaseImageIndex:         a.BaseImageIndex,
-		Push:                   b.Push,
-		Final:                  b.Final,
-		BaseImageStoredLocally: a.BaseImageStoredLocally,
-		SaveStage:              b.SaveStage,
-		MetaArgs:               append(a.MetaArgs, b.MetaArgs...),
-		Index:                  b.Index,
-		Platform:               a.Platform,
+		Name:            b.Name,
+		Base:            a.Base,
+		BaseImageDigest: a.BaseImageDigest,
+		BaseEnv:         a.BaseEnv,
+		Commands:        append(acmds, b.Commands...),
+		Push:            b.Push,
+		Final:           b.Final,
+		SaveStage:       b.SaveStage,
+		MetaArgs:        append(a.MetaArgs, b.MetaArgs...),
+		Index:           b.Index,
+		Platform:        a.Platform,
 	}
 }

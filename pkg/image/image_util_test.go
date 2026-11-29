@@ -57,7 +57,7 @@ func Test_StandardImage(t *testing.T) {
 	s := stages[0]
 	actual, err := RetrieveSourceImage(config.KanikoStage{
 		Name:     s.Name,
-		BaseName: s.BaseName,
+		Base:     config.ImageRef(s.BaseName),
 		Commands: s.Commands,
 	}, &config.KanikoOptions{})
 	testutil.CheckErrorAndDeepEqual(t, false, err, nil, actual)
@@ -71,7 +71,7 @@ func Test_ScratchImage(t *testing.T) {
 	s := stages[1]
 	actual, err := RetrieveSourceImage(config.KanikoStage{
 		Name:     s.Name,
-		BaseName: s.BaseName,
+		Base:     config.ImageRef(s.BaseName),
 		Commands: s.Commands,
 	}, &config.KanikoOptions{})
 	expected := empty.Image
@@ -93,11 +93,9 @@ func Test_OciImage(t *testing.T) {
 	retrieveOciImage = mock
 	s := stages[2]
 	actual, err := RetrieveSourceImage(config.KanikoStage{
-		Name:                   s.Name,
-		BaseName:               s.BaseName,
-		Commands:               s.Commands,
-		BaseImageStoredLocally: true,
-		BaseImageIndex:         0,
+		Name:     s.Name,
+		Base:     config.StageIndex(0),
+		Commands: s.Commands,
 	}, &config.KanikoOptions{})
 	testutil.CheckErrorAndDeepEqual(t, false, err, nil, actual)
 }
@@ -110,7 +108,7 @@ func Test_ScratchImageFromMirror(t *testing.T) {
 	s := stages[1]
 	actual, err := RetrieveSourceImage(config.KanikoStage{
 		Name:     s.Name,
-		BaseName: s.BaseName,
+		Base:     config.ImageRef(s.BaseName),
 		Commands: s.Commands,
 	}, &config.KanikoOptions{
 		RegistryOptions: config.RegistryOptions{
