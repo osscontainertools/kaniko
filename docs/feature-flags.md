@@ -27,7 +27,6 @@ FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PROBE_CREDENTIALS=true
-FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
 FF_KANIKO_RESUME_BLOB_DOWNLOADS=true
 FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT=true
@@ -394,8 +393,8 @@ Becomes default in `v1.30.0`.
 
 With `--target`, a `COPY --from=<name>` or `RUN --mount=from=<name>` that names a stage after the target pulls the image `<name>` from the registry.
 Set this flag to `true` to fail the build instead.
-Defaults to `false`.
-Becomes default in `v1.30.0`.
+Defaults to `true`.
+Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS`
 
