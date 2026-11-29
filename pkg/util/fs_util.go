@@ -242,18 +242,15 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []st
 		path := filepath.Join(root, cleanedName)
 		base := filepath.Base(path)
 
-		if strings.HasPrefix(base, archive.WhiteoutPrefix) {
-			securePath, err := containedJoin(root, cleanedName)
-			if err != nil {
-				return nil, nil, fmt.Errorf("resolving whiteout path for %q: %w", hdr.Name, err)
-			}
-			dir := filepath.Dir(securePath)
-
-			name := strings.TrimPrefix(base, archive.WhiteoutPrefix)
+		name, isWhiteout := strings.CutPrefix(base, archive.WhiteoutPrefix)
+		if isWhiteout {
 			if config.FF.StrictWhiteouts && (name == "" || name == "." || name == "..") {
 				return nil, nil, fmt.Errorf("invalid whiteout entry %q", hdr.Name)
 			}
-			path := filepath.Join(dir, name)
+			path, err := whiteoutTarget(root, cleanedName, base)
+			if err != nil {
+				return nil, nil, fmt.Errorf("resolving whiteout path for %q: %w", hdr.Name, err)
+			}
 			logrus.Tracef("Whiting out %s", path)
 
 			if CheckCleanedPathAgainstIgnoreList(path) && !(config.FF.StrictWhiteouts && checkIgnoreListRoot(root)) {
@@ -294,6 +291,29 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []st
 	}
 	return extractedFiles, whitedOut, nil
 }
+
+// gobra start
+
+// whiteoutTarget returns the path a whiteout entry deletes: the directory the entry resolves to,
+// joined with the entry's base name without the whiteout prefix.
+// @ ensures err == nil ==> filepath.Within(root, path)
+func whiteoutTarget(root, cleanedName, base string) (path string, err error) {
+	securePath, err := containedJoin(root, cleanedName)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(securePath)
+	name := strings.TrimPrefix(base, archive.WhiteoutPrefix)
+	// Known bug: without FF_KANIKO_STRICT_WHITEOUTS, the whiteout names ".wh.", ".wh.." and ".wh..." delete the containing or parent directory.
+	// @ assume filepath.IsName(name)
+	// Known bug: SecureJoin follows a symlink at the whiteout name, so the parent of its target can be outside root.
+	// @ assume filepath.Within(root, dir)
+	path = filepath.Join(dir, name)
+	assert.Assert("util.whiteout-target.within-root", strings.HasPrefix(path+"/", strings.TrimSuffix(filepath.Clean(root), "/")+"/"), "whiteoutTarget must return a path within root, got %q (root=%q)", path, root)
+	return path, nil
+}
+
+// gobra end
 
 // DeleteFilesystem deletes the extracted image file system
 func DeleteFilesystem() error {
