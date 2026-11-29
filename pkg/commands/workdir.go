@@ -36,19 +36,24 @@ type WorkdirCommand struct {
 	shdCache      bool
 }
 
-func ToAbsPath(path string, workdir string) string {
-	var result string
+// gobra start
+
+// @ ensures filepath.IsAbs(result)
+func ToAbsPath(path string, workdir string) (result string) {
 	if filepath.IsAbs(path) {
 		result = path
 	} else {
 		if !filepath.IsAbs(workdir) {
 			workdir = "/" + workdir
+			// @ assume filepath.IsAbs(workdir)
 		}
 		result = filepath.Join(workdir, path)
 	}
 	assert.Assert("workdir.abs-path", filepath.IsAbs(result), "ToAbsPath must return an absolute path, got %q (path=%q, workdir=%q)", result, path, workdir)
 	return result
 }
+
+// gobra end
 
 // For testing
 var mkdirAllWithPermissions = util.MkdirAllWithPermissions
