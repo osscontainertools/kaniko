@@ -434,6 +434,9 @@ func ParseDockerfile(opts *config.WarmerOptions) ([]string, error) {
 	}
 
 	args := slices.Clone(predefinedArgs)
+	if config.FF.GlobalBuildArgs {
+		args = dockerfile.OverridePredefinedArgs(predefinedArgs, opts.BuildArgs)
+	}
 	if config.FF.WarmerBuildArgs {
 		args = append(args, dockerfile.UnifyArgs(metaArgs, opts.BuildArgs)...)
 	} else {

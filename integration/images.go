@@ -168,6 +168,7 @@ var argsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1375_arg_fail":       {"URL=https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz"},
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": {"SHA="},
 	"Dockerfile_test_issue_mz1548":                {"UNSET_ARG", "EMPTY_ENV_ARG", "SET_ENV_ARG", "EXPLICIT_EMPTY="},
+	"Dockerfile_test_issue_mz1561":                {"BASE=", "REF=tag=busybox:1.38", "UNDECLARED=missing", "LATE=missing", "TARGETARCH=early-arch"},
 }
 
 var argsMapVersion1 = map[string][]string{
@@ -221,6 +222,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=1",
 	"FF_KANIKO_FROM_PREDEFINED_ARGS=1",
 	"FF_KANIKO_GLOB_CHAR_PATHS=1",
+	"FF_KANIKO_GLOBAL_BUILD_ARGS=1",
 	"FF_KANIKO_HASH_DIR_FRAMING=1",
 	"FF_KANIKO_IMAGE_STAGES=1",
 	"FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY=1",

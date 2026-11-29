@@ -142,10 +142,27 @@ func Parse(b []byte) ([]instructions.Stage, []instructions.ArgCommand, error) {
 // expandNestedArgs tries to resolve nested ARG value against the previously defined ARGs
 func expandNestedArgs(metaArgs []instructions.ArgCommand, predefinedArgs, buildArgs []string) ([]instructions.ArgCommand, error) {
 	prevArgs := predefinedArgs
+	overrides := make(map[string]string)
+	if config.FF.GlobalBuildArgs {
+		for _, a := range buildArgs {
+			k, v, found := strings.Cut(a, "=")
+			if found {
+				overrides[k] = v
+			}
+		}
+		prevArgs = OverridePredefinedArgs(predefinedArgs, buildArgs)
+		// defaults see build args only through their ARG declaration or prevArgs
+		buildArgs = nil
+	}
 	for i, marg := range metaArgs {
 		for j, arg := range marg.Args {
 			v := arg.Value
-			if v != nil {
+			override, ok := overrides[arg.Key]
+			if ok {
+				prevArgs = append(prevArgs, arg.Key+"="+override)
+				arg.Value = &override
+				metaArgs[i].Args[j] = arg
+			} else if v != nil {
 				val, err := util.ResolveEnvironmentReplacement(*v, append(prevArgs, buildArgs...), false)
 				if err != nil {
 					return nil, err
@@ -359,6 +376,9 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		if err != nil {
 			return nil, nil, err
 		}
+		if config.FF.GlobalBuildArgs {
+			predefinedArgs = OverridePredefinedArgs(predefinedArgs, opts.BuildArgs)
+		}
 		args = append(predefinedArgs, args...)
 	}
 	if err := ResolveStagesArgs(stages, args); err != nil {
@@ -512,6 +532,20 @@ func PredefinedArgs(customPlatform string) ([]string, error) {
 	}, nil
 }
 
+// OverridePredefinedArgs returns predefinedArgs with each value replaced by the build arg of the same name
+func OverridePredefinedArgs(predefinedArgs, buildArgs []string) []string {
+	args := slices.Clone(predefinedArgs)
+	for i, a := range args {
+		k, _, _ := strings.Cut(a, "=")
+		for _, b := range buildArgs {
+			if strings.HasPrefix(b, k+"=") {
+				args[i] = b
+			}
+		}
+	}
+	return args
+}
+
 // UnifyArgs returns the unified args between metaArgs and --build-arg
 // by default --build-arg overrides metaArgs except when --build-arg is empty
 func UnifyArgs(metaArgs []instructions.ArgCommand, buildArgs []string) []string {
@@ -523,11 +557,14 @@ func UnifyArgs(metaArgs []instructions.ArgCommand, buildArgs []string) []string 
 			}
 		}
 	}
-	splitter := "="
-	for _, a := range buildArgs {
-		s := strings.Split(a, splitter)
-		if len(s) > 1 && s[1] != "" {
-			argsMap[s[0]] = s[1]
+	// expandNestedArgs and OverridePredefinedArgs apply the build args
+	if !config.FF.GlobalBuildArgs {
+		splitter := "="
+		for _, a := range buildArgs {
+			s := strings.Split(a, splitter)
+			if len(s) > 1 && s[1] != "" {
+				argsMap[s[0]] = s[1]
+			}
 		}
 	}
 	var args []string
