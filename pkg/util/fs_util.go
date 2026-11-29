@@ -918,32 +918,34 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 		return nil, fmt.Errorf("copying dir: %w", err)
 	}
 	if exclude != nil {
-		keep := make([]bool, len(files))
-		index := make(map[string]int, len(files))
-		for i, file := range files {
-			index[file] = i
+		var kept []string
+		// excluded paths, copied once a negated pattern keeps something below them
+		held := map[string]bool{}
+		for _, file := range files {
 			// --exclude patterns match below the source, never the source itself
-			if file == "." {
-				keep[i] = true
-			} else {
-				excluded, err := exclude.MatchesOrParentMatches(file)
+			excluded := false
+			if file != "." {
+				matched, err := exclude.MatchesOrParentMatches(file)
 				if err != nil {
 					return nil, fmt.Errorf("matching exclude patterns: %w", err)
 				}
-				keep[i] = !excluded
+				excluded = matched
 			}
-		}
-		// an excluded directory is still copied when a negated pattern keeps something below it
-		for i, file := range files {
-			if keep[i] {
-				for dir := filepath.Dir(file); dir != "."; dir = filepath.Dir(dir) {
-					keep[index[dir]] = true
+			if excluded {
+				held[file] = true
+			} else {
+				if len(held) > 0 {
+					var parents []string
+					for dir := filepath.Dir(file); dir != "."; dir = filepath.Dir(dir) {
+						parents = append(parents, dir)
+					}
+					for i := len(parents) - 1; i >= 0; i-- {
+						if held[parents[i]] {
+							kept = append(kept, parents[i])
+							delete(held, parents[i])
+						}
+					}
 				}
-			}
-		}
-		var kept []string
-		for i, file := range files {
-			if keep[i] {
 				kept = append(kept, file)
 			}
 		}
