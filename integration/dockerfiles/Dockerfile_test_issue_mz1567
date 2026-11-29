@@ -1,5 +1,5 @@
-# COPY --from names a stage after the --target stage.
-# Pulls busybox from the registry since at least v1.29.2.
+# mz1567: COPY --from names a stage after the --target stage.
+# Through kaniko v1.29.2 the build pulls busybox from the registry instead of failing.
 # --target truncates the stage list before stage names are resolved.
 # The later stage is then unknown and --from is treated as an image.
 FROM busybox:1.38 AS app

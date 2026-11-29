@@ -359,7 +359,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_scratch":                    {"--single-snapshot"},
 	"Dockerfile_test_maintainer":                 {"--single-snapshot"},
 	"Dockerfile_test_target":                     {"--target=second"},
-	"Dockerfile_test_target_forward_ref":         {"--target=app"},
+	"Dockerfile_test_issue_mz1567":               {"--target=app"},
 	"Dockerfile_test_snapshotter_ignorelist":     {"--use-new-run=true", "-v=trace"},
 	"Dockerfile_test_issue_mz334":                {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz960":                {"--cache-copy-layers=true"},
@@ -451,7 +451,7 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": 1,
 	"Dockerfile_test_issue_mz1375_stage_fail":     1,
 	"Dockerfile_test_issue_mz1374":                1,
-	"Dockerfile_test_target_forward_ref":          1,
+	"Dockerfile_test_issue_mz1567":                1,
 	"Dockerfile_test_verify_layer_digest":         1,
 }
 
@@ -479,7 +479,7 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": "invalid checksum digest format",
 	"Dockerfile_test_issue_mz1375_stage_fail":     "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
 	"Dockerfile_test_issue_mz1374":                "resolves to excluded path",
-	"Dockerfile_test_target_forward_ref":          "refers to invalid stage",
+	"Dockerfile_test_issue_mz1567":                "refers to invalid stage",
 	"Dockerfile_test_verify_layer_digest":         "verifying layer",
 }
 
