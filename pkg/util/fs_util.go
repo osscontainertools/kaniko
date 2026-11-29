@@ -368,11 +368,8 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 	return true, err
 }
 
-// excludeVisit filters a walk that visits parents before children. An excluded
-// entry is held back and returned ahead of the first kept entry below it, so a
-// negated pattern keeps its parent directories.
+// the walk must visit parents first: an excluded entry is held back until a negated pattern keeps something below it
 func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string]T, name string, v T) ([]T, error) {
-	// --exclude patterns match below the source, never the source itself
 	excluded := false
 	if name != "." {
 		matched, err := exclude.MatchesOrParentMatches(name)
