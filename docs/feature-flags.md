@@ -13,6 +13,7 @@ FF_KANIKO_ALIGN_HISTORY=true
 FF_KANIKO_CACHE_ADD_SOURCES=true
 FF_KANIKO_CACHE_COPY_FROM=true
 FF_KANIKO_CACHE_IMAGE_INDEX=true
+FF_KANIKO_COPY_EXCLUDE=true
 FF_KANIKO_COPY_KEEP_DEST_OWNER=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_COPY_SUBDIR_MODE=true
@@ -164,6 +165,13 @@ Currently no plans to activate.
 When files are copied into a non-existing directory, both kaniko and buildkit will create the directory and all required parent directories implicitly. If chmod option is given, buildkit will apply the chmod not only on the copied files & folders, but on all implicit parent dirs too. Kaniko will use regular folder permissions (0755) on parent directories instead and only apply the chmod on the explicitly created files & folders.
 Set this flag to `true` to implement COPY chmod like buildkit. Defaults to `false`.
 Currently no plans to activate.
+
+## Flag `FF_KANIKO_COPY_EXCLUDE`
+
+`COPY --exclude=<pattern>` and `ADD --exclude=<pattern>` exclude files and directories from being copied or added based on glob patterns, following the Dockerfile specification.
+With this flag off kaniko parses the `--exclude` flag but ignores it, so all files and directories are copied or added regardless of the patterns specified.
+Set this flag to `true` to implement the `--exclude` patterns as specified. Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_KEEP_DEST_OWNER`
 

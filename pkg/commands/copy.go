@@ -26,7 +26,6 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
-	"github.com/osscontainertools/kaniko/pkg/assert"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -57,6 +56,16 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		return err
 	}
 
+	// Resolve and compile exclude patterns if feature is enabled
+	var excludeMatcher *util.ExcludeMatcher
+	if kConfig.FF.CopyExclude && len(c.cmd.ExcludePatterns) > 0 {
+		var err error
+		excludeMatcher, err = util.CreateExcludeMatcherIfEnabled(c.cmd.ExcludePatterns, replacementEnvs)
+		if err != nil {
+			return fmt.Errorf("creating exclude matcher: %w", err)
+		}
+	}
+
 	// sources from the Copy command are resolved with wildcards {*?[}
 	srcs, dest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
 	if err != nil {
@@ -76,6 +85,13 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		if err != nil {
 			return fmt.Errorf("could not copy source: %w", err)
 		}
+
+		// Check if source matches exclude patterns
+		if excludeMatcher != nil && excludeMatcher.Excludes(src) {
+			logrus.Debugf("Source %s excluded by --exclude pattern", src)
+			continue
+		}
+
 		if fi.IsDir() && !strings.HasSuffix(fullPath, string(os.PathSeparator)) {
 			fullPath += "/"
 		}
@@ -104,7 +120,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod)
+			copiedFiles, err := util.CopyDirWithExclude(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, excludeMatcher, src)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}
@@ -457,13 +473,51 @@ func copyCmdFilesUsedFromContext(
 		return nil, err
 	}
 
+	// Resolve and compile exclude patterns if feature is enabled
+	var excludeMatcher *util.ExcludeMatcher
+	if kConfig.FF.CopyExclude && len(cmd.ExcludePatterns) > 0 {
+		var err error
+		excludeMatcher, err = util.CreateExcludeMatcherIfEnabled(cmd.ExcludePatterns, replacementEnvs)
+		if err != nil {
+			return nil, fmt.Errorf("creating exclude matcher: %w", err)
+		}
+	}
+
 	files := []string{}
 	for _, src := range srcs {
 		fullPath := filepath.Join(fileContext.Root, src)
-		files = append(files, fullPath)
+		fi, err := os.Lstat(fullPath)
+		if err != nil {
+			logrus.Warnf("Could not stat source file %s: %v", fullPath, err)
+			continue
+		}
+
+		// Check if source matches exclude patterns
+		if excludeMatcher != nil && excludeMatcher.Excludes(src) {
+			logrus.Debugf("Source %s excluded by --exclude pattern, skipping for cache", src)
+			continue
+		}
+
+		// For directories, enumerate included files; otherwise just add the file
+		if fi.IsDir() {
+			relFiles, err := util.RelativeFiles("", fullPath)
+			if err != nil {
+				logrus.Warnf("Could not enumerate directory %s: %v", fullPath, err)
+				files = append(files, fullPath)
+				continue
+			}
+			for _, relFile := range relFiles {
+				// Check if the file or any parent directory matches exclude patterns
+				if excludeMatcher != nil && excludeMatcher.ExcludesOrParentMatches(filepath.Join(src, relFile)) {
+					continue
+				}
+				files = append(files, filepath.Join(fullPath, relFile))
+			}
+		} else {
+			files = append(files, fullPath)
+		}
 	}
 
-	assert.Assert("copy.files-count", len(files) <= len(srcs), "copyCmdFilesUsedFromContext: result cannot exceed source count (srcs=%d, files=%d)", len(srcs), len(files))
 	logrus.Debugf("Using files from context: %v", files)
 
 	return files, nil

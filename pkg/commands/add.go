@@ -70,6 +70,16 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 		chownOwner = owner
 	}
 
+	// Resolve and compile exclude patterns if feature is enabled
+	var excludeMatcher *util.ExcludeMatcher
+	if kConfig.FF.CopyExclude && len(a.cmd.ExcludePatterns) > 0 {
+		var err error
+		excludeMatcher, err = util.CreateExcludeMatcherIfEnabled(a.cmd.ExcludePatterns, replacementEnvs)
+		if err != nil {
+			return fmt.Errorf("creating exclude matcher: %w", err)
+		}
+	}
+
 	srcs, dest, err := util.ResolveEnvAndWildcards(a.cmd.SourcesAndDest, a.fileContext, replacementEnvs)
 	if err != nil {
 		return err
@@ -183,7 +193,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 					}
 				}
 				logrus.Infof("Unpacking remote archive %s to %s", src, tarDest)
-				extractedFiles, err := util.UnpackLocalTarArchive(download, tarDest, chownOwner)
+				extractedFiles, err := util.UnpackLocalTarArchiveWithExclude(download, tarDest, chownOwner, excludeMatcher)
 				if err != nil {
 					return fmt.Errorf("unpacking remote archive: %w", err)
 				}
@@ -249,7 +259,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				}
 			}
 			logrus.Infof("Unpacking local tar archive %s to %s", src, tarDest)
-			extractedFiles, err := util.UnpackLocalTarArchive(fullPath, tarDest, chownOwner)
+			extractedFiles, err := util.UnpackLocalTarArchiveWithExclude(fullPath, tarDest, chownOwner, excludeMatcher)
 			if err != nil {
 				return fmt.Errorf("unpacking local tar: %w", err)
 			}
@@ -267,10 +277,11 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 
 	copyCmd := CopyCommand{
 		cmd: &instructions.CopyCommand{
-			SourcesAndDest: instructions.SourcesAndDest{SourcePaths: unresolvedSrcs, DestPath: dest, SourceContents: heredocs},
-			Chown:          a.cmd.Chown,
-			Chmod:          a.cmd.Chmod,
-			Link:           a.cmd.Link,
+			SourcesAndDest:  instructions.SourcesAndDest{SourcePaths: unresolvedSrcs, DestPath: dest, SourceContents: heredocs},
+			Chown:           a.cmd.Chown,
+			Chmod:           a.cmd.Chmod,
+			Link:            a.cmd.Link,
+			ExcludePatterns: a.cmd.ExcludePatterns,
 		},
 		fileContext: a.fileContext,
 	}

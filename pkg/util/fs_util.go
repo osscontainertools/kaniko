@@ -369,6 +369,12 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 }
 
 func UnTar(r io.Reader, dest string, chownOwner *Owner) ([]string, error) {
+	return UnTarWithExclude(r, dest, chownOwner, nil)
+}
+
+// UnTarWithExclude unpacks a tar archive while applying exclude patterns.
+// excludeMatcher is optional; if provided, it filters tar members based on archive-relative paths.
+func UnTarWithExclude(r io.Reader, dest string, chownOwner *Owner, excludeMatcher *ExcludeMatcher) ([]string, error) {
 	var extractedFiles []string
 	tr := tar.NewReader(r)
 	for {
@@ -383,6 +389,13 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner) ([]string, error) {
 		if cleanedName == "." && config.FF.UntarSkipRoot {
 			continue
 		}
+
+		// Check if tar member matches exclude patterns
+		if excludeMatcher != nil && excludeMatcher.ExcludesOrParentMatches(cleanedName) {
+			logrus.Debugf("Tar member %s excluded by --exclude pattern, skipping", cleanedName)
+			continue
+		}
+
 		if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
 			return nil, err
 		}
@@ -874,6 +887,12 @@ type timestampUpdate struct {
 // CopyDir copies the file or directory at src to dest
 // It returns a list of files it copied over
 func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool) ([]string, error) {
+	return CopyDirWithExclude(src, dest, context, owner, chmod, useDefaultChmod, nil, "")
+}
+
+// CopyDirWithExclude copies a directory and applies exclude patterns.
+// excludeMatcher is optional; srcRelPath is the path relative to context root (for exclude matching).
+func CopyDirWithExclude(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, excludeMatcher *ExcludeMatcher, srcRelPath string) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
@@ -884,10 +903,10 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 	if err != nil {
 		return nil, fmt.Errorf("copying dir: %w", err)
 	}
-	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner)
+	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner, excludeMatcher, srcRelPath)
 }
 
-func copyDirInner(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, collect bool, keepDestOwner bool) ([]string, error) {
+func copyDirInner(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, collect bool, keepDestOwner bool, excludeMatcher *ExcludeMatcher, srcRelPath string) ([]string, error) {
 	var copiedFiles []string
 	var updates []timestampUpdate
 	hardlinksSeen := make(map[hardlinkKey]string)
@@ -897,6 +916,16 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			logrus.Debugf("%s found in .dockerignore, ignoring", src)
 			continue
 		}
+
+		// Check if file matches COPY --exclude patterns
+		if excludeMatcher != nil {
+			relPathWithFile := filepath.Join(srcRelPath, file)
+			if excludeMatcher.ExcludesOrParentMatches(relPathWithFile) {
+				logrus.Debugf("%s matched by --exclude pattern, excluding", relPathWithFile)
+				continue
+			}
+		}
+
 		fi, err := os.Lstat(fullPath)
 		if err != nil {
 			return nil, fmt.Errorf("copying dir: %w", err)
@@ -1062,7 +1091,7 @@ func CopyTree(src, dest string, context FileContext, skipIgnoreList bool) error 
 	if err != nil {
 		return err
 	}
-	_, err = copyDirInner(files, src, dest, context, nil, mode.Set{}, true, skipIgnoreList, false, false)
+	_, err = copyDirInner(files, src, dest, context, nil, mode.Set{}, true, skipIgnoreList, false, false, nil, "")
 	return err
 }
 
@@ -1519,7 +1548,7 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 			}
 		}
 	}
-	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false)
+	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false, nil, "")
 	return err
 }
 

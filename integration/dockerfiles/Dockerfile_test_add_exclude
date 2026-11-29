@@ -1,0 +1,12 @@
+FROM busybox
+# Test ADD --exclude patterns with tar archive
+ADD --exclude=*.log --exclude=*.o --exclude=build/ integration/context/add_exclude_test.tar.gz /app/
+RUN ls -la /app/ && \
+    test -f /app/add_exclude_test/main.txt && \
+    test -f /app/add_exclude_test/main_test.txt && \
+    test ! -f /app/add_exclude_test/debug.log && \
+    test ! -f /app/add_exclude_test/output.o && \
+    test ! -d /app/add_exclude_test/build && \
+    test -d /app/add_exclude_test/subdir && \
+    test -f /app/add_exclude_test/subdir/nested.txt && \
+    test ! -f /app/add_exclude_test/subdir/debug.log

@@ -1,0 +1,12 @@
+FROM busybox
+# Test COPY --exclude patterns
+COPY --exclude=*.log --exclude=*.o --exclude=build/ integration/context/copy_exclude_test/ /app/
+RUN ls -la /app/ && \
+    test -f /app/main.txt && \
+    test -f /app/main_test.txt && \
+    test ! -f /app/debug.log && \
+    test ! -f /app/output.o && \
+    test ! -d /app/build && \
+    test -d /app/subdir && \
+    test -f /app/subdir/nested.txt && \
+    test ! -f /app/subdir/debug.log
