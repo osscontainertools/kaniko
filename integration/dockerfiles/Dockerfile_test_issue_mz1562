@@ -13,6 +13,6 @@ COPY --from=src --exclude=*.log /t/sub* /wild/
 COPY --from=src --exclude=$PAT /t/ /literal/
 COPY --from=src --exclude=build --exclude=!build/build.log /t/ /negated/
 ADD --exclude=*.log --exclude=build context/mz1562/ /add/
-ADD --exclude=*.log context/mz1562.tar.gz /tar/
-ADD --exclude=build --exclude=!build/artifact.txt context/mz1562.tar.gz /tarneg/
-ADD --exclude=*.tar.gz context/mz1562.tar.gz context/mz1562/main.txt /unpacked/
+ADD --exclude=*.log context/tars/mz1562.tar.gz /tar/
+ADD --exclude=build --exclude=!build/artifact.txt context/tars/mz1562.tar.gz /tarneg/
+ADD --exclude=*.tar.gz context/tars/mz1562.tar.gz context/mz1562/main.txt /unpacked/

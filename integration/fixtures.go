@@ -106,7 +106,7 @@ func compressBytes(in []byte, name string, args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-var tarFixtureNames = []string{"file.tar", "file.tar.gz", "file.bz2", "file.tar.xz", "file.tar.zst", "sys.tar.gz", "plain.gz", "junk.gz"}
+var tarFixtureNames = []string{"file.tar", "file.tar.gz", "file.bz2", "file.tar.xz", "file.tar.zst", "sys.tar.gz", "plain.gz", "junk.gz", "mz1562.tar.gz"}
 
 func tarFixtureDir(config *integrationTestConfig) string {
 	return filepath.Join(config.dir, "context", "tars")
@@ -170,6 +170,20 @@ func generateTarFixtures(config *integrationTestConfig) error {
 		return err
 	}
 
+	mz1562, err := buildTar([]tarEntry{
+		{name: "./", typeflag: tar.TypeDir, mode: 0o755},
+		{name: "./build/", typeflag: tar.TypeDir, mode: 0o700},
+		{name: "./build/artifact.txt", typeflag: tar.TypeReg, mode: 0o644, content: "artifact\n"},
+		{name: "./build/other.o", typeflag: tar.TypeReg, mode: 0o644, content: "other\n"},
+		{name: "./debug.log", typeflag: tar.TypeReg, mode: 0o644, content: "debug\n"},
+		{name: "./main.txt", typeflag: tar.TypeReg, mode: 0o644, content: "main\n"},
+		{name: "./subdir/", typeflag: tar.TypeDir, mode: 0o755},
+		{name: "./subdir/debug.log", typeflag: tar.TypeReg, mode: 0o644, content: "debug\n"},
+	})
+	if err != nil {
+		return err
+	}
+
 	gzippedGz, err := gzipBytes(gzipped)
 	if err != nil {
 		return err
@@ -194,16 +208,21 @@ func generateTarFixtures(config *integrationTestConfig) error {
 	if err != nil {
 		return err
 	}
+	mz1562Gz, err := gzipBytes(mz1562)
+	if err != nil {
+		return err
+	}
 
 	fixtures := map[string][]byte{
-		"file.tar":     plain,
-		"file.tar.gz":  gzippedGz,
-		"file.bz2":     bzippedBz,
-		"file.tar.xz":  xzedXz,
-		"file.tar.zst": zstdedZst,
-		"sys.tar.gz":   sysGz,
-		"plain.gz":     plainGz,
-		"junk.gz":      []byte("\x1f\x8bnot a gzip stream\n"),
+		"file.tar":      plain,
+		"file.tar.gz":   gzippedGz,
+		"file.bz2":      bzippedBz,
+		"file.tar.xz":   xzedXz,
+		"file.tar.zst":  zstdedZst,
+		"sys.tar.gz":    sysGz,
+		"plain.gz":      plainGz,
+		"junk.gz":       []byte("\x1f\x8bnot a gzip stream\n"),
+		"mz1562.tar.gz": mz1562Gz,
 	}
 	for name, data := range fixtures {
 		err = os.WriteFile(filepath.Join(dir, name), data, 0o644)
