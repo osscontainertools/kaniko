@@ -33,6 +33,7 @@ import (
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/linter"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
+	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	image_util "github.com/osscontainertools/kaniko/pkg/image"
@@ -487,6 +488,27 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		if allStages || buildTargets[i] || stagesDependencies[i] > 0 || copyDependencies[i] > 0 {
 			s.SaveStage = stagesDependencies[i] > 0
 			onlyUsedStages = append(onlyUsedStages, s)
+		}
+	}
+	if config.FF.RejectForwardStageRefs {
+		for _, s := range onlyUsedStages {
+			for _, c := range s.Commands {
+				var froms []string
+				switch cmd := c.(type) {
+				case *instructions.CopyCommand:
+					froms = append(froms, cmd.From)
+				case *instructions.RunCommand:
+					if config.FF.RunCrossStageBindMount {
+						for _, m := range CrossStageMounts(cmd) {
+							froms = append(froms, m.From)
+						}
+					}
+				}
+				for _, from := range froms {
+					_, isStage := stageByName[strings.ToLower(from)]
+					assert.Assert("dockerfile.plan.from-not-a-stage", !isStage, "stage %d must not refer to stage %q by name", s.Index, from)
+				}
+			}
 		}
 	}
 	return onlyUsedStages, externalImages, nil
