@@ -1,0 +1,5 @@
+// +gobra
+
+package patternmatcher
+
+type PatternMatcher struct{}

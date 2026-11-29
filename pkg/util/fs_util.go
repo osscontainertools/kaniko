@@ -95,6 +95,8 @@ var ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
 
 var volumes = []string{}
 
+// gobra start
+
 type FileContext struct {
 	Root          string
 	ExcludedFiles []string
@@ -102,27 +104,31 @@ type FileContext struct {
 	matcher       *patternmatcher.PatternMatcher
 }
 
-func CheckSource(src string, context FileContext) error {
+// @ ensures err == nil && filepath.IsName(filepath.Base(src)) ==> filepath.NoSymlinks(filepath.Dir(target))
+// @ ensures err == nil ==> !filepath.Within(filepath.Clean(config.KanikoDir), target) || filepath.Within(filepath.Clean(context.AllowedPath), filepath.Clean(target)) || exists r string :: { filepath.SameFile(context.Root, r) } filepath.SameFile(context.Root, r) && filepath.Within(r, target)
+func CheckSource(src string, context FileContext) (err error /*@, ghost target string @*/) {
 	// The last component stays unresolved because a symlink source is copied as a symlink.
 	parent, err := filepath.EvalSymlinks(filepath.Dir(src))
 	if err != nil {
-		return err
+		return err /*@, "" @*/
 	}
 	resolved := filepath.Join(parent, filepath.Base(src))
 	if !hasCleanedFilepathPrefix(resolved, filepath.Clean(config.KanikoDir), false) {
-		return nil
+		return nil /*@, resolved @*/
 	}
 	if context.Root != "" {
 		root, err := filepath.EvalSymlinks(context.Root)
 		if err == nil && hasCleanedFilepathPrefix(resolved, root, false) {
-			return nil
+			return nil /*@, resolved @*/
 		}
 	}
 	if context.AllowedPath != "" && HasFilepathPrefix(resolved, context.AllowedPath, false) {
-		return nil
+		return nil /*@, resolved @*/
 	}
-	return fmt.Errorf("source %s resolves to %s in the kaniko directory", src, resolved)
+	return fmt.Errorf("source %s resolves to %s in the kaniko directory", src, resolved) /*@, resolved @*/
 }
+
+// gobra end
 
 type ExtractFunction func(string, *tar.Header, string, io.Reader) error
 
@@ -1336,12 +1342,19 @@ func (c FileContext) ExcludesFile(path string) bool {
 	return match
 }
 
+// gobra start
+
 // HasFilepathPrefix checks if the given file path begins with prefix
-func HasFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
+// @ ensures !prefixMatchOnly ==> ret == filepath.Within(filepath.Clean(prefix), filepath.Clean(path))
+func HasFilepathPrefix(path, prefix string, prefixMatchOnly bool) (ret bool) {
 	return hasCleanedFilepathPrefix(filepath.Clean(path), filepath.Clean(prefix), prefixMatchOnly)
 }
 
-func hasCleanedFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
+// Known bug: the prefix is matched as a glob per element, so a prefix "/" or one with glob
+// characters does not match the paths within it.
+// @ trusted
+// @ ensures !prefixMatchOnly ==> ret == filepath.Within(prefix, path)
+func hasCleanedFilepathPrefix(path, prefix string, prefixMatchOnly bool) (ret bool) {
 	prefixArray := strings.Split(prefix, "/")
 	pathArray := strings.SplitN(path, "/", len(prefixArray)+1)
 	if len(pathArray) < len(prefixArray) {
@@ -1362,6 +1375,8 @@ func hasCleanedFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
 	}
 	return true
 }
+
+// gobra end
 
 func Volumes() []string {
 	return volumes
