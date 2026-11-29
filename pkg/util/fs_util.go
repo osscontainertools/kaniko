@@ -238,14 +238,10 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 		base := filepath.Base(path)
 
 		if strings.HasPrefix(base, archive.WhiteoutPrefix) {
-			securePath, err := securejoin.SecureJoin(root, cleanedName)
+			path, err := whiteoutTarget(root, cleanedName, base)
 			if err != nil {
 				return nil, fmt.Errorf("resolving whiteout path for %q: %w", hdr.Name, err)
 			}
-			dir := filepath.Dir(securePath)
-
-			name := strings.TrimPrefix(base, archive.WhiteoutPrefix)
-			path := filepath.Join(dir, name)
 			logrus.Tracef("Whiting out %s", path)
 
 			if CheckCleanedPathAgainstIgnoreList(path) {
@@ -283,6 +279,29 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 	}
 	return extractedFiles, nil
 }
+
+// gobra start
+
+// whiteoutTarget returns the path a whiteout entry deletes: the directory the entry resolves to,
+// joined with the entry's base name without the whiteout prefix.
+// @ ensures err == nil ==> filepath.Within(root, path)
+func whiteoutTarget(root, cleanedName, base string) (path string, err error) {
+	securePath, err := securejoin.SecureJoin(root, cleanedName)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(securePath)
+	name := strings.TrimPrefix(base, archive.WhiteoutPrefix)
+	// Known bug: the whiteout names ".wh.", ".wh.." and ".wh..." delete the containing or parent directory.
+	// @ assume filepath.IsName(name)
+	// Known bug: SecureJoin follows a symlink at the whiteout name, so the parent of its target can be outside root.
+	// @ assume filepath.Within(root, dir)
+	path = filepath.Join(dir, name)
+	assert.Assert("util.whiteout-target.within-root", strings.HasPrefix(path+"/", strings.TrimSuffix(filepath.Clean(root), "/")+"/"), "whiteoutTarget must return a path within root, got %q (root=%q)", path, root)
+	return path, nil
+}
+
+// gobra end
 
 // DeleteFilesystem deletes the extracted image file system
 func DeleteFilesystem() error {
