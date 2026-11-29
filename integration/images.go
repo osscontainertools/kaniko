@@ -17,10 +17,13 @@ limitations under the License.
 package integration
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -33,7 +36,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 	ggcrtypes "github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/provenance"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
@@ -647,6 +653,37 @@ var cacheHitOutputChecks = map[string]func(string, []byte) error{
 // can be removed once buildkit releases this fix
 // https://github.com/moby/buildkit/issues/6712
 var imageChecks = map[string]func(*testing.T, string){
+	// the docker diff ignores these paths, kaniko must not have them
+	"Dockerfile_test_issue_mz1562": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		ref, err := name.ParseReference(kanikoImage, name.WeakValidation)
+		if err != nil {
+			t.Fatalf("parsing reference: %v", err)
+		}
+		img, err := remote.Image(ref)
+		if err != nil {
+			t.Fatalf("getting image: %v", err)
+		}
+		rc := mutate.Extract(img)
+		defer rc.Close()
+		files := map[string]bool{}
+		tr := tar.NewReader(rc)
+		for {
+			hdr, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatalf("reading image filesystem: %v", err)
+			}
+			files[strings.TrimPrefix(path.Clean(hdr.Name), "/")] = true
+		}
+		for _, p := range []string{"file/main.txt", "tar/debug.log", "tarneg/build/other.o"} {
+			if files[p] {
+				t.Errorf("%s is in the image, --exclude should drop it", p)
+			}
+		}
+	},
 	"Dockerfile_test_issue_mz334": func(t *testing.T, kanikoImage string) {
 		t.Helper()
 		// inspect reads the daemon, the build only pushed to the registry
