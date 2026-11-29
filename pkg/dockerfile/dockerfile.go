@@ -365,13 +365,11 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	if err := ResolveStagesArgs(stages, args); err != nil {
 		return nil, nil, fmt.Errorf("resolving args: %w", err)
 	}
-	stageByName := StageIndices(stages[:finalStage+1])
-	nStages := finalStage + 1
-	if config.FF.RejectForwardStageRefs {
-		stageByName = StageIndices(stages)
-		nStages = len(stages)
+	if !config.FF.RejectForwardStageRefs {
+		stages = stages[:finalStage+1]
 	}
-	stages = stages[:finalStage+1]
+
+	stageByName := StageIndices(stages)
 
 	kanikoStages := make([]config.KanikoStage, len(stages))
 	// We now "count" references, it is only safe to squash
@@ -424,7 +422,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			return nil, nil, fmt.Errorf("failed to parse ONBUILD instructions: %w", err)
 		}
 		stage.Commands = append(cmds, stage.Commands...)
-		err = resolveCrossStageCommands(stage.Commands, stageByName, nStages)
+		err = resolveCrossStageCommands(stage.Commands, stageByName, len(stages))
 		if err != nil {
 			return nil, nil, fmt.Errorf("stage %d: %w", i, err)
 		}
