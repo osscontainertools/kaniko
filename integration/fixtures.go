@@ -178,6 +178,8 @@ func generateTarFixtures(config *integrationTestConfig) error {
 		{name: "./build/artifact.txt", typeflag: tar.TypeReg, mode: 0o644, content: "artifact\n"},
 		{name: "./build/other.o", typeflag: tar.TypeReg, mode: 0o644, content: "other\n"},
 		{name: "./debug.log", typeflag: tar.TypeReg, mode: 0o644, content: "debug\n"},
+		// an absolute name while an excluded entry is held back
+		{name: "/keep.txt", typeflag: tar.TypeReg, mode: 0o644, content: "keep\n"},
 		{name: "./subdir/", typeflag: tar.TypeDir, mode: 0o755},
 		{name: "./subdir/debug.log", typeflag: tar.TypeReg, mode: 0o644, content: "debug\n"},
 	})
