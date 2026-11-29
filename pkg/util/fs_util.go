@@ -368,9 +368,43 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 	return true, err
 }
 
+// excludeVisit filters a walk that visits parents before children. An excluded
+// entry is held back and returned ahead of the first kept entry below it, so a
+// negated pattern keeps its parent directories.
+func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string]T, name string, v T) ([]T, error) {
+	// --exclude patterns match below the source, never the source itself
+	excluded := false
+	if name != "." {
+		matched, err := exclude.MatchesOrParentMatches(name)
+		if err != nil {
+			return nil, fmt.Errorf("matching exclude patterns: %w", err)
+		}
+		excluded = matched
+	}
+	var emit []T
+	if excluded {
+		held[name] = v
+	} else {
+		if len(held) > 0 {
+			var parents []string
+			for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
+				parents = append(parents, dir)
+			}
+			for i := len(parents) - 1; i >= 0; i-- {
+				parent, ok := held[parents[i]]
+				if ok {
+					emit = append(emit, parent)
+					delete(held, parents[i])
+				}
+			}
+		}
+		emit = append(emit, v)
+	}
+	return emit, nil
+}
+
 func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher) ([]string, error) {
 	var extractedFiles []string
-	// excluded directories, extracted once a negated pattern keeps something below them
 	held := map[string]*tar.Header{}
 	tr := tar.NewReader(r)
 	for {
@@ -385,40 +419,29 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.
 		if cleanedName == "." && config.FF.UntarSkipRoot {
 			continue
 		}
-		excluded := false
-		if exclude != nil && cleanedName != "." {
-			matched, err := exclude.MatchesOrParentMatches(cleanedName)
-			if err != nil {
-				return nil, fmt.Errorf("matching exclude patterns: %w", err)
-			}
-			excluded = matched
-		}
-		if excluded {
-			if hdr.Typeflag == tar.TypeDir {
-				held[cleanedName] = hdr
-			}
-		} else {
-			if len(held) > 0 {
-				var parents []string
-				for dir := filepath.Dir(cleanedName); dir != "."; dir = filepath.Dir(dir) {
-					parents = append(parents, dir)
-				}
-				for i := len(parents) - 1; i >= 0; i-- {
-					parentHdr, ok := held[parents[i]]
-					if ok {
-						err := ExtractFileWithChown(dest, parentHdr, parents[i], strings.NewReader(""), chownOwner)
-						if err != nil {
-							return nil, err
-						}
-						extractedFiles = append(extractedFiles, filepath.Join(dest, parents[i]))
-						delete(held, parents[i])
-					}
-				}
-			}
+		if exclude == nil {
 			if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
 				return nil, err
 			}
 			extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
+		} else {
+			emit, err := excludeVisit(exclude, held, cleanedName, hdr)
+			if err != nil {
+				return nil, err
+			}
+			for _, h := range emit {
+				name := filepath.Clean(h.Name)
+				// a held directory was read earlier, only the current entry has content
+				var content io.Reader = tr
+				if h != hdr {
+					content = strings.NewReader("")
+				}
+				err := ExtractFileWithChown(dest, h, name, content, chownOwner)
+				if err != nil {
+					return nil, err
+				}
+				extractedFiles = append(extractedFiles, filepath.Join(dest, name))
+			}
 		}
 	}
 	return extractedFiles, nil
@@ -919,35 +942,13 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 	}
 	if exclude != nil {
 		var kept []string
-		// excluded paths, copied once a negated pattern keeps something below them
-		held := map[string]bool{}
+		held := map[string]string{}
 		for _, file := range files {
-			// --exclude patterns match below the source, never the source itself
-			excluded := false
-			if file != "." {
-				matched, err := exclude.MatchesOrParentMatches(file)
-				if err != nil {
-					return nil, fmt.Errorf("matching exclude patterns: %w", err)
-				}
-				excluded = matched
+			emit, err := excludeVisit(exclude, held, file, file)
+			if err != nil {
+				return nil, err
 			}
-			if excluded {
-				held[file] = true
-			} else {
-				if len(held) > 0 {
-					var parents []string
-					for dir := filepath.Dir(file); dir != "."; dir = filepath.Dir(dir) {
-						parents = append(parents, dir)
-					}
-					for i := len(parents) - 1; i >= 0; i-- {
-						if held[parents[i]] {
-							kept = append(kept, parents[i])
-							delete(held, parents[i])
-						}
-					}
-				}
-				kept = append(kept, file)
-			}
+			kept = append(kept, emit...)
 		}
 		files = kept
 	}
