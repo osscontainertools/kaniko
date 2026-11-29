@@ -17,13 +17,10 @@ limitations under the License.
 package integration
 
 import (
-	"archive/tar"
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -36,10 +33,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/mutate"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
 	ggcrtypes "github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/provenance"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
@@ -307,6 +301,7 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 // Arguments to build Dockerfiles with when building with docker
 var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_target":               {"--target=second"},
+	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
 	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=context/foo"},
 	"Dockerfile_test_issue_mz1336":         {"--secret=id=foo,env=SECRET"},
@@ -574,9 +569,6 @@ var diffArgsMap = map[string][]string{
 	// We expand variables in an ARG name, buildkit does not. `ARG ${src}=...` declares file3 for us
 	// only, so buildkit copies the whole context into /baz.
 	"TestRun/test_Dockerfile_test_scratch": {"--extra-ignore-layer-length-mismatch"},
-	// The Dockerfile reference excludes a source that matches an --exclude pattern, buildkit copies it.
-	// We also apply --exclude to the contents of an unpacked archive, buildkit unpacks all of it.
-	"TestRun/test_Dockerfile_test_issue_mz1562": {"--ignore-path=file/main.txt", "--ignore-path=tar/debug.log", "--ignore-path=tarneg/build/other.o", "--extra-ignore-layer-length-mismatch"},
 	// The base image's WorkingDir is relative. We resolve WORKDIR sub to /relwd/sub, buildkit to /sub.
 	"TestRun/test_Dockerfile_test_issue_mz725": {"--extra-ignore-layer-length-mismatch"},
 }
@@ -653,37 +645,6 @@ var cacheHitOutputChecks = map[string]func(string, []byte) error{
 // can be removed once buildkit releases this fix
 // https://github.com/moby/buildkit/issues/6712
 var imageChecks = map[string]func(*testing.T, string){
-	// the docker diff ignores these paths, kaniko must not have them
-	"Dockerfile_test_issue_mz1562": func(t *testing.T, kanikoImage string) {
-		t.Helper()
-		ref, err := name.ParseReference(kanikoImage, name.WeakValidation)
-		if err != nil {
-			t.Fatalf("parsing reference: %v", err)
-		}
-		img, err := remote.Image(ref)
-		if err != nil {
-			t.Fatalf("getting image: %v", err)
-		}
-		rc := mutate.Extract(img)
-		defer rc.Close()
-		files := map[string]bool{}
-		tr := tar.NewReader(rc)
-		for {
-			hdr, err := tr.Next()
-			if errors.Is(err, io.EOF) {
-				break
-			}
-			if err != nil {
-				t.Fatalf("reading image filesystem: %v", err)
-			}
-			files[strings.TrimPrefix(path.Clean(hdr.Name), "/")] = true
-		}
-		for _, p := range []string{"file/main.txt", "tar/debug.log", "tarneg/build/other.o"} {
-			if files[p] {
-				t.Errorf("%s is in the image, --exclude should drop it", p)
-			}
-		}
-	},
 	"Dockerfile_test_issue_mz334": func(t *testing.T, kanikoImage string) {
 		t.Helper()
 		// inspect reads the daemon, the build only pushed to the registry
