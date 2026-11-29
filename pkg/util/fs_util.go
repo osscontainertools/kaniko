@@ -420,6 +420,22 @@ func confinedEntry(root, name string) (path string, err error) {
 	return path, nil
 }
 
+// @ ensures err == nil ==> filepath.Within(root, link)
+// @ ensures err == nil ==> filepath.Resolved(root, link)
+// @ decreases
+func hardlinkTarget(root, linkname string) (link string, err error) {
+	cleanedLink := filepath.Clean(linkname)
+	if cleanedLink == ".." || strings.HasPrefix(cleanedLink, "../") {
+		return "", fmt.Errorf("hardlink target %q is not allowed: references parent directory", linkname)
+	}
+	link, err = securejoin.SecureJoin(root, linkname)
+	if err != nil {
+		return "", fmt.Errorf("invalid hardlink target %q: %w", linkname, err)
+	}
+	assert.Assert("util.hardlink-target.within-root", strings.HasPrefix(link+"/", strings.TrimSuffix(filepath.Clean(root), "/")+"/"), "hardlinkTarget must return a path within root, got %q (root=%q)", link, root)
+	return link, nil
+}
+
 // gobra end
 
 func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr io.Reader, chownOwner *Owner) error {
@@ -541,13 +557,9 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		}
 		var link string
 		if config.FF.ConfineHardlinkTarget {
-			cleanedLink := filepath.Clean(hdr.Linkname)
-			if cleanedLink == ".." || strings.HasPrefix(cleanedLink, "../") {
-				return fmt.Errorf("hardlink target %q is not allowed: references parent directory", hdr.Linkname)
-			}
-			resolved, err := securejoin.SecureJoin(dest, hdr.Linkname)
+			resolved, err := hardlinkTarget(dest, hdr.Linkname)
 			if err != nil {
-				return fmt.Errorf("invalid hardlink target %q: %w", hdr.Linkname, err)
+				return err
 			}
 			absLink, err := filepath.Abs(resolved)
 			if err != nil {
@@ -576,15 +588,10 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 			}
 		}
 		if !config.FF.ConfineHardlinkTarget {
-			cleanedLink := filepath.Clean(hdr.Linkname)
-			if cleanedLink == ".." || strings.HasPrefix(cleanedLink, "../") {
-				return fmt.Errorf("hardlink target %q is not allowed: references parent directory", hdr.Linkname)
-			}
-			resolved, err := securejoin.SecureJoin(dest, hdr.Linkname)
+			link, err = hardlinkTarget(dest, hdr.Linkname)
 			if err != nil {
-				return fmt.Errorf("invalid hardlink target %q: %w", hdr.Linkname, err)
+				return err
 			}
-			link = resolved
 		}
 		if err := os.Link(link, path); err != nil {
 			return err
