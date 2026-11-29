@@ -425,6 +425,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 var expectErr = map[string]int{
 	"Dockerfile_test_issue_cg326_1":  1,
 	"Dockerfile_test_issue_mz1140":   1,
+	"Dockerfile_test_issue_mz1564_1": 1,
 	"Dockerfile_test_add_404":        1,
 	"Dockerfile_test_issue_3373_1":   1,
 	"Dockerfile_test_issue_3373_2":   1,
@@ -453,6 +454,7 @@ var expectErr = map[string]int{
 var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_cg326_1":               "is not allowed: references parent directory",
 	"Dockerfile_test_issue_mz1140":                "must fit a 32 bit id",
+	"Dockerfile_test_issue_mz1564_1":              "invalid whiteout entry",
 	"Dockerfile_test_add_404":                     "invalid response status 404",
 	"Dockerfile_test_issue_3373_1":                "digest mismatch",
 	"Dockerfile_test_issue_3373_2":                "checksum requires HTTP(S) sources",
