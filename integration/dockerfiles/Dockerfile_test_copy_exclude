@@ -7,7 +7,7 @@ FROM busybox
 ARG PAT=*.txt
 COPY --from=src --exclude=*.log --exclude=*.o --exclude=build/ /t/ /app/
 COPY --from=src --exclude=**/*.log /t /deep/
-COPY --from=src --exclude=*.txt /t/main.txt /file/
+COPY --from=src --exclude=*.txt /t/main.txt /t/debug.log /file/
 COPY --from=src --exclude=*.log /t/sub* /wild/
 COPY --from=src --exclude=$PAT /t/ /literal/
 COPY --from=src --exclude=build --exclude=!build/build.log /t/ /negated/

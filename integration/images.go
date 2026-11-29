@@ -568,6 +568,8 @@ var diffArgsMap = map[string][]string{
 	// We expand variables in an ARG name, buildkit does not. `ARG ${src}=...` declares file3 for us
 	// only, so buildkit copies the whole context into /baz.
 	"TestRun/test_Dockerfile_test_scratch": {"--extra-ignore-layer-length-mismatch"},
+	// The Dockerfile reference excludes a source that matches an --exclude pattern, buildkit copies it.
+	"TestRun/test_Dockerfile_test_copy_exclude": {"--ignore-path=file/main.txt", "--extra-ignore-layer-length-mismatch"},
 	// The base image's WorkingDir is relative. We resolve WORKDIR sub to /relwd/sub, buildkit to /sub.
 	"TestRun/test_Dockerfile_test_issue_mz725": {"--extra-ignore-layer-length-mismatch"},
 }
