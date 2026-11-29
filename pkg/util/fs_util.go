@@ -245,10 +245,13 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 			dir := filepath.Dir(securePath)
 
 			name := strings.TrimPrefix(base, archive.WhiteoutPrefix)
+			if config.FF.StrictWhiteouts && (name == "" || name == "." || name == "..") {
+				return nil, fmt.Errorf("invalid whiteout entry %q", hdr.Name)
+			}
 			path := filepath.Join(dir, name)
 			logrus.Tracef("Whiting out %s", path)
 
-			if CheckCleanedPathAgainstIgnoreList(path) {
+			if CheckCleanedPathAgainstIgnoreList(path) && !(config.FF.StrictWhiteouts && checkIgnoreListRoot(root)) {
 				logrus.Tracef("Not deleting %s, as it's ignored", path)
 				continue
 			}
