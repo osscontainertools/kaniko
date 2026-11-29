@@ -345,7 +345,7 @@ func resetConfig(cfg *v1.Config, keys []string) {
 }
 
 func resetArgs(stage config.KanikoStage, args *dockerfile.BuildArgs, env []string) *dockerfile.BuildArgs {
-	if !stage.BaseImageStoredLocally || !slices.Contains(stage.Reset, command.Env) {
+	if _, local := stage.Base.(config.StageIndex); !local || !slices.Contains(stage.Reset, command.Env) {
 		return args
 	}
 	args = args.Clone()
@@ -1775,21 +1775,22 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 	}
 	for _, s := range stages {
 		ba := baseArgs.Clone()
-		if s.BaseImageStoredLocally {
-			ba = stageArgs[s.BaseImageIndex].Clone()
+		if b, ok := s.Base.(config.StageIndex); ok {
+			ba = stageArgs[int(b)].Clone()
 		}
 		ba.AddMetaArgs(s.MetaArgs)
 		var image v1.Image
 		var err error
-		if s.BaseImageStoredLocally {
-			image = images[s.BaseImageIndex]
-			assert.Assert("executor.build.local-stage-built", image != nil, "stage %d references local stage %d which has not been built yet", s.Index, s.BaseImageIndex)
-		} else if s.Name == constants.NoBaseImage {
+		switch b := s.Base.(type) {
+		case config.StageIndex:
+			image = images[int(b)]
+			assert.Assert("executor.build.local-stage-built", image != nil, "stage %d references local stage %d which has not been built yet", s.Index, b)
+		case config.NoBase:
 			image = image_util.EmptyBaseImage
-		} else {
+		case config.ImageRef:
 			image, err = image_util.RetrieveSourceImage(s, opts)
 			if err != nil && opts.WarmerMode {
-				logrus.Warnf("Ignoring config of %s: %v", s.BaseName, err)
+				logrus.Warnf("Ignoring config of %s: %v", b, err)
 				image = image_util.EmptyBaseImage
 			} else if err != nil {
 				return nil, nil, nil, nil, err
@@ -1991,35 +1992,46 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			printf("STREAM %s %s%s\n", ref, config.KanikoInterStageDepsDir, ref)
 		}
 	}
+	stageNames := map[int]string{}
 	for i, s := range stages {
+		stageNames[s.Index] = s.Name
 		opts, fileContext, layerCache := bakeTargets[s.BakeTarget], fileContexts[s.BakeTarget], layerCaches[s.BakeTarget]
 		resetFlag := ""
 		if len(s.Reset) > 0 {
 			resetFlag = "--reset=" + strings.Join(s.Reset, ",") + " "
 		}
+		var baseName string
+		switch b := s.Base.(type) {
+		case config.StageIndex:
+			baseName = stageNames[int(b)]
+		case config.ImageRef:
+			baseName = string(b)
+		case config.NoBase:
+			baseName = constants.NoBaseImage
+		}
 		if s.Name != "" {
-			printf("FROM %s%s AS %s\n", resetFlag, s.BaseName, s.Name)
+			printf("FROM %s%s AS %s\n", resetFlag, baseName, s.Name)
 		} else {
-			printf("FROM %s%s\n", resetFlag, s.BaseName)
+			printf("FROM %s%s\n", resetFlag, baseName)
 		}
 		var layers []pushedLayer
 		var mediaType types.MediaType
-		if s.BaseImageStoredLocally {
+		if b, ok := s.Base.(config.StageIndex); ok {
 			if !s.InheritFS {
-				printf("  UNPACK %s%d\n", config.KanikoIntermediateStagesDir, s.BaseImageIndex)
+				printf("  UNPACK %s%d\n", config.KanikoIntermediateStagesDir, b)
 			}
 			// The stored stage is read back from its layout, which does not know where a layer came from.
-			for _, l := range stageLayers[s.BaseImageIndex] {
+			for _, l := range stageLayers[int(b)] {
 				layers = append(layers, pushedLayer{name: l.name, key: l.key})
 			}
-			mediaType = stageMediaTypes[s.BaseImageIndex]
-			stageHasZstd[s.Index] = stageHasZstd[s.BaseImageIndex]
+			mediaType = stageMediaTypes[int(b)]
+			stageHasZstd[s.Index] = stageHasZstd[int(b)]
 		} else {
 			if sharedRemote[s.BaseImageDigest] {
-				printf("  FETCH %s\n", s.BaseName)
-				printf("  UNPACK %s\n", s.BaseName)
-			} else if s.BaseName != constants.NoBaseImage {
-				printf("  STREAM %s\n", s.BaseName)
+				printf("  FETCH %s\n", baseName)
+				printf("  UNPACK %s\n", baseName)
+			} else if baseName != constants.NoBaseImage {
+				printf("  STREAM %s\n", baseName)
 			}
 			base := image_util.EmptyBaseImage
 			if s.BaseImageDigest != "" {
@@ -2310,8 +2322,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		for _, s := range own {
 			s.BakeTarget = i
 			s.Index += offset
-			if s.BaseImageStoredLocally {
-				s.BaseImageIndex += offset
+			if b, ok := s.Base.(config.StageIndex); ok {
+				s.Base = b + config.StageIndex(offset)
 			}
 			for _, cmd := range s.Commands {
 				switch c := cmd.(type) {
@@ -2341,8 +2353,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		targetOf[s.Index] = s.BakeTarget
 
 		var froms []string
-		if s.BaseImageStoredLocally {
-			froms = append(froms, strconv.Itoa(s.BaseImageIndex))
+		if b, ok := s.Base.(config.StageIndex); ok {
+			froms = append(froms, strconv.Itoa(int(b)))
 		}
 		for _, cmd := range s.Commands {
 			switch c := cmd.(type) {
@@ -2425,9 +2437,10 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		stageConfigs := make([]v1.Config, lastStage.Index+1)
 		for _, stage := range kanikoStages {
 			opts, fileContext, layerCache := bakeTargets[stage.BakeTarget], fileContexts[stage.BakeTarget], layerCaches[stage.BakeTarget]
+			b, local := stage.Base.(config.StageIndex)
 			var baseImage v1.Image
-			if stage.BaseImageStoredLocally {
-				baseImage = images[stage.BaseImageIndex]
+			if local {
+				baseImage = images[b]
 			} else {
 				baseImage, err = image_util.RetrieveSourceImage(stage, opts)
 				if err != nil {
@@ -2452,10 +2465,10 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 				}
 			}
 			args := baseArgs[stage.BakeTarget]
-			if stage.BaseImageStoredLocally {
-				args = resetArgs(stage, stageArgs[stage.BaseImageIndex], stageConfigs[stage.BaseImageIndex].Env)
+			if local {
+				args = resetArgs(stage, stageArgs[b], stageConfigs[b].Env)
 			}
-			assert.Assert("executor.build.stage-order", args != nil, "stages must be processed in order: base stage %d not yet in stageArgs", stage.BaseImageIndex)
+			assert.Assert("executor.build.stage-order", args != nil, "stages must be processed in order: base stage %d not yet in stageArgs", b)
 
 			sb, err := newStageBuilder(baseImage, args, opts, stage, fileContext)
 			if err != nil {
@@ -2464,8 +2477,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			sb.stageNames = stageNames
 
 			var compositeKey *CompositeCache
-			if stage.BaseImageStoredLocally {
-				if cacheKey, ok := stageFinalCacheKeys[stage.BaseImageIndex]; ok {
+			if local {
+				if cacheKey, ok := stageFinalCacheKeys[int(b)]; ok {
 					compositeKey = ResumeCompositeCache(cacheKey)
 				}
 			} else if config.FF.PlatformCacheKey {
@@ -2478,8 +2491,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			}
 
 			cfg := sb.cf.Config
-			if stage.BaseImageStoredLocally {
-				cfg = stageConfigs[stage.BaseImageIndex]
+			if local {
+				cfg = stageConfigs[b]
 				resetConfig(&cfg, stage.Reset)
 			}
 			finalCacheKey, ci, resultCfg, err := sb.optimize(compositeKey, cfg, sb.args, opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, false)
@@ -2516,11 +2529,11 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		for _, s := range slices.Backward(kanikoStages) {
 			if !buildTargets[s.Index] && stagesDependencies[s.Index] == 0 && copyDependencies[s.Index] == 0 {
 				// counts only grow from later stages, liveness is final here
-				logrus.Infof("Eliminating stage '%v' [idx: '%v'], all consumers are served from cache", s.BaseName, s.Index)
+				logrus.Infof("Eliminating stage '%v' [idx: '%v'], all consumers are served from cache", s.Base, s.Index)
 				continue
 			}
-			if s.BaseImageStoredLocally {
-				stagesDependencies[s.BaseImageIndex]++
+			if b, ok := s.Base.(config.StageIndex); ok {
+				stagesDependencies[int(b)]++
 			}
 			for _, c := range stageBuilders[s.Index].cmds {
 				switch cmd := c.(type) {
@@ -2545,8 +2558,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 	squash:
 		for i, s := range kanikoStages {
 			if buildTargets[s.Index] || stagesDependencies[s.Index] > 0 || copyDependencies[s.Index] > 0 {
-				if s.BaseImageStoredLocally && !kanikoStages[position[s.BaseImageIndex]].Push && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && len(s.Reset) == 0 {
-					sb := kanikoStages[position[s.BaseImageIndex]]
+				if b, ok := s.Base.(config.StageIndex); ok && !kanikoStages[position[int(b)]].Push && stagesDependencies[int(b)] == 1 && copyDependencies[int(b)] == 0 && len(s.Reset) == 0 {
+					sb := kanikoStages[position[int(b)]]
 					for _, c := range sb.Commands {
 						_, isOnbuild := c.(*instructions.OnbuildCommand)
 						if isOnbuild {
@@ -2563,7 +2576,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 					// the current stage might depend on other stages so it is not safe to move it.
 					cacheInfo[s.Index] = mergeStageCacheInfo(cacheInfo[sb.Index], sb.Commands, cacheInfo[s.Index])
 					kanikoStages[i] = dockerfile.Squash(sb, s)
-					stagesDependencies[s.BaseImageIndex] = 0
+					stagesDependencies[int(b)] = 0
 				}
 			}
 		}
@@ -2726,16 +2739,17 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		if stage.Push {
 			inImage[stage.Index] = true
 		}
-		if inImage[stage.Index] && stage.BaseImageStoredLocally {
-			inImage[stage.BaseImageIndex] = true
+		if b, ok := stage.Base.(config.StageIndex); ok && inImage[stage.Index] {
+			inImage[int(b)] = true
 		}
 	}
 	heldStage := -1
 	for i, stage := range kanikoStages {
 		opts, fileContext, layerCache := bakeTargets[stage.BakeTarget], fileContexts[stage.BakeTarget], layerCaches[stage.BakeTarget]
 		remoteBase[stage.Index] = stage
-		if stage.BaseImageStoredLocally {
-			remoteBase[stage.Index] = remoteBase[stage.BaseImageIndex]
+		b, local := stage.Base.(config.StageIndex)
+		if local {
+			remoteBase[stage.Index] = remoteBase[b]
 		}
 		// a bake target builds as if nothing had run before it
 		if i > 0 && kanikoStages[i-1].BakeTarget != stage.BakeTarget {
@@ -2786,15 +2800,15 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		remoteBaseImage[stage.Index] = baseImage
 
 		args := baseArgs[stage.BakeTarget]
-		if stage.BaseImageStoredLocally {
-			remoteBaseImage[stage.Index] = remoteBaseImage[stage.BaseImageIndex]
+		if local {
+			remoteBaseImage[stage.Index] = remoteBaseImage[b]
 			baseConfig, err := baseImage.ConfigFile()
 			if err != nil {
 				return err
 			}
-			args = resetArgs(stage, stageArgs[stage.BaseImageIndex], baseConfig.Config.Env)
+			args = resetArgs(stage, stageArgs[b], baseConfig.Config.Env)
 		}
-		assert.Assert("executor.build.stage-order", args != nil, "stages must be processed in order: base stage %d not yet in stageArgs", stage.BaseImageIndex)
+		assert.Assert("executor.build.stage-order", args != nil, "stages must be processed in order: base stage %d not yet in stageArgs", b)
 		// args is a pointer but is cloned inside newStageBuilder, so sharing it is safe.
 		sb, err := newStageBuilder(
 			baseImage, args, opts, stage,
@@ -2813,14 +2827,13 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		sb.layerActions = layerActions[stage.Index]
 		sb.dirtyFS = heldStage >= 0
 		// a planned cache hit can leave a stage off the filesystem, then nothing is inherited from it
-		sb.inheritFS = stage.InheritFS && heldStage == stage.BaseImageIndex
-		logrus.Infof("Building stage '%v' [idx: '%v', base-idx: '%v']",
-			stage.BaseName, stage.Index, stage.BaseImageIndex)
+		sb.inheritFS = stage.InheritFS && local && heldStage == int(b)
+		logrus.Infof("Building stage '%v' [idx: '%v']", stage.Base, stage.Index)
 
 		// Set the initial cache key to be the base image digest
 		var compositeKey *CompositeCache
-		if stage.BaseImageStoredLocally {
-			if cacheKey, ok := stageFinalCacheKeys[stage.BaseImageIndex]; ok {
+		if local {
+			if cacheKey, ok := stageFinalCacheKeys[int(b)]; ok {
 				compositeKey = ResumeCompositeCache(cacheKey)
 			}
 		}
@@ -2873,8 +2886,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		stageArgs[stage.Index] = sb.args
 		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
 		copied[stage.Index] = snapshot.PathRefs{}
-		if stage.BaseImageStoredLocally {
-			maps.Copy(copied[stage.Index], copied[stage.BaseImageIndex])
+		if local {
+			maps.Copy(copied[stage.Index], copied[int(b)])
 		}
 		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index])
 		if err != nil {
@@ -3014,8 +3027,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 					annotations[buildenv.AnnotationCreated] = opts.SourceDateEpoch.UTC().Format(time.RFC3339)
 				}
 				base := remoteBase[stage.Index]
-				if base.BaseName != constants.NoBaseImage {
-					annotations[buildenv.AnnotationBaseImageName] = buildenv.QualifiedReference(base.BaseName)
+				if b, ok := base.Base.(config.ImageRef); ok {
+					annotations[buildenv.AnnotationBaseImageName] = buildenv.QualifiedReference(string(b))
 					annotations[buildenv.AnnotationBaseImageDigest] = base.BaseImageDigest
 				}
 			}
@@ -3295,7 +3308,7 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 				var sourceImage v1.Image
 				var err error
 				if config.FF.CacheCopyFrom {
-					sourceImage, err = image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
+					sourceImage, err = image_util.RetrieveSourceImageInternal(config.ImageRef(from), opts.CustomPlatform, nil, opts)
 				} else {
 					sourceImage, err = remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
 				}
@@ -3452,7 +3465,7 @@ func planStageReuse(stages []config.KanikoStage, opts *config.KanikoOptions) []c
 	ignoredVolume := false
 	for i, s := range planned {
 		if s.Unpack || (s.Index == 0 && opts.InitialFSUnpacked) {
-			if !ignoredVolume && held >= 0 && s.BaseImageStoredLocally && s.BaseImageIndex == planned[held].Index && len(s.Reset) == 0 {
+			if b, ok := s.Base.(config.StageIndex); ok && !ignoredVolume && held >= 0 && int(b) == planned[held].Index && len(s.Reset) == 0 {
 				planned[i].InheritFS = true
 				for j := held; j < i; j++ {
 					planned[j].KeepFS = true
@@ -3564,7 +3577,8 @@ func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cros
 }
 
 func pushStageRereadsBase(stage config.KanikoStage, opts *config.KanikoOptions) (bool, error) {
-	baseName := stage.BaseName
+	b, _ := stage.Base.(config.ImageRef)
+	baseName := string(b)
 	if opts.TarPath != "" || opts.OCILayoutPath != "" {
 		return true, nil
 	}

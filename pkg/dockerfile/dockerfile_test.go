@@ -23,6 +23,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/testutil"
 )
 
@@ -328,26 +329,31 @@ func Test_targetStage(t *testing.T) {
 	}
 }
 
-func Test_baseImageIndex(t *testing.T) {
+func Test_ResolveBase(t *testing.T) {
 	tests := []struct {
 		name         string
 		currentStage int
-		expected     int
+		expected     config.StageRef
 	}{
 		{
 			name:         "stage that is built off of a previous stage",
 			currentStage: 2,
-			expected:     1,
+			expected:     config.StageIndex(1),
 		},
 		{
 			name:         "another stage that is built off of a previous stage",
 			currentStage: 5,
-			expected:     4,
+			expected:     config.StageIndex(4),
 		},
 		{
 			name:         "stage that isn't built off of a previous stage",
 			currentStage: 4,
-			expected:     -1,
+			expected:     config.ImageRef("ubuntu:16.04"),
+		},
+		{
+			name:         "stage built from scratch",
+			currentStage: 0,
+			expected:     config.NoBase{},
 		},
 	}
 
@@ -355,11 +361,12 @@ func Test_baseImageIndex(t *testing.T) {
 	if err != nil {
 		t.Fatalf("couldn't retrieve stages from Dockerfile: %v", err)
 	}
+	stageByName := StageIndices(stages)
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			actual := BaseImageIndex(test.currentStage, stages)
+			actual := ResolveBase(test.currentStage, stages[test.currentStage].BaseName, stageByName)
 			if actual != test.expected {
-				t.Fatalf("unexpected result, expected %d got %d", test.expected, actual)
+				t.Fatalf("unexpected result, expected %v got %v", test.expected, actual)
 			}
 		})
 	}
