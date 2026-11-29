@@ -885,19 +885,33 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 		return nil, fmt.Errorf("copying dir: %w", err)
 	}
 	if exclude != nil {
-		var kept []string
-		for _, file := range files {
+		keep := make([]bool, len(files))
+		index := make(map[string]int, len(files))
+		for i, file := range files {
+			index[file] = i
 			// --exclude patterns match below the source, never the source itself
 			if file == "." {
-				kept = append(kept, file)
+				keep[i] = true
 			} else {
 				excluded, err := exclude.MatchesOrParentMatches(file)
 				if err != nil {
 					return nil, fmt.Errorf("matching exclude patterns: %w", err)
 				}
-				if !excluded {
-					kept = append(kept, file)
+				keep[i] = !excluded
+			}
+		}
+		// an excluded directory is still copied when a negated pattern keeps something below it
+		for i, file := range files {
+			if keep[i] {
+				for dir := filepath.Dir(file); dir != "."; dir = filepath.Dir(dir) {
+					keep[index[dir]] = true
 				}
+			}
+		}
+		var kept []string
+		for i, file := range files {
+			if keep[i] {
+				kept = append(kept, file)
 			}
 		}
 		files = kept

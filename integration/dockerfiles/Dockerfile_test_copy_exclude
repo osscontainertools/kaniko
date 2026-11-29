@@ -1,7 +1,13 @@
+FROM busybox AS src
+RUN mkdir -p /t/build /t/subdir && cd /t && \
+    touch main.txt main_test.txt debug.log output.o build/artifact.o build/build.log subdir/debug.log subdir/nested.txt && \
+    chmod 700 build
+
 FROM busybox
 ARG PAT=*.txt
-COPY --exclude=*.log --exclude=*.o --exclude=build/ context/copy_exclude_test/ /app/
-COPY --exclude=**/*.log context/copy_exclude_test /deep/
-COPY --exclude=*.txt context/copy_exclude_test/main.txt /file/
-COPY --exclude=*.o context/copy_exclude_* /wild/
-COPY --exclude=$PAT context/copy_exclude_test/ /literal/
+COPY --from=src --exclude=*.log --exclude=*.o --exclude=build/ /t/ /app/
+COPY --from=src --exclude=**/*.log /t /deep/
+COPY --from=src --exclude=*.txt /t/main.txt /file/
+COPY --from=src --exclude=*.log /t/sub* /wild/
+COPY --from=src --exclude=$PAT /t/ /literal/
+COPY --from=src --exclude=build --exclude=!build/build.log /t/ /negated/
