@@ -1,4 +1,0 @@
-FROM busybox
-ADD --exclude=*.log --exclude=build context/add_exclude_test/ /app/
-ADD --exclude=*.log context/add_exclude_test.tar.gz /tar/
-ADD --exclude=*.tar.gz context/add_exclude_test.tar.gz context/add_exclude_test/main.txt /skipped/
