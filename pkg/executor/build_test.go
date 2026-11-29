@@ -91,7 +91,7 @@ func stage(t *testing.T, d string) config.KanikoStage {
 	s := stages[0]
 	return config.KanikoStage{
 		Name:     s.Name,
-		BaseName: s.BaseName,
+		Base:     config.ImageRef(s.BaseName),
 		Commands: s.Commands,
 	}
 }

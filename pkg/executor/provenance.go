@@ -27,7 +27,6 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/osscontainertools/kaniko/pkg/config"
-	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/image/remote"
 	"github.com/osscontainertools/kaniko/pkg/provenance"
 	"github.com/osscontainertools/kaniko/pkg/version"
@@ -53,8 +52,8 @@ func provenanceStatement(image v1.Image, opts *config.KanikoOptions, stages []co
 
 	images := map[string]string{}
 	for _, s := range stages {
-		if !s.BaseImageStoredLocally && s.BaseName != constants.NoBaseImage {
-			images[s.BaseName] = s.BaseImageDigest
+		if b, ok := s.Base.(config.ImageRef); ok {
+			images[string(b)] = s.BaseImageDigest
 		}
 	}
 	maps.Copy(images, externalImageDigests)

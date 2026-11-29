@@ -18,19 +18,34 @@ package config
 
 import (
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/osscontainertools/kaniko/pkg/constants"
 )
+
+//sumtype:decl
+type StageRef interface{ stageRef() }
+
+type StageIndex int
+
+type ImageRef string
+
+// NoBase is FROM scratch.
+type NoBase struct{}
+
+func (StageIndex) stageRef() {}
+func (ImageRef) stageRef()   {}
+func (NoBase) stageRef()     {}
+
+func (NoBase) String() string { return constants.NoBaseImage }
 
 // KanikoStage wraps a stage of the Dockerfile and provides extra information
 type KanikoStage struct {
-	Name                   string
-	BaseName               string
-	Commands               []instructions.Command
-	BaseImageIndex         int
-	BaseImageDigest        string
-	Push                   bool
-	Final                  bool
-	BaseImageStoredLocally bool
-	SaveStage              bool
-	MetaArgs               []instructions.ArgCommand
-	Index                  int
+	Name            string
+	Base            StageRef
+	Commands        []instructions.Command
+	BaseImageDigest string
+	Push            bool
+	Final           bool
+	SaveStage       bool
+	MetaArgs        []instructions.ArgCommand
+	Index           int
 }
