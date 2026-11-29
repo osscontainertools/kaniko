@@ -114,9 +114,18 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			cwd = kConfig.RootDir
 		}
 
-		destPath, err := util.DestinationFilepath(fullPath, dest, cwd)
-		if err != nil {
-			return fmt.Errorf("find destination path: %w", err)
+		var destPath string
+		if kConfig.FF.CopyParents && c.cmd.Parents {
+			// When --parents is used, preserve the source directory structure
+			destPath, err = util.CopyParentsDestinationFilepath(src, dest, c.fileContext.Root, cwd)
+			if err != nil {
+				return fmt.Errorf("calculating parents destination: %w", err)
+			}
+		} else {
+			destPath, err = util.DestinationFilepath(fullPath, dest, cwd)
+			if err != nil {
+				return fmt.Errorf("find destination path: %w", err)
+			}
 		}
 
 		if kConfig.FF.CopyLink && c.cmd.Link {

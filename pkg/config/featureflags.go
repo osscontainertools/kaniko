@@ -46,6 +46,7 @@ type FeatureFlags struct {
 	CopyExclude                    bool
 	CopyKeepDestOwner              bool
 	CopyLink                       bool
+	CopyParents                    bool
 	CopySkipSpecialFiles           bool
 	CopySubdirMode                 bool
 	CrossRepoMount                 bool
@@ -157,6 +158,7 @@ func InitFeatureFlags() {
 		CopyExclude:                    featureFlag("FF_KANIKO_COPY_EXCLUDE", false),
 		CopyKeepDestOwner:              featureFlag("FF_KANIKO_COPY_KEEP_DEST_OWNER", false),
 		CopyLink:                       featureFlag("FF_KANIKO_COPY_LINK", false),
+		CopyParents:                    featureFlag("FF_KANIKO_COPY_PARENTS", false),
 		CopySkipSpecialFiles:           featureFlag("FF_KANIKO_COPY_SKIP_SPECIAL_FILES", true),
 		CopySubdirMode:                 featureFlag("FF_KANIKO_COPY_SUBDIR_MODE", false),
 		CrossRepoMount:                 featureFlag("FF_KANIKO_CROSS_REPO_MOUNT", true),

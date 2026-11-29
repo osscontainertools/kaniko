@@ -191,6 +191,18 @@ Set this flag to `true` to honour `--link` on `COPY` and `ADD`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_COPY_PARENTS`
+
+```dockerfile
+COPY --parents ./src/foo/bar /dest
+```
+
+Kaniko parses `--parents` and drops it, copying the source file or directory to the destination basename.
+buildkit preserves the directory structure: `src/foo/bar` copies to `/dest/src/foo/bar`, preserving all intermediate directories.
+Set this flag to `true` to honour `--parents` on `COPY`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_COPY_SKIP_SPECIAL_FILES`
 
 `COPY` reads each source file to copy it, which is wrong for anything that is not a regular file. A socket fails the build with `ENXIO`, and a block or character device is read as if it were a file, baking its contents into the image in place of the device node.

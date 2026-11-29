@@ -927,3 +927,83 @@ func TestIsSrcRemoteFileURL(t *testing.T) {
 		)
 	}
 }
+
+func TestCopyParentsDestinationFilepath(t *testing.T) {
+	tests := []struct {
+		name      string
+		src       string
+		dest      string
+		copyRoot  string
+		cwd       string
+		expected  string
+		wantError bool
+	}{
+		{
+			name:      "relative path with single level",
+			src:       "foo.txt",
+			dest:      "/dest",
+			copyRoot:  "/context",
+			cwd:       "/",
+			expected:  "/dest/foo.txt",
+			wantError: false,
+		},
+		{
+			name:      "relative path with multiple levels",
+			src:       "src/nested/file.txt",
+			dest:      "/dest",
+			copyRoot:  "/context",
+			cwd:       "/",
+			expected:  "/dest/src/nested/file.txt",
+			wantError: false,
+		},
+		{
+			name:      "absolute path with leading slash",
+			src:       "/src/nested/file.txt",
+			dest:      "/dest",
+			copyRoot:  "/context",
+			cwd:       "/",
+			expected:  "/dest/src/nested/file.txt",
+			wantError: false,
+		},
+		{
+			name:      "path with dot segments",
+			src:       "./src/nested/file.txt",
+			dest:      "/dest",
+			copyRoot:  "/context",
+			cwd:       "/",
+			expected:  "/dest/src/nested/file.txt",
+			wantError: false,
+		},
+		{
+			name:      "relative destination",
+			src:       "foo.txt",
+			dest:      "dest",
+			copyRoot:  "/context",
+			cwd:       "/app",
+			expected:  "/app/dest/foo.txt",
+			wantError: false,
+		},
+		{
+			name:      "destination with trailing slash",
+			src:       "src/file.txt",
+			dest:      "/dest/",
+			copyRoot:  "/context",
+			cwd:       "/",
+			expected:  "/dest/src/file.txt",
+			wantError: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := CopyParentsDestinationFilepath(tt.src, tt.dest, tt.copyRoot, tt.cwd)
+			if (err != nil) != tt.wantError {
+				t.Errorf("CopyParentsDestinationFilepath() error = %v, wantError %v", err, tt.wantError)
+				return
+			}
+			if got != tt.expected {
+				t.Errorf("CopyParentsDestinationFilepath() = %v, want %v", got, tt.expected)
+			}
+		})
+	}
+}

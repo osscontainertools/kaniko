@@ -229,6 +229,39 @@ func DestinationFilepath(src, dest, cwd string) (string, error) {
 	return newDest, nil
 }
 
+// CopyParentsDestinationFilepath calculates the destination path when COPY --parents is used.
+// It preserves the source directory structure under the destination.
+// For absolute source paths, the leading / is stripped.
+// Relative paths like ./a/b/c are normalized.
+// The function returns an error if the normalized path would escape the copy root.
+func CopyParentsDestinationFilepath(src, dest, copyRoot, cwd string) (string, error) {
+	// Resolve destination to absolute path
+	newDest := dest
+	if !filepath.IsAbs(newDest) {
+		newDest = filepath.Join(cwd, newDest)
+		if strings.HasSuffix(dest, pathSeparator) || strings.HasSuffix(dest, ".") {
+			newDest += pathSeparator
+		}
+	}
+
+	// Normalize the source path relative to the copy root
+	// Remove leading / if present
+	normalized := strings.TrimPrefix(src, "/")
+
+	// Clean the path to remove . and .. segments
+	normalized = filepath.Clean(normalized)
+
+	// Check if the normalized path tries to escape (should not happen after Clean, but be defensive)
+	if strings.HasPrefix(normalized, "..") {
+		return "", fmt.Errorf("COPY --parents: source path %q escapes copy root", src)
+	}
+
+	// Join the normalized path under the destination
+	result := filepath.Join(newDest, normalized)
+
+	return result, nil
+}
+
 // URLDestinationFilepath gives the destination a file from a remote URL should be saved to
 func URLDestinationFilepath(rawurl, dest, cwd string, envs []string) (string, error) {
 	if !IsDestDir(dest) {

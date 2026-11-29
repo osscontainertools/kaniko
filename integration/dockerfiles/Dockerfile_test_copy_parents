@@ -1,0 +1,60 @@
+FROM busybox:1.38
+
+# Test 1: Simple file with --parents
+COPY --parents context/copy_parents_single.txt /dest1/
+RUN test -f /dest1/context/copy_parents_single.txt || (echo "FAIL: /dest1/context/copy_parents_single.txt not found" && exit 1)
+RUN echo "PASS: Test 1 - Simple file with --parents"
+
+# Test 2: Directory with --parents
+COPY --parents context/copy_parents_test/src /dest2/
+RUN test -f /dest2/context/copy_parents_test/src/file.txt || (echo "FAIL: /dest2/context/copy_parents_test/src/file.txt not found" && exit 1)
+RUN test -f /dest2/context/copy_parents_test/src/nested/file2.txt || (echo "FAIL: /dest2/context/copy_parents_test/src/nested/file2.txt not found" && exit 1)
+RUN test -f /dest2/context/copy_parents_test/src/nested/deep/file3.txt || (echo "FAIL: /dest2/context/copy_parents_test/src/nested/deep/file3.txt not found" && exit 1)
+RUN echo "PASS: Test 2 - Directory with --parents"
+
+# Test 3: Nested directory with --parents
+COPY --parents context/copy_parents_test/src/nested /dest3/
+RUN test -f /dest3/context/copy_parents_test/src/nested/file2.txt || (echo "FAIL: /dest3/context/copy_parents_test/src/nested/file2.txt not found" && exit 1)
+RUN test -f /dest3/context/copy_parents_test/src/nested/deep/file3.txt || (echo "FAIL: /dest3/context/copy_parents_test/src/nested/deep/file3.txt not found" && exit 1)
+RUN echo "PASS: Test 3 - Nested directory with --parents"
+
+# Test 4: Nested file with --parents
+COPY --parents context/copy_parents_test/src/nested/deep/file3.txt /dest4/
+RUN test -f /dest4/context/copy_parents_test/src/nested/deep/file3.txt || (echo "FAIL: /dest4/context/copy_parents_test/src/nested/deep/file3.txt not found" && exit 1)
+RUN echo "PASS: Test 4 - Nested file with --parents"
+
+# Test 5: Relative path with ./ prefix and --parents
+COPY --parents ./context/copy_parents_test/src/file.txt /dest5/
+RUN test -f /dest5/context/copy_parents_test/src/file.txt || (echo "FAIL: /dest5/context/copy_parents_test/src/file.txt not found" && exit 1)
+RUN echo "PASS: Test 5 - Relative path with ./ prefix and --parents"
+
+# Test 6: Wildcard with --parents (single level)
+COPY --parents context/copy_parents_test/glob/file*.txt /dest6/
+RUN test -f /dest6/context/copy_parents_test/glob/file1.txt || (echo "FAIL: /dest6/context/copy_parents_test/glob/file1.txt not found" && exit 1)
+RUN test -f /dest6/context/copy_parents_test/glob/file2.txt || (echo "FAIL: /dest6/context/copy_parents_test/glob/file2.txt not found" && exit 1)
+RUN echo "PASS: Test 6 - Wildcard with --parents (single level)"
+
+# Test 7: Verify directory structure is preserved (not flattened)
+RUN test -d /dest2/context/copy_parents_test/src/nested/deep || (echo "FAIL: /dest2/context/copy_parents_test/src/nested/deep directory not found" && exit 1)
+RUN test -d /dest3/context/copy_parents_test/src/nested/deep || (echo "FAIL: /dest3/context/copy_parents_test/src/nested/deep directory not found" && exit 1)
+RUN echo "PASS: Test 7 - Directory structure preserved"
+
+# Test 8: Wildcard with --parents (recursive **)
+COPY --parents context/copy_parents_test/glob/**/*.txt /dest8/
+RUN test -f /dest8/context/copy_parents_test/glob/subdir/file3.txt || (echo "FAIL: /dest8/context/copy_parents_test/glob/subdir/file3.txt not found" && exit 1)
+RUN echo "PASS: Test 8 - Recursive wildcard with --parents"
+
+# Test 9: COPY --from stage with --parents
+FROM busybox AS builder
+RUN mkdir -p /app/src/nested && \
+    echo "from-stage" > /app/src/file.txt && \
+    echo "nested" > /app/src/nested/file2.txt
+
+FROM busybox:1.38
+COPY --from=builder --parents /app/src /dest9/
+RUN test -f /dest9/app/src/file.txt || (echo "FAIL: /dest9/app/src/file.txt not found" && exit 1)
+RUN test -f /dest9/app/src/nested/file2.txt || (echo "FAIL: /dest9/app/src/nested/file2.txt not found" && exit 1)
+RUN echo "PASS: Test 9 - COPY --from with --parents"
+
+# Final verification
+RUN echo "All COPY --parents tests passed!"
