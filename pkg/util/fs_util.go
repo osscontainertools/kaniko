@@ -390,11 +390,11 @@ func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string
 			for dir := filepath.Dir(name); dir != "."; dir = filepath.Dir(dir) {
 				parents = append(parents, dir)
 			}
-			for i := len(parents) - 1; i >= 0; i-- {
-				parent, ok := held[parents[i]]
+			for _, dir := range slices.Backward(parents) {
+				parent, ok := held[dir]
 				if ok {
 					emit = append(emit, parent)
-					delete(held, parents[i])
+					delete(held, dir)
 				}
 			}
 		}
