@@ -31,6 +31,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"github.com/moby/go-archive"
 	"github.com/moby/go-archive/compression"
+	"github.com/moby/patternmatcher"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/sirupsen/logrus"
@@ -206,7 +207,7 @@ func getSyscallStatT(i os.FileInfo) *syscall.Stat_t {
 
 // UnpackLocalTarArchive unpacks the tar archive at path to the directory dest
 // Returns the files extracted from the tar archive
-func UnpackLocalTarArchive(path, dest string, chownOwner *Owner) ([]string, error) {
+func UnpackLocalTarArchive(path, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher) ([]string, error) {
 	// First, we need to check if the path is a local tar archive
 	if compressed, compressionLevel := fileIsCompressedTar(path); compressed {
 		file, err := FSys.Open(path)
@@ -221,10 +222,10 @@ func UnpackLocalTarArchive(path, dest string, chownOwner *Owner) ([]string, erro
 				return nil, err
 			}
 			defer gzr.Close()
-			return UnTar(gzr, dest, chownOwner)
+			return UnTar(gzr, dest, chownOwner, exclude)
 		case compression.Bzip2:
 			bzr := bzip2.NewReader(file)
-			return UnTar(bzr, dest, chownOwner)
+			return UnTar(bzr, dest, chownOwner, exclude)
 		case compression.Xz:
 			if !config.FF.UnpackXz {
 				return nil, fmt.Errorf("unsupported compression algorithm: %d", compressionLevel)
@@ -233,7 +234,7 @@ func UnpackLocalTarArchive(path, dest string, chownOwner *Owner) ([]string, erro
 			if err != nil {
 				return nil, err
 			}
-			return UnTar(xzr, dest, chownOwner)
+			return UnTar(xzr, dest, chownOwner, exclude)
 		case compression.Zstd:
 			if !config.FF.UnpackZstd {
 				return nil, fmt.Errorf("unsupported compression algorithm: %d", compressionLevel)
@@ -243,7 +244,7 @@ func UnpackLocalTarArchive(path, dest string, chownOwner *Owner) ([]string, erro
 				return nil, err
 			}
 			defer zstdr.Close()
-			return UnTar(zstdr, dest, chownOwner)
+			return UnTar(zstdr, dest, chownOwner, exclude)
 		default:
 			return nil, fmt.Errorf("unsupported compression algorithm: %d", compressionLevel)
 		}
@@ -254,7 +255,7 @@ func UnpackLocalTarArchive(path, dest string, chownOwner *Owner) ([]string, erro
 			return nil, err
 		}
 		defer file.Close()
-		return UnTar(file, dest, chownOwner)
+		return UnTar(file, dest, chownOwner, exclude)
 	}
 	return nil, errors.New("path does not lead to local tar archive")
 }
@@ -366,6 +367,6 @@ func UnpackCompressedTar(path, dir string) error {
 		return err
 	}
 	defer gzr.Close()
-	_, err = UnTar(gzr, dir, nil)
+	_, err = UnTar(gzr, dir, nil, nil)
 	return err
 }

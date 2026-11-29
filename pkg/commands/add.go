@@ -123,15 +123,6 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	// Else, add to the list of unresolved sources
 	for _, src := range srcs {
 		fullPath := filepath.Join(a.fileContext.Root, src)
-		// an excluded archive is not unpacked, the copy below drops it by name
-		excluded := false
-		if exclude != nil {
-			matched, err := exclude.MatchesOrParentMatches(filepath.Base(src))
-			if err != nil {
-				return fmt.Errorf("matching exclude patterns: %w", err)
-			}
-			excluded = matched
-		}
 		if checksum != "" && !util.IsSrcRemoteFileURL(src) {
 			return fmt.Errorf("checksum requires HTTP(S) sources, got %s", src)
 		}
@@ -202,7 +193,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 					}
 				}
 				logrus.Infof("Unpacking remote archive %s to %s", src, tarDest)
-				extractedFiles, err := util.UnpackLocalTarArchive(download, tarDest, chownOwner)
+				extractedFiles, err := util.UnpackLocalTarArchive(download, tarDest, chownOwner, exclude)
 				if err != nil {
 					return fmt.Errorf("unpacking remote archive: %w", err)
 				}
@@ -235,7 +226,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				}
 				a.snapshotFiles = append(a.snapshotFiles, urlDest)
 			}
-		} else if unpackLocal && !excluded && util.IsFileLocalTarArchive(fullPath) {
+		} else if unpackLocal && util.IsFileLocalTarArchive(fullPath) {
 			if kConfig.FF.ConfineCopySource {
 				resolved, err := filepath.EvalSymlinks(fullPath)
 				if err != nil {
@@ -268,7 +259,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				}
 			}
 			logrus.Infof("Unpacking local tar archive %s to %s", src, tarDest)
-			extractedFiles, err := util.UnpackLocalTarArchive(fullPath, tarDest, chownOwner)
+			extractedFiles, err := util.UnpackLocalTarArchive(fullPath, tarDest, chownOwner, exclude)
 			if err != nil {
 				return fmt.Errorf("unpacking local tar: %w", err)
 			}

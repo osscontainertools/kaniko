@@ -368,8 +368,10 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 	return true, err
 }
 
-func UnTar(r io.Reader, dest string, chownOwner *Owner) ([]string, error) {
+func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher) ([]string, error) {
 	var extractedFiles []string
+	// excluded directories, extracted once a negated pattern keeps something below them
+	held := map[string]*tar.Header{}
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -383,10 +385,41 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner) ([]string, error) {
 		if cleanedName == "." && config.FF.UntarSkipRoot {
 			continue
 		}
-		if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
-			return nil, err
+		excluded := false
+		if exclude != nil && cleanedName != "." {
+			matched, err := exclude.MatchesOrParentMatches(cleanedName)
+			if err != nil {
+				return nil, fmt.Errorf("matching exclude patterns: %w", err)
+			}
+			excluded = matched
 		}
-		extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
+		if excluded {
+			if hdr.Typeflag == tar.TypeDir {
+				held[cleanedName] = hdr
+			}
+		} else {
+			if len(held) > 0 {
+				var parents []string
+				for dir := filepath.Dir(cleanedName); dir != "."; dir = filepath.Dir(dir) {
+					parents = append(parents, dir)
+				}
+				for i := len(parents) - 1; i >= 0; i-- {
+					parentHdr, ok := held[parents[i]]
+					if ok {
+						err := ExtractFileWithChown(dest, parentHdr, parents[i], strings.NewReader(""), chownOwner)
+						if err != nil {
+							return nil, err
+						}
+						extractedFiles = append(extractedFiles, filepath.Join(dest, parents[i]))
+						delete(held, parents[i])
+					}
+				}
+			}
+			if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
+				return nil, err
+			}
+			extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
+		}
 	}
 	return extractedFiles, nil
 }
