@@ -172,11 +172,12 @@ func generateTarFixtures(config *integrationTestConfig) error {
 
 	mz1562, err := buildTar([]tarEntry{
 		{name: "./", typeflag: tar.TypeDir, mode: 0o755},
+		// a file before build/, otherwise the destination inherits its 0700 (mz1563)
+		{name: "./main.txt", typeflag: tar.TypeReg, mode: 0o644, content: "main\n"},
 		{name: "./build/", typeflag: tar.TypeDir, mode: 0o700},
 		{name: "./build/artifact.txt", typeflag: tar.TypeReg, mode: 0o644, content: "artifact\n"},
 		{name: "./build/other.o", typeflag: tar.TypeReg, mode: 0o644, content: "other\n"},
 		{name: "./debug.log", typeflag: tar.TypeReg, mode: 0o644, content: "debug\n"},
-		{name: "./main.txt", typeflag: tar.TypeReg, mode: 0o644, content: "main\n"},
 		{name: "./subdir/", typeflag: tar.TypeDir, mode: 0o755},
 		{name: "./subdir/debug.log", typeflag: tar.TypeReg, mode: 0o644, content: "debug\n"},
 	})
