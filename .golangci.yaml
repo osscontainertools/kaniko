@@ -12,6 +12,7 @@ linters:
   default: standard
   enable:
     - copyloopvar
+    - gochecksumtype
     - makezero
     - misspell
     - modernize

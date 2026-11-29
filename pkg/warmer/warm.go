@@ -36,7 +36,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/cache"
 	"github.com/osscontainertools/kaniko/pkg/config"
-	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/executor"
 	"github.com/osscontainertools/kaniko/pkg/image/remote"
@@ -389,8 +388,8 @@ func DockerfileImages(opts *config.WarmerOptions) ([]string, []addcache.Source, 
 
 	var images []string
 	for _, s := range kanikoStages {
-		if s.BaseName != constants.NoBaseImage && !s.BaseImageStoredLocally && !slices.Contains(images, s.BaseName) {
-			images = append(images, s.BaseName)
+		if b, ok := s.Base.(config.ImageRef); ok && !slices.Contains(images, string(b)) {
+			images = append(images, string(b))
 		}
 	}
 	if config.FF.CacheCopyFrom {
@@ -450,22 +449,22 @@ func ParseDockerfile(opts *config.WarmerOptions) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	stageByName := dockerfile.StageIndices(stages)
 	for i, s := range stages {
-		if s.BaseName != constants.NoBaseImage && dockerfile.BaseImageIndex(i, stages) == -1 {
+		if b, ok := dockerfile.ResolveBase(i, s.BaseName, stageByName).(config.ImageRef); ok {
 			if opts.RequireDigest {
-				_, err = name.NewDigest(s.BaseName)
+				_, err = name.NewDigest(string(b))
 				if err != nil {
 					return nil, fmt.Errorf("--require-digest: %w", err)
 				}
 			}
-			if !slices.Contains(baseNames, s.BaseName) {
-				baseNames = append(baseNames, s.BaseName)
+			if !slices.Contains(baseNames, string(b)) {
+				baseNames = append(baseNames, string(b))
 			}
 		}
 	}
 
 	if config.FF.CacheCopyFrom {
-		stageByName := dockerfile.StageIndices(stages)
 		for _, s := range stages {
 			for _, cmd := range s.Commands {
 				c, ok := cmd.(*instructions.CopyCommand)
