@@ -395,25 +395,44 @@ func ExtractFile(dest string, hdr *tar.Header, cleanedName string, tr io.Reader)
 	return ExtractFileWithChown(dest, hdr, cleanedName, tr, nil)
 }
 
-func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr io.Reader, chownOwner *Owner) error {
-	if cleanedName == ".." || strings.HasPrefix(cleanedName, "../") {
-		return fmt.Errorf("tar entry %q is not allowed: references parent directory", hdr.Name)
-	}
+// gobra start
 
-	var path string
-	// cg330: SecureJoin the parent only, then append the basename lexically. Joining
-	// the full name would resolve the final component when it is a symlink we
-	// mean to overwrite, writing through it and creating loops like
-	// bin/sh -> dash -> dash.
-	secureDir, err := securejoin.SecureJoin(dest, filepath.Dir(cleanedName))
+// confinedEntry resolves the parent of a tar entry name under root and appends the last element
+// lexically, so a symlink at that name is replaced and not written through.
+// @ requires filepath.IsClean(name)
+// @ ensures err == nil ==> filepath.Within(root, path)
+// @ ensures err == nil ==> filepath.Resolved(root, path) || filepath.Resolved(root, filepath.Dir(path))
+// @ ensures err == nil && filepath.IsName(filepath.Base(name)) ==> filepath.Base(path) == filepath.Base(name)
+// @ decreases
+func confinedEntry(root, name string) (path string, err error) {
+	if name == ".." || strings.HasPrefix(name, "../") {
+		return "", fmt.Errorf("tar entry %q is not allowed: references parent directory", name)
+	}
+	dir, err := securejoin.SecureJoin(root, filepath.Dir(name))
+	if err != nil {
+		return "", fmt.Errorf("resolving path for %q: %w", name, err)
+	}
+	path = filepath.Join(dir, filepath.Base(name))
+	assert.Assert("util.confined-entry.within-root", strings.HasPrefix(path+"/", strings.TrimSuffix(filepath.Clean(root), "/")+"/"), "confinedEntry must return a path within root, got %q (root=%q)", path, root)
+	if filepath.Base(name) != "." && filepath.Base(name) != "/" {
+		assert.Assert("util.confined-entry.keeps-base", filepath.Base(path) == filepath.Base(name), "confinedEntry must keep the last element of the name, got %q (name=%q)", path, name)
+	}
+	return path, nil
+}
+
+// gobra end
+
+func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr io.Reader, chownOwner *Owner) error {
+	// cg330: resolving the full name would follow the final component when it is a symlink we
+	// mean to overwrite, writing through it and creating loops like bin/sh -> dash -> dash.
+	path, err := confinedEntry(dest, cleanedName)
 	if err != nil {
 		if !errors.Is(err, syscall.ELOOP) {
-			return fmt.Errorf("resolving path for %q: %w", hdr.Name, err)
+			return err
 		}
 		logrus.Warnf("Skipping %q: parent path cannot be securely resolved (symlink loop)", hdr.Name)
 		return nil
 	}
-	path = filepath.Join(secureDir, filepath.Base(cleanedName))
 	base := filepath.Base(path)
 	dir := filepath.Dir(path)
 	mode := hdr.FileInfo().Mode()
