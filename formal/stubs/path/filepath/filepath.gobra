@@ -28,9 +28,27 @@ ghost
 decreases
 pure func IsName(e string) bool
 
+// NoSymlinks(p) holds when no component of p is a symlink. Like Resolved, it describes the
+// filesystem at the time of the call.
+ghost
+decreases
+pure func NoSymlinks(p string) bool
+
+// SameFile(p, q) holds when p and q name the same file.
+ghost
+decreases
+pure func SameFile(p, q string) bool
+
 ensures IsClean(ret)
 decreases
-func Clean(path string) (ret string)
+pure func Clean(path string) (ret string)
+
+ensures err == nil ==> IsClean(ret) && NoSymlinks(ret) && SameFile(path, ret)
+decreases
+func EvalSymlinks(path string) (ret string, err error)
+
+decreases
+func Match(pattern, name string) (matched bool, err error)
 
 decreases
 pure func Dir(path string) (ret string)
