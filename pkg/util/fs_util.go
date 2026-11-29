@@ -1328,14 +1328,7 @@ func getExcludedFiles(dockerfilePath, buildcontext string) ([]string, error) {
 // ExcludesFile returns true if the file context specified this file should be ignored.
 // Usually this is specified via .dockerignore
 func (c FileContext) ExcludesFile(path string) bool {
-	if config.FF.LiteralContextPath {
-		rel, err := filepath.Rel(c.Root, path)
-		if err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
-			path = rel
-		} else if filepath.IsAbs(path) && config.FF.ScopedDockerignore {
-			return false
-		}
-	} else if HasFilepathPrefix(path, c.Root, false) {
+	if HasFilepathPrefix(path, c.Root, false) {
 		var err error
 		path, err = filepath.Rel(c.Root, path)
 		if err != nil {
@@ -1373,6 +1366,16 @@ func HasFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
 }
 
 func hasCleanedFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
+	if config.FF.LiteralPathPrefix {
+		switch {
+		case path == prefix:
+			return !prefixMatchOnly
+		case prefix == "/":
+			return strings.HasPrefix(path, "/")
+		default:
+			return len(path) > len(prefix) && path[len(prefix)] == '/' && strings.HasPrefix(path, prefix)
+		}
+	}
 	prefixArray := strings.Split(prefix, "/")
 	pathArray := strings.SplitN(path, "/", len(prefixArray)+1)
 	if len(pathArray) < len(prefixArray) {
