@@ -1,0 +1,8 @@
+# COPY --from names a stage after the --target stage.
+# Pulls busybox from the registry since at least v1.29.2.
+# --target truncates the stage list before stage names are resolved.
+# The later stage is then unknown and --from is treated as an image.
+FROM busybox:1.38 AS app
+COPY --from=busybox /bin/busybox /busybox
+
+FROM busybox:1.38 AS busybox
