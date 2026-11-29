@@ -1328,7 +1328,14 @@ func getExcludedFiles(dockerfilePath, buildcontext string) ([]string, error) {
 // ExcludesFile returns true if the file context specified this file should be ignored.
 // Usually this is specified via .dockerignore
 func (c FileContext) ExcludesFile(path string) bool {
-	if HasFilepathPrefix(path, c.Root, false) {
+	if config.FF.LiteralContextPath {
+		rel, err := filepath.Rel(c.Root, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+			path = rel
+		} else if filepath.IsAbs(path) && config.FF.ScopedDockerignore {
+			return false
+		}
+	} else if HasFilepathPrefix(path, c.Root, false) {
 		var err error
 		path, err = filepath.Rel(c.Root, path)
 		if err != nil {

@@ -25,6 +25,7 @@ FF_KANIKO_FROM_PREDEFINED_ARGS=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
 FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
+FF_KANIKO_LITERAL_CONTEXT_PATH=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_PARALLEL_GUNZIP=true
@@ -316,6 +317,13 @@ Becomes default in `v1.30.0`.
 Set this flag to `true` to log [layer hints](../README.md#layer-hints).
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_LITERAL_CONTEXT_PATH`
+
+A build context at `/`, or at a path with glob characters such as `/ctx[1]`, ignores the `.dockerignore` when `COPY` copies a directory.
+Set this flag to `true` to apply the `.dockerignore`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR`
 

@@ -232,6 +232,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY=1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
 	"FF_KANIKO_LAYER_HINTS=1",
+	"FF_KANIKO_LITERAL_CONTEXT_PATH=1",
 	"FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=1",
 	"FF_KANIKO_MAINTAINER=1",
 	"FF_KANIKO_NATIVE_COPY=1",
@@ -431,9 +432,8 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1375_stage_fail":     {"--require-add-checksum"},
 	"issue-mz1374": {"-c", "/workspace/../workspace"},
 	"Dockerfile_test_issue_mz1469_surplus_reproducible": {"--reproducible"},
+	"Dockerfile_test_issue_mz1565":                      {"-c", "/ctx[1]"},
 	"Dockerfile_test_registry_map_path_prefix":          {"--registry-map=localhost:5000=localhost:5000/mirror.example.com", "--skip-default-registry-fallback"},
-
-	"Dockerfile_test_issue_mz1565": {"-c", "/ctx[1]"},
 }
 
 var expectErr = map[string]int{

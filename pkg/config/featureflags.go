@@ -64,6 +64,7 @@ type FeatureFlags struct {
 	InferCrossStageCacheKey        bool
 	IsolateCachePush               bool
 	LayerHints                     bool
+	LiteralContextPath             bool
 	LocalUnpackRequiresTar         bool
 	Maintainer                     bool
 	NativeCopy                     bool
@@ -181,6 +182,7 @@ func InitFeatureFlags() {
 		InferCrossStageCacheKey:        featureFlag("FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY", true),
 		IsolateCachePush:               featureFlag("FF_KANIKO_ISOLATE_CACHE_PUSH", false),
 		LayerHints:                     featureFlag("FF_KANIKO_LAYER_HINTS", true),
+		LiteralContextPath:             featureFlag("FF_KANIKO_LITERAL_CONTEXT_PATH", false),
 		LocalUnpackRequiresTar:         featureFlag("FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR", false),
 		Maintainer:                     featureFlag("FF_KANIKO_MAINTAINER", false),
 		NativeCopy:                     featureFlag("FF_KANIKO_NATIVE_COPY", true),
