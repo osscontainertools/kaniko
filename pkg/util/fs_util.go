@@ -427,6 +427,10 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.
 				return nil, err
 			}
 			for _, h := range emit {
+				// tar -x never writes an excluded entry, a held parent is replayed only as a directory
+				if h != hdr && h.Typeflag != tar.TypeDir {
+					continue
+				}
 				name := filepath.Clean(h.Name)
 				// a held directory was read earlier, only the current entry has content
 				var content io.Reader = tr

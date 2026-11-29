@@ -49,6 +49,10 @@ func buildTar(entries []tarEntry) ([]byte, error) {
 		if e.typeflag == tar.TypeReg {
 			hdr.Size = int64(len(e.content))
 		}
+		// a symlink's content is its target
+		if e.typeflag == tar.TypeSymlink {
+			hdr.Linkname = e.content
+		}
 		err := tw.WriteHeader(hdr)
 		if err != nil {
 			return nil, err
@@ -106,7 +110,7 @@ func compressBytes(in []byte, name string, args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-var tarFixtureNames = []string{"file.tar", "file.tar.gz", "file.bz2", "file.tar.xz", "file.tar.zst", "sys.tar.gz", "plain.gz", "junk.gz", "mz1562.tar.gz"}
+var tarFixtureNames = []string{"file.tar", "file.tar.gz", "file.bz2", "file.tar.xz", "file.tar.zst", "sys.tar.gz", "plain.gz", "junk.gz", "mz1562.tar.gz", "mz1562_symlink.tar"}
 
 func tarFixtureDir(config *integrationTestConfig) string {
 	return filepath.Join(config.dir, "context", "tars")
@@ -187,6 +191,15 @@ func generateTarFixtures(config *integrationTestConfig) error {
 		return err
 	}
 
+	// an excluded symlink parent must not replace the existing directory a kept child lands in
+	mz1562Symlink, err := buildTar([]tarEntry{
+		{name: "./private", typeflag: tar.TypeSymlink, mode: 0o777, content: "/elsewhere"},
+		{name: "./private/keep.txt", typeflag: tar.TypeReg, mode: 0o644, content: "keep\n"},
+	})
+	if err != nil {
+		return err
+	}
+
 	gzippedGz, err := gzipBytes(gzipped)
 	if err != nil {
 		return err
@@ -217,15 +230,16 @@ func generateTarFixtures(config *integrationTestConfig) error {
 	}
 
 	fixtures := map[string][]byte{
-		"file.tar":      plain,
-		"file.tar.gz":   gzippedGz,
-		"file.bz2":      bzippedBz,
-		"file.tar.xz":   xzedXz,
-		"file.tar.zst":  zstdedZst,
-		"sys.tar.gz":    sysGz,
-		"plain.gz":      plainGz,
-		"junk.gz":       []byte("\x1f\x8bnot a gzip stream\n"),
-		"mz1562.tar.gz": mz1562Gz,
+		"file.tar":           plain,
+		"file.tar.gz":        gzippedGz,
+		"file.bz2":           bzippedBz,
+		"file.tar.xz":        xzedXz,
+		"file.tar.zst":       zstdedZst,
+		"sys.tar.gz":         sysGz,
+		"plain.gz":           plainGz,
+		"junk.gz":            []byte("\x1f\x8bnot a gzip stream\n"),
+		"mz1562.tar.gz":      mz1562Gz,
+		"mz1562_symlink.tar": mz1562Symlink,
 	}
 	for name, data := range fixtures {
 		err = os.WriteFile(filepath.Join(dir, name), data, 0o644)

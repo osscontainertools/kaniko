@@ -7,3 +7,4 @@ integration/context/tars/file.tar.xz
 integration/context/tars/file.tar.zst
 integration/context/tars/sys.tar.gz
 integration/context/tars/mz1562.tar.gz
+integration/context/tars/mz1562_symlink.tar
