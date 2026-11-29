@@ -368,8 +368,41 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 	return true, err
 }
 
-func UnTar(r io.Reader, dest string, chownOwner *Owner) ([]string, error) {
+// the walk must visit parents first: an excluded entry is held back until a negated pattern keeps something below it
+func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string]T, name string, v T) ([]T, error) {
+	excluded := false
+	if name != "." {
+		matched, err := exclude.MatchesOrParentMatches(name)
+		if err != nil {
+			return nil, fmt.Errorf("matching exclude patterns: %w", err)
+		}
+		excluded = matched
+	}
+	var emit []T
+	if excluded {
+		held[name] = v
+	} else {
+		if len(held) > 0 {
+			var parents []string
+			for dir := filepath.Dir(name); dir != "." && dir != "/"; dir = filepath.Dir(dir) {
+				parents = append(parents, dir)
+			}
+			for _, dir := range slices.Backward(parents) {
+				parent, ok := held[dir]
+				if ok {
+					emit = append(emit, parent)
+					delete(held, dir)
+				}
+			}
+		}
+		emit = append(emit, v)
+	}
+	return emit, nil
+}
+
+func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher) ([]string, error) {
 	var extractedFiles []string
+	held := map[string]*tar.Header{}
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -383,10 +416,34 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner) ([]string, error) {
 		if cleanedName == "." && config.FF.UntarSkipRoot {
 			continue
 		}
-		if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
-			return nil, err
+		if exclude == nil {
+			if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
+				return nil, err
+			}
+			extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
+		} else {
+			emit, err := excludeVisit(exclude, held, cleanedName, hdr)
+			if err != nil {
+				return nil, err
+			}
+			for _, h := range emit {
+				// tar -x never writes an excluded entry, a held parent is replayed only as a directory
+				if h != hdr && h.Typeflag != tar.TypeDir {
+					continue
+				}
+				name := filepath.Clean(h.Name)
+				// a held directory was read earlier, only the current entry has content
+				var content io.Reader = tr
+				if h != hdr {
+					content = strings.NewReader("")
+				}
+				err := ExtractFileWithChown(dest, h, name, content, chownOwner)
+				if err != nil {
+					return nil, err
+				}
+				extractedFiles = append(extractedFiles, filepath.Join(dest, name))
+			}
 		}
-		extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
 	}
 	return extractedFiles, nil
 }
@@ -873,7 +930,7 @@ type timestampUpdate struct {
 
 // CopyDir copies the file or directory at src to dest
 // It returns a list of files it copied over
-func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool) ([]string, error) {
+func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
@@ -883,6 +940,18 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 	files, err := RelativeFiles("", src)
 	if err != nil {
 		return nil, fmt.Errorf("copying dir: %w", err)
+	}
+	if exclude != nil {
+		var kept []string
+		held := map[string]string{}
+		for _, file := range files {
+			emit, err := excludeVisit(exclude, held, file, file)
+			if err != nil {
+				return nil, err
+			}
+			kept = append(kept, emit...)
+		}
+		files = kept
 	}
 	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner)
 }

@@ -43,6 +43,7 @@ type FeatureFlags struct {
 	ConfineHardlinkTarget          bool
 	CopyAsRoot                     bool
 	CopyChmodOnImplicitDirs        bool
+	CopyExclude                    bool
 	CopyKeepDestOwner              bool
 	CopyLink                       bool
 	CopySkipSpecialFiles           bool
@@ -153,6 +154,7 @@ func InitFeatureFlags() {
 		ConfineHardlinkTarget:          featureFlag("FF_KANIKO_CONFINE_HARDLINK_TARGET", true),
 		CopyAsRoot:                     featureFlag("FF_KANIKO_COPY_AS_ROOT", false),
 		CopyChmodOnImplicitDirs:        featureFlag("FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS", false),
+		CopyExclude:                    featureFlag("FF_KANIKO_COPY_EXCLUDE", false),
 		CopyKeepDestOwner:              featureFlag("FF_KANIKO_COPY_KEEP_DEST_OWNER", false),
 		CopyLink:                       featureFlag("FF_KANIKO_COPY_LINK", false),
 		CopySkipSpecialFiles:           featureFlag("FF_KANIKO_COPY_SKIP_SPECIAL_FILES", true),

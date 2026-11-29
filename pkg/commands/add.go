@@ -26,6 +26,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/moby/patternmatcher"
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/assert"
@@ -103,6 +104,15 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	cwd := config.WorkingDir
 	if !filepath.IsAbs(cwd) {
 		cwd = filepath.Join(kConfig.RootDir, cwd)
+	}
+
+	var exclude *patternmatcher.PatternMatcher
+	if kConfig.FF.CopyExclude && len(a.cmd.ExcludePatterns) > 0 {
+		matcher, err := patternmatcher.New(a.cmd.ExcludePatterns)
+		if err != nil {
+			return fmt.Errorf("compiling exclude patterns: %w", err)
+		}
+		exclude = matcher
 	}
 
 	var unresolvedSrcs []string
@@ -183,7 +193,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 					}
 				}
 				logrus.Infof("Unpacking remote archive %s to %s", src, tarDest)
-				extractedFiles, err := util.UnpackLocalTarArchive(download, tarDest, chownOwner)
+				extractedFiles, err := util.UnpackLocalTarArchive(download, tarDest, chownOwner, exclude)
 				if err != nil {
 					return fmt.Errorf("unpacking remote archive: %w", err)
 				}
@@ -249,7 +259,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				}
 			}
 			logrus.Infof("Unpacking local tar archive %s to %s", src, tarDest)
-			extractedFiles, err := util.UnpackLocalTarArchive(fullPath, tarDest, chownOwner)
+			extractedFiles, err := util.UnpackLocalTarArchive(fullPath, tarDest, chownOwner, exclude)
 			if err != nil {
 				return fmt.Errorf("unpacking local tar: %w", err)
 			}
@@ -267,10 +277,11 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 
 	copyCmd := CopyCommand{
 		cmd: &instructions.CopyCommand{
-			SourcesAndDest: instructions.SourcesAndDest{SourcePaths: unresolvedSrcs, DestPath: dest, SourceContents: heredocs},
-			Chown:          a.cmd.Chown,
-			Chmod:          a.cmd.Chmod,
-			Link:           a.cmd.Link,
+			SourcesAndDest:  instructions.SourcesAndDest{SourcePaths: unresolvedSrcs, DestPath: dest, SourceContents: heredocs},
+			Chown:           a.cmd.Chown,
+			Chmod:           a.cmd.Chmod,
+			Link:            a.cmd.Link,
+			ExcludePatterns: a.cmd.ExcludePatterns,
 		},
 		fileContext: a.fileContext,
 	}

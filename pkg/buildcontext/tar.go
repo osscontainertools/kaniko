@@ -51,7 +51,7 @@ func (t *Tar) UnpackTarFromBuildContext() (string, error) {
 			return directory, err
 		}
 		defer gzr.Close()
-		_, err = util.UnTar(gzr, directory, nil)
+		_, err = util.UnTar(gzr, directory, nil, nil)
 
 		return directory, err
 	}

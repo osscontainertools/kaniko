@@ -26,6 +26,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/moby/patternmatcher"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
@@ -68,6 +69,35 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		return fmt.Errorf("getting permissions from chmod: %w", err)
 	}
 
+	var exclude *patternmatcher.PatternMatcher
+	if kConfig.FF.CopyExclude && len(c.cmd.ExcludePatterns) > 0 {
+		// --exclude patterns are not variable-expanded
+		matcher, err := patternmatcher.New(c.cmd.ExcludePatterns)
+		if err != nil {
+			return fmt.Errorf("compiling exclude patterns: %w", err)
+		}
+		exclude = matcher
+		var kept []string
+		for _, src := range srcs {
+			fi, err := os.Lstat(filepath.Join(c.fileContext.Root, src))
+			if err != nil {
+				return fmt.Errorf("could not copy source: %w", err)
+			}
+			// a directory copies its contents, anything else is matched by the name it gets under the destination
+			excluded := false
+			if !fi.IsDir() {
+				excluded, err = exclude.MatchesOrParentMatches(filepath.Base(src))
+				if err != nil {
+					return fmt.Errorf("matching exclude patterns: %w", err)
+				}
+			}
+			if !excluded {
+				kept = append(kept, src)
+			}
+		}
+		srcs = kept
+	}
+
 	// For each source, iterate through and copy it over
 	for _, src := range srcs {
 		fullPath := filepath.Join(c.fileContext.Root, src)
@@ -104,7 +134,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod)
+			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}

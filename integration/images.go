@@ -210,6 +210,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS=1",
 	"FF_KANIKO_COPY_AS_ROOT=1",
 	"FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=1",
+	"FF_KANIKO_COPY_EXCLUDE=1",
 	"FF_KANIKO_COPY_KEEP_DEST_OWNER=1",
 	"FF_KANIKO_COPY_LINK=1",
 	"FF_KANIKO_COPY_SKIP_SPECIAL_FILES=1",
@@ -300,6 +301,7 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 // Arguments to build Dockerfiles with when building with docker
 var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_target":               {"--target=second"},
+	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
 	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=context/foo"},
 	"Dockerfile_test_issue_mz1336":         {"--secret=id=foo,env=SECRET"},
