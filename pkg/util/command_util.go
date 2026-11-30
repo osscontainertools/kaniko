@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"os/user"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -108,6 +109,64 @@ func ResolveEnvironmentReplacementRaw(value string, envs []string) (string, erro
 	return fp, err
 }
 
+// ResolveEnvironmentReplacementPath resolves environment variables in a COPY or
+// ADD source without cleaning the result. ResolveEnvironmentReplacement calls
+// filepath.Clean, which destroys the "/./" pivot and wildcard component shape
+// that COPY --parents needs.
+func ResolveEnvironmentReplacementPath(value string, envs []string) (string, error) {
+	shlex := shell.NewLex(parser.DefaultEscapeToken)
+	resolved, _, err := shlex.ProcessWord(value, shell.EnvsFromSlice(envs))
+	if err != nil {
+		return "", err
+	}
+	return resolved, nil
+}
+
+// SourceMatch pairs a resolved source path with the original source pattern
+// that produced it. COPY --parents uses the pattern to find the optional pivot
+// point, while the path identifies the file in the build context.
+type SourceMatch struct {
+	Path    string
+	Pattern string
+}
+
+// ResolveEnvAndWildcardsForParents resolves sources for COPY --parents while
+// retaining each source pattern. The pattern is needed after wildcard
+// expansion to compute the destination relative to the "/./" pivot.
+func ResolveEnvAndWildcardsForParents(sd instructions.SourcesAndDest, fileContext FileContext, envs []string) ([]SourceMatch, string, error) {
+	patterns := make([]string, 0, len(sd.SourcePaths))
+	for _, src := range sd.SourcePaths {
+		resolved, err := ResolveEnvironmentReplacementPath(src, envs)
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to resolve environment: %w", err)
+		}
+		patterns = append(patterns, resolved)
+		logrus.Debugf("Resolved %s to %s", src, resolved)
+	}
+
+	dests, err := ResolveEnvironmentReplacementList([]string{sd.DestPath}, envs, true)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to resolve environment for dest path: %w", err)
+	}
+	assert.Assert("util.resolve-parents-dest.single", len(dests) == 1, "ResolveEnvironmentReplacementList returned %d results for a single dest path input", len(dests))
+	dest := dests[0]
+	sd.DestPath = dest
+
+	matches, err := ResolveSourcesForParents(patterns, fileContext.Root)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to resolve sources: %w", err)
+	}
+
+	paths := make([]string, len(matches))
+	for i, match := range matches {
+		paths[i] = match.Path
+	}
+	if err := IsSrcsValid(sd, paths, fileContext); err != nil {
+		return nil, "", err
+	}
+	return matches, dest, nil
+}
+
 func ResolveEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileContext, envs []string) ([]string, string, error) {
 	// First, resolve any environment replacement
 	resolvedEnvs, err := ResolveEnvironmentReplacementList(sd.SourcePaths, envs, true)
@@ -185,6 +244,124 @@ func matchSources(srcs, files []string) ([]string, error) {
 	return matchedSources, nil
 }
 
+// ResolveSourcesForParents expands wildcards in COPY --parents sources. Unlike
+// ResolveSources, "**" matches zero or more path components, and each match
+// remembers the pattern that produced it so destination paths can honor the
+// optional "/./" pivot.
+func ResolveSourcesForParents(patterns []string, root string) ([]SourceMatch, error) {
+	var matches []SourceMatch
+	var files []string
+	var filesLoaded bool
+
+	for _, pattern := range patterns {
+		if IsSrcRemoteFileURL(pattern) {
+			matches = append(matches, SourceMatch{Path: pattern, Pattern: pattern})
+			continue
+		}
+
+		parent, include, hasPivot := strings.Cut(pattern, "/./")
+		if !hasPivot {
+			parent = ""
+			include = pattern
+		}
+		base := normalizeParentsPath(parent)
+		include = normalizeParentsPath(include)
+
+		if !ContainsWildcards([]string{include}) {
+			src := include
+			if base != "" {
+				src = path.Join(base, include)
+			}
+			if src == "" {
+				src = "."
+			}
+			matches = append(matches, SourceMatch{Path: filepath.FromSlash(src), Pattern: pattern})
+			continue
+		}
+
+		if !filesLoaded {
+			var err error
+			files, err = RelativeFiles("", root)
+			if err != nil {
+				return nil, fmt.Errorf("resolving sources: %w", err)
+			}
+			filesLoaded = true
+		}
+
+		for _, file := range files {
+			rel := normalizeParentsPath(filepath.ToSlash(file))
+			if rel == "" {
+				continue
+			}
+			tail := rel
+			if base != "" {
+				if rel == base {
+					tail = ""
+				} else if stripped, ok := strings.CutPrefix(rel, base+"/"); ok {
+					tail = stripped
+				} else {
+					continue
+				}
+			}
+			matched, err := matchParentsPattern(include, tail)
+			if err != nil {
+				return nil, fmt.Errorf("matching sources: %w", err)
+			}
+			if matched {
+				matches = append(matches, SourceMatch{Path: filepath.FromSlash(rel), Pattern: pattern})
+			}
+		}
+	}
+	return matches, nil
+}
+
+// normalizeParentsPath cleans a COPY --parents path relative to the copy root.
+// Parent directory navigation is discarded, but names that merely begin with
+// ".." (such as "..foo") are preserved.
+func normalizeParentsPath(p string) string {
+	for {
+		p = strings.TrimPrefix(path.Clean(p), "/")
+		switch {
+		case p == "" || p == "." || p == "..":
+			return ""
+		case strings.HasPrefix(p, "../"):
+			p = strings.TrimPrefix(p, "../")
+		default:
+			return p
+		}
+	}
+}
+
+// matchParentsPattern matches a slash-delimited path against a COPY pattern.
+// A "**" component matches zero or more path components; every other
+// component is matched with shell wildcard rules within that component.
+func matchParentsPattern(pattern, name string) (bool, error) {
+	return matchParentsComponents(strings.Split(pattern, "/"), strings.Split(name, "/"))
+}
+
+func matchParentsComponents(pattern, name []string) (bool, error) {
+	if len(pattern) == 0 {
+		return len(name) == 0, nil
+	}
+	if pattern[0] == "**" {
+		if matched, err := matchParentsComponents(pattern[1:], name); err != nil || matched {
+			return matched, err
+		}
+		if len(name) == 0 {
+			return false, nil
+		}
+		return matchParentsComponents(pattern, name[1:])
+	}
+	if len(name) == 0 {
+		return false, nil
+	}
+	matched, err := path.Match(pattern[0], name[0])
+	if err != nil || !matched {
+		return false, err
+	}
+	return matchParentsComponents(pattern[1:], name[1:])
+}
+
 func IsDestDir(path string) bool {
 	// try to stat the path
 	fileInfo, err := os.Stat(path)
@@ -230,12 +407,22 @@ func DestinationFilepath(src, dest, cwd string) (string, error) {
 }
 
 // CopyParentsDestinationFilepath calculates the destination path when COPY --parents is used.
-// It preserves the source directory structure under the destination.
-// For absolute source paths, the leading / is stripped.
-// Relative paths like ./a/b/c are normalized.
-// The function returns an error if the normalized path would escape the copy root.
-func CopyParentsDestinationFilepath(src, dest, copyRoot, cwd string) (string, error) {
-	// Resolve destination to absolute path
+// pattern is the env-expanded source pattern and match is the resolved source
+// path relative to the copy root. If the pattern contains a "/./" pivot, only
+// the part after the pivot is kept under dest. Parent directory navigation is
+// discarded, while names beginning with ".." are preserved.
+func CopyParentsDestinationFilepath(pattern, match, dest, copyRoot, cwd string) (string, error) {
+	relative := parentsDestinationRelativePath(pattern, match)
+
+	// The normalized path must stay inside the copy root. This is a defensive
+	// check: normalizeParentsPath already clamps parent navigation at the root.
+	if copyRoot != "" {
+		full := filepath.Join(copyRoot, filepath.FromSlash(relative))
+		if !HasFilepathPrefix(full, copyRoot, false) {
+			return "", fmt.Errorf("COPY --parents: source path %q escapes copy root", pattern)
+		}
+	}
+
 	newDest := dest
 	if !filepath.IsAbs(newDest) {
 		newDest = filepath.Join(cwd, newDest)
@@ -243,23 +430,26 @@ func CopyParentsDestinationFilepath(src, dest, copyRoot, cwd string) (string, er
 			newDest += pathSeparator
 		}
 	}
+	return filepath.Join(newDest, filepath.FromSlash(relative)), nil
+}
 
-	// Normalize the source path relative to the copy root
-	// Remove leading / if present
-	normalized := strings.TrimPrefix(src, "/")
-
-	// Clean the path to remove . and .. segments
-	normalized = filepath.Clean(normalized)
-
-	// Check if the normalized path tries to escape (should not happen after Clean, but be defensive)
-	if strings.HasPrefix(normalized, "..") {
-		return "", fmt.Errorf("COPY --parents: source path %q escapes copy root", src)
+func parentsDestinationRelativePath(pattern, match string) string {
+	matched := normalizeParentsPath(match)
+	parent, _, hasPivot := strings.Cut(pattern, "/./")
+	if !hasPivot {
+		return matched
 	}
-
-	// Join the normalized path under the destination
-	result := filepath.Join(newDest, normalized)
-
-	return result, nil
+	base := normalizeParentsPath(parent)
+	if base == "" {
+		return matched
+	}
+	if matched == base {
+		return ""
+	}
+	if stripped, ok := strings.CutPrefix(matched, base+"/"); ok {
+		return stripped
+	}
+	return matched
 }
 
 // URLDestinationFilepath gives the destination a file from a remote URL should be saved to

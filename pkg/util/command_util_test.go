@@ -931,7 +931,8 @@ func TestIsSrcRemoteFileURL(t *testing.T) {
 func TestCopyParentsDestinationFilepath(t *testing.T) {
 	tests := []struct {
 		name      string
-		src       string
+		pattern   string
+		match     string
 		dest      string
 		copyRoot  string
 		cwd       string
@@ -939,70 +940,183 @@ func TestCopyParentsDestinationFilepath(t *testing.T) {
 		wantError bool
 	}{
 		{
-			name:      "relative path with single level",
-			src:       "foo.txt",
-			dest:      "/dest",
-			copyRoot:  "/context",
-			cwd:       "/",
-			expected:  "/dest/foo.txt",
-			wantError: false,
+			name:     "relative path with single level",
+			pattern:  "foo.txt",
+			match:    "foo.txt",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/foo.txt",
 		},
 		{
-			name:      "relative path with multiple levels",
-			src:       "src/nested/file.txt",
-			dest:      "/dest",
-			copyRoot:  "/context",
-			cwd:       "/",
-			expected:  "/dest/src/nested/file.txt",
-			wantError: false,
+			name:     "relative path with multiple levels",
+			pattern:  "src/nested/file.txt",
+			match:    "src/nested/file.txt",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/src/nested/file.txt",
 		},
 		{
-			name:      "absolute path with leading slash",
-			src:       "/src/nested/file.txt",
-			dest:      "/dest",
-			copyRoot:  "/context",
-			cwd:       "/",
-			expected:  "/dest/src/nested/file.txt",
-			wantError: false,
+			name:     "absolute path with leading slash",
+			pattern:  "/src/nested/file.txt",
+			match:    "src/nested/file.txt",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/src/nested/file.txt",
 		},
 		{
-			name:      "path with dot segments",
-			src:       "./src/nested/file.txt",
-			dest:      "/dest",
-			copyRoot:  "/context",
-			cwd:       "/",
-			expected:  "/dest/src/nested/file.txt",
-			wantError: false,
+			name:     "path with dot segments",
+			pattern:  "./src/nested/file.txt",
+			match:    "src/nested/file.txt",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/src/nested/file.txt",
 		},
 		{
-			name:      "relative destination",
-			src:       "foo.txt",
-			dest:      "dest",
-			copyRoot:  "/context",
-			cwd:       "/app",
-			expected:  "/app/dest/foo.txt",
-			wantError: false,
+			name:     "relative destination",
+			pattern:  "foo.txt",
+			match:    "foo.txt",
+			dest:     "dest",
+			copyRoot: "/context",
+			cwd:      "/app",
+			expected: "/app/dest/foo.txt",
 		},
 		{
-			name:      "destination with trailing slash",
-			src:       "src/file.txt",
-			dest:      "/dest/",
-			copyRoot:  "/context",
-			cwd:       "/",
-			expected:  "/dest/src/file.txt",
-			wantError: false,
+			name:     "destination with trailing slash",
+			pattern:  "src/file.txt",
+			match:    "src/file.txt",
+			dest:     "/dest/",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/src/file.txt",
+		},
+		{
+			name:     "pivot drops parents before dot",
+			pattern:  "./x/./y/*.txt",
+			match:    "x/y/a.txt",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/y/a.txt",
+		},
+		{
+			name:     "absolute pivot from stage",
+			pattern:  "/app/./src",
+			match:    "app/src",
+			dest:     "/dest",
+			copyRoot: "/stages/builder",
+			cwd:      "/",
+			expected: "/dest/src",
+		},
+		{
+			name:     "pivot with double leading slash",
+			pattern:  "//app/./src",
+			match:    "app/src",
+			dest:     "/dest",
+			copyRoot: "/stages/builder",
+			cwd:      "/",
+			expected: "/dest/src",
+		},
+		{
+			name:     "recursive wildcard keeps full relative path",
+			pattern:  "src/**/*.txt",
+			match:    "src/x/y/c.txt",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/src/x/y/c.txt",
+		},
+		{
+			name:     "name beginning with dot dot is preserved",
+			pattern:  "..foo",
+			match:    "..foo",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/..foo",
+		},
+		{
+			name:     "parent traversal segment is discarded",
+			pattern:  "../context/foo.txt",
+			match:    "context/foo.txt",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/context/foo.txt",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := CopyParentsDestinationFilepath(tt.src, tt.dest, tt.copyRoot, tt.cwd)
+			got, err := CopyParentsDestinationFilepath(tt.pattern, tt.match, tt.dest, tt.copyRoot, tt.cwd)
 			if (err != nil) != tt.wantError {
 				t.Errorf("CopyParentsDestinationFilepath() error = %v, wantError %v", err, tt.wantError)
 				return
 			}
 			if got != tt.expected {
 				t.Errorf("CopyParentsDestinationFilepath() = %v, want %v", got, tt.expected)
+			}
+		})
+	}
+}
+
+func TestResolveEnvironmentReplacementPath(t *testing.T) {
+	got, err := ResolveEnvironmentReplacementPath("$ROOT/./x/*.txt", []string{"ROOT=./context"})
+	if err != nil {
+		t.Fatalf("ResolveEnvironmentReplacementPath() error = %v", err)
+	}
+	if want := "./context/./x/*.txt"; got != want {
+		t.Errorf("ResolveEnvironmentReplacementPath() = %q, want %q", got, want)
+	}
+}
+
+func TestResolveSourcesForParents(t *testing.T) {
+	_original := FSys
+	FSys = OSFS{}
+	defer func() { FSys = _original }()
+
+	for _, tc := range []struct {
+		name     string
+		patterns []string
+		expected []SourceMatch
+	}{
+		{
+			name:     "recursive wildcard matches zero and many components",
+			patterns: []string{"context/copy_parents_test/glob/**/*.txt"},
+			expected: []SourceMatch{
+				{Path: "context/copy_parents_test/glob/file1.txt", Pattern: "context/copy_parents_test/glob/**/*.txt"},
+				{Path: "context/copy_parents_test/glob/file2.txt", Pattern: "context/copy_parents_test/glob/**/*.txt"},
+				{Path: "context/copy_parents_test/glob/subdir/deep/file4.txt", Pattern: "context/copy_parents_test/glob/**/*.txt"},
+				{Path: "context/copy_parents_test/glob/subdir/file3.txt", Pattern: "context/copy_parents_test/glob/**/*.txt"},
+			},
+		},
+		{
+			name:     "pivot limits wildcard to parents after pivot",
+			patterns: []string{"./context/copy_parents_test/./glob/*.txt"},
+			expected: []SourceMatch{
+				{Path: "context/copy_parents_test/glob/file1.txt", Pattern: "./context/copy_parents_test/./glob/*.txt"},
+				{Path: "context/copy_parents_test/glob/file2.txt", Pattern: "./context/copy_parents_test/./glob/*.txt"},
+			},
+		},
+		{
+			name:     "parent traversal is clamped",
+			patterns: []string{"../context/copy_parents_single.txt"},
+			expected: []SourceMatch{
+				{Path: "context/copy_parents_single.txt", Pattern: "../context/copy_parents_single.txt"},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ResolveSourcesForParents(tc.patterns, buildContextPath)
+			if err != nil {
+				t.Fatalf("ResolveSourcesForParents() error = %v", err)
+			}
+			sort.Slice(got, func(i, j int) bool { return got[i].Path < got[j].Path })
+			if !reflect.DeepEqual(tc.expected, got) {
+				t.Errorf("ResolveSourcesForParents() = %#v, want %#v", got, tc.expected)
 			}
 		})
 	}

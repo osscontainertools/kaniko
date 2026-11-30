@@ -59,7 +59,20 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 	}
 
 	// sources from the Copy command are resolved with wildcards {*?[}
-	srcs, dest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+	var (
+		srcs          []string
+		dest          string
+		parentMatches []util.SourceMatch
+	)
+	if kConfig.FF.CopyParents && c.cmd.Parents {
+		parentMatches, dest, err = util.ResolveEnvAndWildcardsForParents(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		srcs = make([]string, len(parentMatches))
+		for i, match := range parentMatches {
+			srcs[i] = match.Path
+		}
+	} else {
+		srcs, dest, err = util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+	}
 	if err != nil {
 		return fmt.Errorf("resolving src: %w", err)
 	}
@@ -99,7 +112,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 	}
 
 	// For each source, iterate through and copy it over
-	for _, src := range srcs {
+	for i, src := range srcs {
 		fullPath := filepath.Join(c.fileContext.Root, src)
 
 		fi, err := os.Lstat(fullPath)
@@ -117,7 +130,12 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		var destPath string
 		if kConfig.FF.CopyParents && c.cmd.Parents {
 			// When --parents is used, preserve the source directory structure
-			destPath, err = util.CopyParentsDestinationFilepath(src, dest, c.fileContext.Root, cwd)
+			// below the optional "/./" pivot from the original source pattern.
+			pattern := src
+			if i < len(parentMatches) {
+				pattern = parentMatches[i].Pattern
+			}
+			destPath, err = util.CopyParentsDestinationFilepath(pattern, src, dest, c.fileContext.Root, cwd)
 			if err != nil {
 				return fmt.Errorf("calculating parents destination: %w", err)
 			}
@@ -489,11 +507,25 @@ func copyCmdFilesUsedFromContext(
 
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
 
-	srcs, _, err := util.ResolveEnvAndWildcards(
-		cmd.SourcesAndDest, fileContext, replacementEnvs,
-	)
-	if err != nil {
-		return nil, err
+	var srcs []string
+	if kConfig.FF.CopyParents && cmd.Parents {
+		matches, _, err := util.ResolveEnvAndWildcardsForParents(
+			cmd.SourcesAndDest, fileContext, replacementEnvs,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for _, match := range matches {
+			srcs = append(srcs, match.Path)
+		}
+	} else {
+		var err error
+		srcs, _, err = util.ResolveEnvAndWildcards(
+			cmd.SourcesAndDest, fileContext, replacementEnvs,
+		)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	files := []string{}

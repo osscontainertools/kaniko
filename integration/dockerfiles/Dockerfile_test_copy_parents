@@ -1,3 +1,8 @@
+FROM busybox AS builder
+RUN mkdir -p /app/src/nested && \
+    echo "from-stage" > /app/src/file.txt && \
+    echo "nested" > /app/src/nested/file2.txt
+
 FROM busybox:1.38
 
 # Test 1: Simple file with --parents
@@ -41,20 +46,34 @@ RUN echo "PASS: Test 7 - Directory structure preserved"
 
 # Test 8: Wildcard with --parents (recursive **)
 COPY --parents context/copy_parents_test/glob/**/*.txt /dest8/
-RUN test -f /dest8/context/copy_parents_test/glob/subdir/file3.txt || (echo "FAIL: /dest8/context/copy_parents_test/glob/subdir/file3.txt not found" && exit 1)
+RUN test -f /dest8/context/copy_parents_test/glob/file1.txt || (echo "FAIL: zero-level ** match file1.txt not found" && exit 1)
+RUN test -f /dest8/context/copy_parents_test/glob/file2.txt || (echo "FAIL: zero-level ** match file2.txt not found" && exit 1)
+RUN test -f /dest8/context/copy_parents_test/glob/subdir/file3.txt || (echo "FAIL: one-level ** match file3.txt not found" && exit 1)
+RUN test -f /dest8/context/copy_parents_test/glob/subdir/deep/file4.txt || (echo "FAIL: multi-level ** match file4.txt not found" && exit 1)
 RUN echo "PASS: Test 8 - Recursive wildcard with --parents"
 
 # Test 9: COPY --from stage with --parents
-FROM busybox AS builder
-RUN mkdir -p /app/src/nested && \
-    echo "from-stage" > /app/src/file.txt && \
-    echo "nested" > /app/src/nested/file2.txt
-
-FROM busybox:1.38
 COPY --from=builder --parents /app/src /dest9/
 RUN test -f /dest9/app/src/file.txt || (echo "FAIL: /dest9/app/src/file.txt not found" && exit 1)
 RUN test -f /dest9/app/src/nested/file2.txt || (echo "FAIL: /dest9/app/src/nested/file2.txt not found" && exit 1)
 RUN echo "PASS: Test 9 - COPY --from with --parents"
+
+# Test 10: /./ pivot drops the path before the pivot
+COPY --parents ./context/copy_parents_test/./glob/*.txt /dest10/
+RUN test -f /dest10/glob/file1.txt || (echo "FAIL: /dest10/glob/file1.txt not found" && exit 1)
+RUN test -f /dest10/glob/file2.txt || (echo "FAIL: /dest10/glob/file2.txt not found" && exit 1)
+RUN test ! -f /dest10/context/copy_parents_test/glob/file1.txt || (echo "FAIL: pivot parents were not dropped" && exit 1)
+RUN echo "PASS: Test 10 - /./ pivot with --parents"
+
+# Test 11: a name beginning with .. is not treated as parent traversal
+COPY --parents context/copy_parents_test/..foo /dest11/
+RUN test -f /dest11/context/copy_parents_test/..foo || (echo "FAIL: /dest11/context/copy_parents_test/..foo not found" && exit 1)
+RUN echo "PASS: Test 11 - dot dot name with --parents"
+
+# Test 12: a ../ segment is discarded
+COPY --parents ../context/copy_parents_single.txt /dest12/
+RUN test -f /dest12/context/copy_parents_single.txt || (echo "FAIL: /dest12/context/copy_parents_single.txt not found" && exit 1)
+RUN echo "PASS: Test 12 - parent navigation with --parents"
 
 # Final verification
 RUN echo "All COPY --parents tests passed!"
