@@ -188,7 +188,14 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude)
+			// With --parents, directory contents are excluded against the
+			// preserved path (or the path after the "/./" pivot), just like
+			// individual file sources.
+			excludePrefix := ""
+			if kConfig.FF.CopyParents && c.cmd.Parents && i < len(parentMatches) {
+				excludePrefix = util.ParentsSourceRelativePath(parentMatches[i])
+			}
+			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}

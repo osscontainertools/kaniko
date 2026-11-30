@@ -46,3 +46,15 @@ COPY --parents ./context/copy_parents_test/src/nested/file2.txt dest13/
 # Wildcard pivot base expands to the matched parent, which is dropped:
 # /app/dest14/copy_parents_single.txt
 COPY --parents context*/./copy_parents_single.txt dest14/
+
+# Recursive pivot base with no parent components before the file:
+# /app/dest15/file.txt
+COPY --parents context/copy_parents_test/src/**/./file.txt dest15/
+
+# Recursive pivot base with one parent component:
+# /app/dest16/file2.txt
+COPY --parents context/copy_parents_test/src/**/./file2.txt dest16/
+
+# Recursive pivot base with multiple parent components:
+# /app/dest17/file3.txt
+COPY --parents context/copy_parents_test/src/**/**/./file3.txt dest17/

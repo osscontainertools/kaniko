@@ -369,10 +369,11 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 }
 
 // the walk must visit parents first: an excluded entry is held back until a negated pattern keeps something below it
-func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string]T, name string, v T) ([]T, error) {
+// matchName is the path exclusion patterns are evaluated against; name stays the key used for held parents.
+func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string]T, name, matchName string, v T) ([]T, error) {
 	excluded := false
 	if name != "." {
-		matched, err := exclude.MatchesOrParentMatches(name)
+		matched, err := exclude.MatchesOrParentMatches(matchName)
 		if err != nil {
 			return nil, fmt.Errorf("matching exclude patterns: %w", err)
 		}
@@ -422,7 +423,7 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.
 			}
 			extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
 		} else {
-			emit, err := excludeVisit(exclude, held, cleanedName, hdr)
+			emit, err := excludeVisit(exclude, held, cleanedName, cleanedName, hdr)
 			if err != nil {
 				return nil, err
 			}
@@ -930,7 +931,7 @@ type timestampUpdate struct {
 
 // CopyDir copies the file or directory at src to dest
 // It returns a list of files it copied over
-func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher) ([]string, error) {
+func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
@@ -945,7 +946,11 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 		var kept []string
 		held := map[string]string{}
 		for _, file := range files {
-			emit, err := excludeVisit(exclude, held, file, file)
+			matchName := file
+			if excludePrefix != "" {
+				matchName = filepath.ToSlash(filepath.Join(excludePrefix, file))
+			}
+			emit, err := excludeVisit(exclude, held, file, matchName, file)
 			if err != nil {
 				return nil, err
 			}

@@ -296,53 +296,85 @@ func ResolveSourcesForParents(patterns []string, root string) ([]SourceMatch, er
 			if rel == "" {
 				continue
 			}
-			tail := rel
-			expandedBase := ""
+			bases := []parentsBaseMatch{{Base: "", Tail: rel}}
 			if basePattern != "" {
-				var ok bool
 				var err error
-				expandedBase, tail, ok, err = matchParentsBase(basePattern, rel)
+				bases, err = matchParentsBases(basePattern, rel)
 				if err != nil {
 					return nil, fmt.Errorf("matching parents base: %w", err)
 				}
-				if !ok {
-					continue
+			}
+			for _, candidate := range bases {
+				matched, err := matchParentsPattern(include, candidate.Tail)
+				if err != nil {
+					return nil, fmt.Errorf("matching sources: %w", err)
 				}
-			}
-			matched, err := matchParentsPattern(include, tail)
-			if err != nil {
-				return nil, fmt.Errorf("matching sources: %w", err)
-			}
-			if matched {
-				matches = append(matches, SourceMatch{Path: filepath.FromSlash(rel), Pattern: pattern, Base: expandedBase})
+				if matched {
+					matches = append(matches, SourceMatch{Path: filepath.FromSlash(rel), Pattern: pattern, Base: candidate.Base})
+					break
+				}
 			}
 		}
 	}
 	return matches, nil
 }
 
-// matchParentsBase matches each wildcard component in a pivot base against the
-// corresponding path component using filepath.Match rules. It returns the
-// matched prefix of name and the remaining path components.
-func matchParentsBase(pattern, name string) (base, tail string, matched bool, err error) {
-	if pattern == "" {
-		return "", name, true, nil
+// parentsBaseMatch is one way a pivot base pattern can consume a source path.
+type parentsBaseMatch struct {
+	Base string
+	Tail string
+}
+
+// matchParentsBases matches a pivot base against the leading components of
+// name. Ordinary components use filepath.Match rules; "**" consumes zero or
+// more components. Every viable consumed base is returned so the include
+// pattern can decide which depth matches.
+func matchParentsBases(pattern, name string) ([]parentsBaseMatch, error) {
+	return matchParentsBaseParts(strings.Split(pattern, "/"), strings.Split(name, "/"))
+}
+
+func matchParentsBaseParts(pattern, name []string) ([]parentsBaseMatch, error) {
+	if len(pattern) == 0 {
+		return []parentsBaseMatch{{Tail: strings.Join(name, "/")}}, nil
 	}
-	patternParts := strings.Split(pattern, "/")
-	nameParts := strings.Split(name, "/")
-	if len(patternParts) > len(nameParts) {
-		return "", "", false, nil
-	}
-	for i, part := range patternParts {
-		ok, err := filepath.Match(part, nameParts[i])
+	if pattern[0] == "**" {
+		matches, err := matchParentsBaseParts(pattern[1:], name)
 		if err != nil {
-			return "", "", false, err
+			return nil, err
 		}
-		if !ok {
-			return "", "", false, nil
+		if len(name) > 0 {
+			longer, err := matchParentsBaseParts(pattern, name[1:])
+			if err != nil {
+				return nil, err
+			}
+			for _, m := range longer {
+				matches = append(matches, parentsBaseMatch{Base: joinParentsBase(name[0], m.Base), Tail: m.Tail})
+			}
 		}
+		return matches, nil
 	}
-	return strings.Join(nameParts[:len(patternParts)], "/"), strings.Join(nameParts[len(patternParts):], "/"), true, nil
+	if len(name) == 0 {
+		return nil, nil
+	}
+	ok, err := filepath.Match(pattern[0], name[0])
+	if err != nil || !ok {
+		return nil, err
+	}
+	matches, err := matchParentsBaseParts(pattern[1:], name[1:])
+	if err != nil {
+		return nil, err
+	}
+	for i := range matches {
+		matches[i].Base = joinParentsBase(name[0], matches[i].Base)
+	}
+	return matches, nil
+}
+
+func joinParentsBase(first, rest string) string {
+	if rest == "" {
+		return first
+	}
+	return first + "/" + rest
 }
 
 // normalizeParentsPath cleans a COPY --parents path relative to the copy root.

@@ -1,0 +1,16 @@
+FROM busybox:1.38
+
+# A file source with a "/./" pivot matches exclusions relative to the pivot.
+COPY --parents --exclude=file1.txt context/copy_parents_test/glob/./file*.txt /dest-file-pivot/
+
+# A file source without a pivot matches exclusions against its preserved path.
+COPY --parents --exclude=context/copy_parents_test/glob/file1.txt context/copy_parents_test/glob/*.txt /dest-file/
+
+# A directory source with a "/./" pivot prefixes contents with the path after the pivot.
+COPY --parents --exclude=nested/file2.txt context/copy_parents_test/src/./nested /dest-dir-pivot/
+
+# A directory source without a pivot prefixes contents with the preserved directory path.
+COPY --parents --exclude=context/copy_parents_test/src/nested/file2.txt context/copy_parents_test/src /dest-dir/
+
+# Negated patterns re-include a file below an excluded directory.
+COPY --parents --exclude=nested --exclude=!nested/file2.txt context/copy_parents_test/src/./nested /dest-dir-neg/

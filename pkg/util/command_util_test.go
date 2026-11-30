@@ -1111,6 +1111,15 @@ func TestResolveSourcesForParents(t *testing.T) {
 			},
 		},
 		{
+			name:     "recursive pivot base matches zero one and many components",
+			patterns: []string{"context/copy_parents_test/src/**/./file*.txt"},
+			expected: []SourceMatch{
+				{Path: "context/copy_parents_test/src/file.txt", Pattern: "context/copy_parents_test/src/**/./file*.txt", Base: "context/copy_parents_test/src"},
+				{Path: "context/copy_parents_test/src/nested/deep/file3.txt", Pattern: "context/copy_parents_test/src/**/./file*.txt", Base: "context/copy_parents_test/src/nested/deep"},
+				{Path: "context/copy_parents_test/src/nested/file2.txt", Pattern: "context/copy_parents_test/src/**/./file*.txt", Base: "context/copy_parents_test/src/nested"},
+			},
+		},
+		{
 			name:     "parent traversal is clamped",
 			patterns: []string{"../context/copy_parents_single.txt"},
 			expected: []SourceMatch{
