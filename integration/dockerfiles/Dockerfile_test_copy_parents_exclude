@@ -14,3 +14,9 @@ COPY --parents --exclude=context/copy_parents_test/src/nested/file2.txt context/
 
 # Negated patterns re-include a file below an excluded directory.
 COPY --parents --exclude=nested --exclude=!nested/file2.txt context/copy_parents_test/src/./nested /dest-dir-neg/
+
+# An excluded preserved directory is absent when nothing below it is re-included.
+COPY --parents --exclude=nested context/copy_parents_test/src/./nested /dest-dir-excluded/
+
+# A nested negated descendant re-includes the excluded preserved directory tree.
+COPY --parents --exclude=nested --exclude=!nested/deep/file3.txt context/copy_parents_test/src/./nested /dest-dir-neg-deep/

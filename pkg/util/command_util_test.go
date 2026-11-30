@@ -989,15 +989,26 @@ func TestCopyParentsDestinationFilepath(t *testing.T) {
 			name:     "pivot drops parents before dot",
 			pattern:  "./x/./y/*.txt",
 			match:    "x/y/a.txt",
+			base:     "x",
 			dest:     "/dest",
 			copyRoot: "/context",
 			cwd:      "/",
 			expected: "/dest/y/a.txt",
 		},
 		{
+			name:     "empty base keeps normalized match",
+			pattern:  "./x/./y/*.txt",
+			match:    "x/y/a.txt",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/x/y/a.txt",
+		},
+		{
 			name:     "absolute pivot from stage",
 			pattern:  "/app/./src",
 			match:    "app/src",
+			base:     "app",
 			dest:     "/dest",
 			copyRoot: "/stages/builder",
 			cwd:      "/",
@@ -1007,6 +1018,7 @@ func TestCopyParentsDestinationFilepath(t *testing.T) {
 			name:     "pivot with double leading slash",
 			pattern:  "//app/./src",
 			match:    "app/src",
+			base:     "app",
 			dest:     "/dest",
 			copyRoot: "/stages/builder",
 			cwd:      "/",
@@ -1120,6 +1132,15 @@ func TestResolveSourcesForParents(t *testing.T) {
 			},
 		},
 		{
+			name:     "adjacent recursive pivot base does not duplicate matches",
+			patterns: []string{"context/copy_parents_test/src/**/**/./file*.txt"},
+			expected: []SourceMatch{
+				{Path: "context/copy_parents_test/src/file.txt", Pattern: "context/copy_parents_test/src/**/**/./file*.txt", Base: "context/copy_parents_test/src"},
+				{Path: "context/copy_parents_test/src/nested/deep/file3.txt", Pattern: "context/copy_parents_test/src/**/**/./file*.txt", Base: "context/copy_parents_test/src/nested/deep"},
+				{Path: "context/copy_parents_test/src/nested/file2.txt", Pattern: "context/copy_parents_test/src/**/**/./file*.txt", Base: "context/copy_parents_test/src/nested"},
+			},
+		},
+		{
 			name:     "parent traversal is clamped",
 			patterns: []string{"../context/copy_parents_single.txt"},
 			expected: []SourceMatch{
@@ -1137,5 +1158,20 @@ func TestResolveSourcesForParents(t *testing.T) {
 				t.Errorf("ResolveSourcesForParents() = %#v, want %#v", got, tc.expected)
 			}
 		})
+	}
+}
+
+func TestMatchParentsBasesCollapsesAdjacentRecursive(t *testing.T) {
+	got, err := matchParentsBases("a/**/**", "a/x/y")
+	if err != nil {
+		t.Fatalf("matchParentsBases() error = %v", err)
+	}
+	want := []parentsBaseMatch{
+		{Base: "a", Tail: "x/y"},
+		{Base: "a/x", Tail: "y"},
+		{Base: "a/x/y"},
+	}
+	if !reflect.DeepEqual(want, got) {
+		t.Errorf("matchParentsBases() = %#v, want %#v", got, want)
 	}
 }

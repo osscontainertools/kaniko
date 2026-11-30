@@ -330,7 +330,21 @@ type parentsBaseMatch struct {
 // more components. Every viable consumed base is returned so the include
 // pattern can decide which depth matches.
 func matchParentsBases(pattern, name string) ([]parentsBaseMatch, error) {
-	return matchParentsBaseParts(strings.Split(pattern, "/"), strings.Split(name, "/"))
+	return matchParentsBaseParts(collapseParentsRecursive(strings.Split(pattern, "/")), strings.Split(name, "/"))
+}
+
+// collapseParentsRecursive reduces adjacent "**" components to one. They are
+// equivalent to a single recursive wildcard, but leaving both in place makes
+// the matcher explore the same split of name components more than once.
+func collapseParentsRecursive(pattern []string) []string {
+	collapsed := make([]string, 0, len(pattern))
+	for _, part := range pattern {
+		if part == "**" && len(collapsed) > 0 && collapsed[len(collapsed)-1] == "**" {
+			continue
+		}
+		collapsed = append(collapsed, part)
+	}
+	return collapsed
 }
 
 func matchParentsBaseParts(pattern, name []string) ([]parentsBaseMatch, error) {
@@ -474,7 +488,7 @@ func DestinationFilepath(src, dest, cwd string) (string, error) {
 // the part after the pivot is kept under dest. Parent directory navigation is
 // discarded, while names beginning with ".." are preserved.
 func CopyParentsDestinationFilepath(pattern, match, base, dest, copyRoot, cwd string) (string, error) {
-	relative := parentsDestinationRelativePath(base, pattern, match)
+	relative := parentsDestinationRelativePath(base, match)
 
 	// The normalized path must stay inside the copy root. This is a defensive
 	// check: normalizeParentsPath already clamps parent navigation at the root.
@@ -500,18 +514,14 @@ func CopyParentsDestinationFilepath(pattern, match, base, dest, copyRoot, cwd st
 // portion after the (possibly wildcard-expanded) base; without one it is the
 // full preserved source path.
 func ParentsSourceRelativePath(match SourceMatch) string {
-	return parentsDestinationRelativePath(match.Base, match.Pattern, match.Path)
+	return parentsDestinationRelativePath(match.Base, match.Path)
 }
 
-func parentsDestinationRelativePath(base, pattern, match string) string {
+// parentsDestinationRelativePath strips the consumed pivot base from a matched
+// path. An empty base means no components were consumed, so the normalized
+// match is returned unchanged rather than inferring a pivot from the pattern.
+func parentsDestinationRelativePath(base, match string) string {
 	matched := normalizeParentsPath(match)
-	if base == "" {
-		parent, _, hasPivot := strings.Cut(pattern, "/./")
-		if !hasPivot {
-			return matched
-		}
-		base = normalizeParentsPath(parent)
-	}
 	if base == "" {
 		return matched
 	}

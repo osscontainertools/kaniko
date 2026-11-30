@@ -372,7 +372,7 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 // matchName is the path exclusion patterns are evaluated against; name stays the key used for held parents.
 func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string]T, name, matchName string, v T) ([]T, error) {
 	excluded := false
-	if name != "." {
+	if matchName != "." {
 		matched, err := exclude.MatchesOrParentMatches(matchName)
 		if err != nil {
 			return nil, fmt.Errorf("matching exclude patterns: %w", err)
@@ -385,8 +385,14 @@ func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string
 	} else {
 		if len(held) > 0 {
 			var parents []string
-			for dir := filepath.Dir(name); dir != "." && dir != "/"; dir = filepath.Dir(dir) {
+			for dir := filepath.Dir(name); ; dir = filepath.Dir(dir) {
+				if dir == "/" {
+					break
+				}
 				parents = append(parents, dir)
+				if dir == "." {
+					break
+				}
 			}
 			for _, dir := range slices.Backward(parents) {
 				parent, ok := held[dir]

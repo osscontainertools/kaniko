@@ -32,6 +32,7 @@ import (
 	"github.com/golang/mock/gomock"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/moby/patternmatcher"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/testutil"
@@ -639,6 +640,51 @@ func Test_UnTar(t *testing.T) {
 			sort.Strings(tc.expectedFileList)
 			sort.Strings(fileList)
 			testutil.CheckErrorAndDeepEqual(t, tc.errorExpected, err, tc.expectedFileList, fileList)
+		})
+	}
+}
+
+func TestExcludeVisitHeldParents(t *testing.T) {
+	files := []string{".", "deep", "deep/file3.txt", "file2.txt"}
+	tests := []struct {
+		name     string
+		patterns []string
+		want     []string
+	}{
+		{
+			name:     "excluded root without a re-included descendant is omitted",
+			patterns: []string{"nested"},
+		},
+		{
+			name:     "excluded root is emitted for a re-included child",
+			patterns: []string{"nested", "!nested/file2.txt"},
+			want:     []string{".", "file2.txt"},
+		},
+		{
+			name:     "excluded root and parent are emitted for a re-included descendant",
+			patterns: []string{"nested", "!nested/deep/file3.txt"},
+			want:     []string{".", "deep", "deep/file3.txt"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			exclude, err := patternmatcher.New(tt.patterns)
+			if err != nil {
+				t.Fatalf("patternmatcher.New() error = %v", err)
+			}
+			held := map[string]string{}
+			var got []string
+			for _, file := range files {
+				matchName := filepath.ToSlash(filepath.Join("nested", file))
+				emit, err := excludeVisit(exclude, held, file, matchName, file)
+				if err != nil {
+					t.Fatalf("excludeVisit(%q) error = %v", file, err)
+				}
+				got = append(got, emit...)
+			}
+			if !reflect.DeepEqual(tt.want, got) {
+				t.Errorf("excludeVisit() = %#v, want %#v", got, tt.want)
+			}
 		})
 	}
 }
