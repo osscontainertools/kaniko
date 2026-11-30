@@ -65,6 +65,9 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		parentMatches []util.SourceMatch
 	)
 	if kConfig.FF.CopyParents && c.cmd.Parents {
+		// ResolveEnvAndWildcards cleans "/./" out of source paths, so use the
+		// parents-aware resolver: it keeps each original pattern (and its pivot)
+		// paired with the resolved path used to locate the file.
 		parentMatches, dest, err = util.ResolveEnvAndWildcardsForParents(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
 		srcs = make([]string, len(parentMatches))
 		for i, match := range parentMatches {
@@ -91,7 +94,8 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 		exclude = matcher
 		var kept []string
-		for _, src := range srcs {
+		var keptMatches []util.SourceMatch
+		for i, src := range srcs {
 			fi, err := os.Lstat(filepath.Join(c.fileContext.Root, src))
 			if err != nil {
 				return fmt.Errorf("could not copy source: %w", err)
@@ -106,9 +110,14 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 			if !excluded {
 				kept = append(kept, src)
+				// Keep the pivot-aware pattern paired with its resolved source.
+				if i < len(parentMatches) {
+					keptMatches = append(keptMatches, parentMatches[i])
+				}
 			}
 		}
 		srcs = kept
+		parentMatches = keptMatches
 	}
 
 	// For each source, iterate through and copy it over
@@ -131,6 +140,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		if kConfig.FF.CopyParents && c.cmd.Parents {
 			// When --parents is used, preserve the source directory structure
 			// below the optional "/./" pivot from the original source pattern.
+			// Without a pivot, the full parent path is retained.
 			pattern := src
 			if i < len(parentMatches) {
 				pattern = parentMatches[i].Pattern

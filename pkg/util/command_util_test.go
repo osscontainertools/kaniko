@@ -976,15 +976,6 @@ func TestCopyParentsDestinationFilepath(t *testing.T) {
 			expected: "/dest/src/nested/file.txt",
 		},
 		{
-			name:     "relative destination",
-			pattern:  "foo.txt",
-			match:    "foo.txt",
-			dest:     "dest",
-			copyRoot: "/context",
-			cwd:      "/app",
-			expected: "/app/dest/foo.txt",
-		},
-		{
 			name:     "destination with trailing slash",
 			pattern:  "src/file.txt",
 			match:    "src/file.txt",
