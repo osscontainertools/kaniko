@@ -933,6 +933,7 @@ func TestCopyParentsDestinationFilepath(t *testing.T) {
 		name      string
 		pattern   string
 		match     string
+		base      string
 		dest      string
 		copyRoot  string
 		cwd       string
@@ -1021,6 +1022,16 @@ func TestCopyParentsDestinationFilepath(t *testing.T) {
 			expected: "/dest/src/x/y/c.txt",
 		},
 		{
+			name:     "expanded wildcard pivot base is removed",
+			pattern:  "ctx*/./file.txt",
+			match:    "ctx1/file.txt",
+			base:     "ctx1",
+			dest:     "/dest",
+			copyRoot: "/context",
+			cwd:      "/",
+			expected: "/dest/file.txt",
+		},
+		{
 			name:     "name beginning with dot dot is preserved",
 			pattern:  "..foo",
 			match:    "..foo",
@@ -1042,7 +1053,7 @@ func TestCopyParentsDestinationFilepath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := CopyParentsDestinationFilepath(tt.pattern, tt.match, tt.dest, tt.copyRoot, tt.cwd)
+			got, err := CopyParentsDestinationFilepath(tt.pattern, tt.match, tt.base, tt.dest, tt.copyRoot, tt.cwd)
 			if (err != nil) != tt.wantError {
 				t.Errorf("CopyParentsDestinationFilepath() error = %v, wantError %v", err, tt.wantError)
 				return
@@ -1088,8 +1099,15 @@ func TestResolveSourcesForParents(t *testing.T) {
 			name:     "pivot limits wildcard to parents after pivot",
 			patterns: []string{"./context/copy_parents_test/./glob/*.txt"},
 			expected: []SourceMatch{
-				{Path: "context/copy_parents_test/glob/file1.txt", Pattern: "./context/copy_parents_test/./glob/*.txt"},
-				{Path: "context/copy_parents_test/glob/file2.txt", Pattern: "./context/copy_parents_test/./glob/*.txt"},
+				{Path: "context/copy_parents_test/glob/file1.txt", Pattern: "./context/copy_parents_test/./glob/*.txt", Base: "context/copy_parents_test"},
+				{Path: "context/copy_parents_test/glob/file2.txt", Pattern: "./context/copy_parents_test/./glob/*.txt", Base: "context/copy_parents_test"},
+			},
+		},
+		{
+			name:     "wildcard pivot base is expanded per match",
+			patterns: []string{"context*/./copy_parents_single.txt"},
+			expected: []SourceMatch{
+				{Path: "context/copy_parents_single.txt", Pattern: "context*/./copy_parents_single.txt", Base: "context"},
 			},
 		},
 		{

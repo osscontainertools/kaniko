@@ -93,9 +93,16 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			return fmt.Errorf("compiling exclude patterns: %w", err)
 		}
 		exclude = matcher
-		var kept []string
-		var keptMatches []util.SourceMatch
+		// Filter complete SourceMatch records so a kept source never loses its
+		// pivot-aware pattern (and base). When parents are disabled, the records
+		// only carry the path, but srcs stays aligned either way.
+		var kept []util.SourceMatch
 		for i, src := range srcs {
+			match := util.SourceMatch{Path: src}
+			if i < len(parentMatches) {
+				match = parentMatches[i]
+			}
+
 			fi, err := os.Lstat(filepath.Join(c.fileContext.Root, src))
 			if err != nil {
 				return fmt.Errorf("could not copy source: %w", err)
@@ -103,21 +110,29 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			// a directory copies its contents, anything else is matched by the name it gets under the destination
 			excluded := false
 			if !fi.IsDir() {
-				excluded, err = exclude.MatchesOrParentMatches(filepath.Base(src))
+				excludePath := filepath.Base(src)
+				if kConfig.FF.CopyParents && c.cmd.Parents && i < len(parentMatches) {
+					// With --parents, match the path after the "/./" pivot, or
+					// the full preserved path when there is no pivot.
+					excludePath = util.ParentsSourceRelativePath(match)
+				}
+				excluded, err = exclude.MatchesOrParentMatches(excludePath)
 				if err != nil {
 					return fmt.Errorf("matching exclude patterns: %w", err)
 				}
 			}
-			if !excluded {
-				kept = append(kept, src)
-				// Keep the pivot-aware pattern paired with its resolved source.
-				if i < len(parentMatches) {
-					keptMatches = append(keptMatches, parentMatches[i])
-				}
+			if excluded {
+				continue
 			}
+			kept = append(kept, match)
 		}
-		srcs = kept
-		parentMatches = keptMatches
+		srcs = make([]string, len(kept))
+		for i, match := range kept {
+			srcs[i] = match.Path
+		}
+		if len(parentMatches) > 0 {
+			parentMatches = kept
+		}
 	}
 
 	// For each source, iterate through and copy it over
@@ -142,10 +157,12 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			// below the optional "/./" pivot from the original source pattern.
 			// Without a pivot, the full parent path is retained.
 			pattern := src
+			base := ""
 			if i < len(parentMatches) {
 				pattern = parentMatches[i].Pattern
+				base = parentMatches[i].Base
 			}
-			destPath, err = util.CopyParentsDestinationFilepath(pattern, src, dest, c.fileContext.Root, cwd)
+			destPath, err = util.CopyParentsDestinationFilepath(pattern, src, base, dest, c.fileContext.Root, cwd)
 			if err != nil {
 				return fmt.Errorf("calculating parents destination: %w", err)
 			}

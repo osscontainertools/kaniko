@@ -124,10 +124,13 @@ func ResolveEnvironmentReplacementPath(value string, envs []string) (string, err
 
 // SourceMatch pairs a resolved source path with the original source pattern
 // that produced it. COPY --parents uses the pattern to find the optional pivot
-// point, while the path identifies the file in the build context.
+// point, while the path identifies the file in the build context. Base is the
+// (possibly wildcard-expanded) path before the pivot, used to map the match to
+// its destination.
 type SourceMatch struct {
 	Path    string
 	Pattern string
+	Base    string
 }
 
 // ResolveEnvAndWildcardsForParents resolves sources for COPY --parents while
@@ -264,18 +267,18 @@ func ResolveSourcesForParents(patterns []string, root string) ([]SourceMatch, er
 			parent = ""
 			include = pattern
 		}
-		base := normalizeParentsPath(parent)
+		basePattern := normalizeParentsPath(parent)
 		include = normalizeParentsPath(include)
 
-		if !ContainsWildcards([]string{include}) {
+		if !ContainsWildcards([]string{basePattern}) && !ContainsWildcards([]string{include}) {
 			src := include
-			if base != "" {
-				src = path.Join(base, include)
+			if basePattern != "" {
+				src = path.Join(basePattern, include)
 			}
 			if src == "" {
 				src = "."
 			}
-			matches = append(matches, SourceMatch{Path: filepath.FromSlash(src), Pattern: pattern})
+			matches = append(matches, SourceMatch{Path: filepath.FromSlash(src), Pattern: pattern, Base: basePattern})
 			continue
 		}
 
@@ -294,12 +297,15 @@ func ResolveSourcesForParents(patterns []string, root string) ([]SourceMatch, er
 				continue
 			}
 			tail := rel
-			if base != "" {
-				if rel == base {
-					tail = ""
-				} else if stripped, ok := strings.CutPrefix(rel, base+"/"); ok {
-					tail = stripped
-				} else {
+			expandedBase := ""
+			if basePattern != "" {
+				var ok bool
+				var err error
+				expandedBase, tail, ok, err = matchParentsBase(basePattern, rel)
+				if err != nil {
+					return nil, fmt.Errorf("matching parents base: %w", err)
+				}
+				if !ok {
 					continue
 				}
 			}
@@ -308,11 +314,35 @@ func ResolveSourcesForParents(patterns []string, root string) ([]SourceMatch, er
 				return nil, fmt.Errorf("matching sources: %w", err)
 			}
 			if matched {
-				matches = append(matches, SourceMatch{Path: filepath.FromSlash(rel), Pattern: pattern})
+				matches = append(matches, SourceMatch{Path: filepath.FromSlash(rel), Pattern: pattern, Base: expandedBase})
 			}
 		}
 	}
 	return matches, nil
+}
+
+// matchParentsBase matches each wildcard component in a pivot base against the
+// corresponding path component using filepath.Match rules. It returns the
+// matched prefix of name and the remaining path components.
+func matchParentsBase(pattern, name string) (base, tail string, matched bool, err error) {
+	if pattern == "" {
+		return "", name, true, nil
+	}
+	patternParts := strings.Split(pattern, "/")
+	nameParts := strings.Split(name, "/")
+	if len(patternParts) > len(nameParts) {
+		return "", "", false, nil
+	}
+	for i, part := range patternParts {
+		ok, err := filepath.Match(part, nameParts[i])
+		if err != nil {
+			return "", "", false, err
+		}
+		if !ok {
+			return "", "", false, nil
+		}
+	}
+	return strings.Join(nameParts[:len(patternParts)], "/"), strings.Join(nameParts[len(patternParts):], "/"), true, nil
 }
 
 // normalizeParentsPath cleans a COPY --parents path relative to the copy root.
@@ -411,8 +441,8 @@ func DestinationFilepath(src, dest, cwd string) (string, error) {
 // path relative to the copy root. If the pattern contains a "/./" pivot, only
 // the part after the pivot is kept under dest. Parent directory navigation is
 // discarded, while names beginning with ".." are preserved.
-func CopyParentsDestinationFilepath(pattern, match, dest, copyRoot, cwd string) (string, error) {
-	relative := parentsDestinationRelativePath(pattern, match)
+func CopyParentsDestinationFilepath(pattern, match, base, dest, copyRoot, cwd string) (string, error) {
+	relative := parentsDestinationRelativePath(base, pattern, match)
 
 	// The normalized path must stay inside the copy root. This is a defensive
 	// check: normalizeParentsPath already clamps parent navigation at the root.
@@ -433,13 +463,23 @@ func CopyParentsDestinationFilepath(pattern, match, dest, copyRoot, cwd string) 
 	return filepath.Join(newDest, filepath.FromSlash(relative)), nil
 }
 
-func parentsDestinationRelativePath(pattern, match string) string {
+// ParentsSourceRelativePath returns the path an exclusion pattern should be
+// matched against for a COPY --parents source. With a "/./" pivot it is the
+// portion after the (possibly wildcard-expanded) base; without one it is the
+// full preserved source path.
+func ParentsSourceRelativePath(match SourceMatch) string {
+	return parentsDestinationRelativePath(match.Base, match.Pattern, match.Path)
+}
+
+func parentsDestinationRelativePath(base, pattern, match string) string {
 	matched := normalizeParentsPath(match)
-	parent, _, hasPivot := strings.Cut(pattern, "/./")
-	if !hasPivot {
-		return matched
+	if base == "" {
+		parent, _, hasPivot := strings.Cut(pattern, "/./")
+		if !hasPivot {
+			return matched
+		}
+		base = normalizeParentsPath(parent)
 	}
-	base := normalizeParentsPath(parent)
 	if base == "" {
 		return matched
 	}

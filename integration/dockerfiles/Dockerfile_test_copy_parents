@@ -42,3 +42,7 @@ COPY --parents ../context/copy_parents_single.txt /dest12/
 # /app/dest13/context/copy_parents_test/src/nested/file2.txt
 WORKDIR /app
 COPY --parents ./context/copy_parents_test/src/nested/file2.txt dest13/
+
+# Wildcard pivot base expands to the matched parent, which is dropped:
+# /app/dest14/copy_parents_single.txt
+COPY --parents context*/./copy_parents_single.txt dest14/
