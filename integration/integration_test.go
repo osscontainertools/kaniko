@@ -983,6 +983,55 @@ func TestBuildSkipFallback(t *testing.T) {
 	}
 }
 
+// TestBuildViaRegistryMirrorHostLikePath pulls a Docker Hub image from a mirror whose path
+// starts with a host-like segment, the way Artifactory serves remote repositories.
+func TestBuildViaRegistryMirrorHostLikePath(t *testing.T) {
+	t.Parallel()
+	registry, _, _ := strings.Cut(config.imageRepo, "/")
+	mirror := registry + "/hub.docker.com"
+	src, err := name.ParseReference(config.busyboxBaseImage, name.WeakValidation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := remote.Image(src, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := name.ParseReference(mirror+"/library/busybox:latest", name.WeakValidation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = remote.Write(dst, img, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	contextDir := t.TempDir()
+	err = os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte("FROM busybox:latest\n"), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kanikoImage := GetKanikoImage(config.imageRepo, "Dockerfile_registry_mirror_host_like_path")
+	dockerRunFlags := []string{"run", "--net=host", "-v", contextDir + ":/workspace:ro"}
+	dockerRunFlags = addAuthFlags(dockerRunFlags)
+	dockerRunFlags = addCoverageFlags(dockerRunFlags)
+	dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
+	dockerRunFlags = append(dockerRunFlags, ExecutorImage,
+		"-f", "/workspace/Dockerfile",
+		"-d", kanikoImage,
+		"--registry-mirror", mirror,
+		"--skip-default-registry-fallback",
+		"-c", "/workspace")
+
+	kanikoCmd := exec.Command("docker", dockerRunFlags...)
+
+	out, err := RunCommandWithoutTest(kanikoCmd)
+	if err != nil {
+		t.Errorf("Failed to build image %s from mirror %s with kaniko command %q: %v %s", kanikoImage, mirror, kanikoCmd.Args, err, string(out))
+	}
+}
+
 // TestKanikoDir tests that a build that sets --kaniko-dir produces the same output as the equivalent docker build.
 func TestKanikoDir(t *testing.T) {
 	t.Parallel()

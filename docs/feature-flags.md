@@ -27,6 +27,7 @@ FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PROBE_CREDENTIALS=true
+FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
 FF_KANIKO_RESUME_BLOB_DOWNLOADS=true
@@ -387,6 +388,13 @@ Will be deprecated in `v1.30.0`.
 
 kaniko uses the first credential source that has an entry for a repository, even when the registry rejects it. A `DOCKER_AUTH_CONFIG` that can only pull then fails the push, and a Google metadata-server token without registry access fails the pull of a public `gcr.io` image.
 Set this flag to `true` to use the first credential source the registry accepts for each repository, or no credential for a pull.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_REGISTRY_MAP_PATH_PREFIX`
+
+A `--registry-map` or `--registry-mirror` target whose path starts with a host-like segment, such as `hub.docker.com` in `artifactory.example.com/hub.docker.com`, loses its registry. kaniko pulls from `hub.docker.com` instead, and falls back to the original registry when that pull fails.
+Set this flag to `true` to keep the whole path on the mapped registry.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
