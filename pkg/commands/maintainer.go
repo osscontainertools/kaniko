@@ -20,12 +20,11 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
-	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
 
-// MaintainerCommand handles the deprecated MAINTAINER instruction. The resolved
-// value is exposed via Maintainer so the executor can set it on the image config
+// MaintainerCommand handles the deprecated MAINTAINER instruction. The value
+// is exposed via Maintainer so the executor can set it on the image config
 // file, which is not reachable through ExecuteCommand's *v1.Config.
 type MaintainerCommand struct {
 	BaseCommand
@@ -34,17 +33,12 @@ type MaintainerCommand struct {
 }
 
 func (m *MaintainerCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
-	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
-	resolved, err := util.ResolveEnvironmentReplacement(m.cmd.Maintainer, replacementEnvs, false)
-	if err != nil {
-		return err
-	}
-	m.maintainer = resolved
-	logrus.Infof("MAINTAINER is deprecated, use LABEL maintainer=%q instead", resolved)
+	m.maintainer = m.cmd.Maintainer
+	logrus.Infof("MAINTAINER is deprecated, use LABEL maintainer=%q instead", m.maintainer)
 	return nil
 }
 
-// Maintainer returns the resolved maintainer after environment expansion.
+// Maintainer returns the maintainer value from the MAINTAINER instruction.
 func (m *MaintainerCommand) Maintainer() string {
 	return m.maintainer
 }

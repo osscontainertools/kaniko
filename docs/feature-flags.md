@@ -299,8 +299,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_MAINTAINER`
 
-The `MAINTAINER` instruction is deprecated in favor of `LABEL maintainer="..."`. Kaniko skips it with a warning, so the image's `author` field is always set to `kaniko`.
-Set this flag to `true` to resolve the instruction and set the image's `author` field, matching Docker.
+The `MAINTAINER` instruction is deprecated in favor of `LABEL maintainer="..."`. By default, Kaniko skips it with a warning and does not set the image's `author` field, which retains the base image's value.
+Set this flag to `true` to process the instruction and set the image's `author` field, matching Docker.
 Defaults to `false`.
 Currently no plans to activate.
 

@@ -31,40 +31,29 @@ func TestMaintainerExecute(t *testing.T) {
 	tests := []struct {
 		name       string
 		maintainer string
-		env        []string
 		expected   string
 	}{
 		{
-			name:       "literal",
+			name:       "literal string",
 			maintainer: "nobody@domain.test",
 			expected:   "nobody@domain.test",
 		},
 		{
-			name:       "environment variable",
-			maintainer: "${MAINTAINER_NAME}",
-			env:        []string{"MAINTAINER_NAME=nobody@domain.test"},
-			expected:   "nobody@domain.test",
+			name:       "with dollar sign",
+			maintainer: `user$admin@domain.test`,
+			expected:   `user$admin@domain.test`,
 		},
 		{
-			name:       "build arg",
-			maintainer: "$MAINTAINER_NAME",
-			expected:   "nobody@domain.test",
-		},
-		{
-			name:       "empty",
-			maintainer: `""`,
-			expected:   "",
+			name:       "with quotes",
+			maintainer: `"user@domain.test"`,
+			expected:   `"user@domain.test"`,
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			cfg := &v1.Config{Env: test.env}
+			cfg := &v1.Config{}
 			buildArgs := dockerfile.NewBuildArgs([]string{})
-			if test.name == "build arg" {
-				val := "nobody@domain.test"
-				buildArgs.AddArg("MAINTAINER_NAME", &val)
-			}
 			cmd := &MaintainerCommand{
 				cmd: &instructions.MaintainerCommand{Maintainer: test.maintainer},
 			}
