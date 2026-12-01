@@ -1,3 +1,9 @@
-FROM scratch
+FROM scratch AS base
+MAINTAINER ignored@domain.test
+MAINTAINER first@domain.test
 # Add a file to the image to work around https://github.com/moby/moby/issues/38039
 COPY context/foo /foo
+
+FROM base
+MAINTAINER last@domain.test
+COPY context/bar/bat /bat

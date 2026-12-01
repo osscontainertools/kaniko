@@ -853,6 +853,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		if err != nil {
 			return false, fmt.Errorf("failed to execute command: %w", err)
 		}
+		if maintainerCmd, ok := command.(*commands.MaintainerCommand); ok {
+			s.cf.Author = maintainerCmd.Maintainer()
+		}
 		var layer v1.Layer
 		if isCacheCommand {
 			logrus.Infof("Found cached layer")
@@ -2063,6 +2066,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if err != nil {
 			return nil, err
 		}
+		// mutate.Config above only carries the container config, so reapply the
+		// image-level Author that MAINTAINER may have set on s.cf.
+		configFile.Author = sb.cf.Author
 		if opts.CustomPlatform == "" {
 			configFile.OS = runtime.GOOS
 			configFile.Architecture = runtime.GOARCH

@@ -297,6 +297,13 @@ Set this flag to `true` to add such a file as it is.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_MAINTAINER`
+
+The `MAINTAINER` instruction is deprecated in favor of `LABEL maintainer="..."`. Kaniko skips it with a warning, so the image's `author` field is always set to `kaniko`.
+Set this flag to `true` to resolve the instruction and set the image's `author` field, matching Docker.
+Defaults to `false`.
+Currently no plans to activate.
+
 ## Flag `FF_KANIKO_NATIVE_COPY`
 
 Three copy paths use the `github.com/otiai10/copy` library instead of kaniko's own copy: persisting a stage's files so `COPY --from=<stage>` can read them, the cross-device fallback when a bind mount target is moved aside, and the `RUN --mount=type=bind` source copy. The library copies every file on its own and knows nothing about hardlinks or file capabilities, so all three expand hardlinks into independent copies. Capabilities fare a little better: the cross-stage save reapplies them, but only to the path named in the `COPY`, so a file carrying capabilities inside a copied directory still loses them, and the two mount paths do not reapply them at all. For the cross-stage save all of this happens before the dependent stage ever sees the files, which is why hardlink-preserving extraction alone cannot keep the hardlinks.

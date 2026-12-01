@@ -228,6 +228,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
 	"FF_KANIKO_LAYER_HINTS=1",
 	"FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=1",
+	"FF_KANIKO_MAINTAINER=1",
 	"FF_KANIKO_NATIVE_COPY=1",
 	"FF_KANIKO_NATIVE_INIT=1",
 	"FF_KANIKO_OCI_SCRATCH_BASE=1",
@@ -789,9 +790,11 @@ var expectedWarnings = map[string]string{
 	// mz1007: the test disables FF_KANIKO_SHARED_BASE_CACHE, which the flag registry warns about.
 	"Dockerfile_test_issue_mz1007": "feature flags explicitly disabled, please create an issue for your use-case: FF_KANIKO_SHARED_BASE_CACHE",
 	"Dockerfile_test_issue_mz1427": "resuming blob",
-	// mz991: the repro needs a MAINTAINER, which warns twice, once from the buildkit
-	// linter and once from kaniko skipping the command. Both lines say "is deprecated".
+	// mz991: the repro needs a MAINTAINER, which the buildkit linter warns about.
+	// With FF_KANIKO_MAINTAINER off kaniko warns a second time when it skips it.
 	"Dockerfile_test_issue_mz991": "is deprecated",
+	// The buildkit linter warns on every MAINTAINER instruction.
+	"Dockerfile_test_maintainer": "Maintainer instruction is deprecated in favor of using label",
 	// 1599: a fifo COPY into /kaniko must warn and be skipped like any other file.
 	"Dockerfile_test_issue_1599_2": "Skipping copy targeting kaniko directory",
 	"Dockerfile_test_issue_cg533":  "Skipping hardlink probe",
