@@ -1,0 +1,4 @@
+FROM scratch
+# Test a plain email address as MAINTAINER value
+MAINTAINER user@example.com
+COPY context/foo /foo

@@ -1,0 +1,4 @@
+FROM scratch
+# Test literal dollar sign in MAINTAINER
+MAINTAINER user\$admin@example.com
+COPY context/foo /foo
