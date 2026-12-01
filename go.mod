@@ -7,7 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.3
 	github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.2
-	github.com/aws/aws-sdk-go-v2 v1.48.2
+	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.23
 	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.15
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.0

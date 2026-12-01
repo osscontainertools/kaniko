@@ -186,7 +186,7 @@ github.com/apparentlymart/go-textseg/v15/textseg
 github.com/apparentlymart/go-textseg/v17/textseg
 github.com/apparentlymart/go-textseg/v17/textseg/internal/charprops
 github.com/apparentlymart/go-textseg/v17/textseg/internal/machine
-# github.com/aws/aws-sdk-go-v2 v1.48.2
+# github.com/aws/aws-sdk-go-v2 v1.49.0
 ## explicit; go 1.24
 github.com/aws/aws-sdk-go-v2/aws
 github.com/aws/aws-sdk-go-v2/aws/arn
