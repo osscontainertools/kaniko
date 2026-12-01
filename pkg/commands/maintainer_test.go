@@ -32,7 +32,6 @@ func TestMaintainerExecute(t *testing.T) {
 		name       string
 		maintainer string
 		env        []string
-		arg        *string
 		expected   string
 	}{
 		{
@@ -49,7 +48,6 @@ func TestMaintainerExecute(t *testing.T) {
 		{
 			name:       "build arg",
 			maintainer: "$MAINTAINER_NAME",
-			arg:        ptr("nobody@domain.test"),
 			expected:   "nobody@domain.test",
 		},
 		{
@@ -63,8 +61,9 @@ func TestMaintainerExecute(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			cfg := &v1.Config{Env: test.env}
 			buildArgs := dockerfile.NewBuildArgs([]string{})
-			if test.arg != nil {
-				buildArgs.AddArg("MAINTAINER_NAME", test.arg)
+			if test.name == "build arg" {
+				val := "nobody@domain.test"
+				buildArgs.AddArg("MAINTAINER_NAME", &val)
 			}
 			cmd := &MaintainerCommand{
 				cmd: &instructions.MaintainerCommand{Maintainer: test.maintainer},
@@ -99,8 +98,4 @@ func TestGetCommandMaintainer(t *testing.T) {
 	if _, ok := got.(*MaintainerCommand); !ok {
 		t.Errorf("enabled flag returned %T, want *MaintainerCommand", got)
 	}
-}
-
-func ptr(value string) *string {
-	return &value
 }
