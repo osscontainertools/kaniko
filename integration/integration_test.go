@@ -1076,6 +1076,30 @@ func TestBuildWithLabels(t *testing.T) {
 	diffoci(t, dockerImage, kanikoImage, "--semantic", "--extra-ignore-file-content")
 }
 
+func TestBuildWithMaintainer(t *testing.T) {
+	t.Parallel()
+	dockerfile := "Dockerfile_test_maintainer"
+	buildImage(t, dockerfile, imageBuilder)
+
+	dockerImage := GetDockerImage(config.imageRepo, dockerfile)
+	kanikoImage := GetKanikoImage(config.imageRepo, dockerfile)
+
+	want, err := getImageConfig(dockerImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := getImageConfig(kanikoImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want.Author == "" {
+		t.Fatalf("docker image %s has no author to compare against", dockerImage)
+	}
+	if got.Author != want.Author {
+		t.Errorf("author: got %q, want %q", got.Author, want.Author)
+	}
+}
+
 func TestBuildWithHTTPError(t *testing.T) {
 	t.Parallel()
 	contextDir, err := filepath.Abs(dockerfilesPath)
@@ -1124,7 +1148,7 @@ func TestLayers(t *testing.T) {
 	offset := map[string]int{
 		"Dockerfile_test_add":        12,
 		"Dockerfile_test_scratch":    3,
-		"Dockerfile_test_maintainer": 0,
+		"Dockerfile_test_maintainer": 1,
 	}
 
 	for _, dockerfile := range allDockerfiles {

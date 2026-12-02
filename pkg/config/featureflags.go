@@ -62,6 +62,7 @@ type FeatureFlags struct {
 	IsolateCachePush               bool
 	LayerHints                     bool
 	LocalUnpackRequiresTar         bool
+	Maintainer                     bool
 	NativeCopy                     bool
 	NativeInit                     bool
 	OCIScratchBase                 bool
@@ -174,6 +175,7 @@ func InitFeatureFlags() {
 		IsolateCachePush:               featureFlag("FF_KANIKO_ISOLATE_CACHE_PUSH", false),
 		LayerHints:                     featureFlag("FF_KANIKO_LAYER_HINTS", true),
 		LocalUnpackRequiresTar:         featureFlag("FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR", false),
+		Maintainer:                     featureFlag("FF_KANIKO_MAINTAINER", false),
 		NativeCopy:                     featureFlag("FF_KANIKO_NATIVE_COPY", true),
 		NativeInit:                     featureFlag("FF_KANIKO_NATIVE_INIT", false),
 		OCIScratchBase:                 featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
