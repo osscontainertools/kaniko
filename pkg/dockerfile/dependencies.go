@@ -170,6 +170,7 @@ func (r *dependencyResolver) resolve(s config.KanikoStage) error {
 	cfg, err := image_util.InitializeConfig(image, r.opts)
 	if err != nil && r.opts.WarmerMode {
 		logrus.Warnf("Ignoring image config of %s: %v", s.BaseName, err)
+		image = image_util.EmptyBaseImage
 		cfg = &v1.ConfigFile{
 			Config: v1.Config{
 				Env: constants.ScratchEnvVars,
