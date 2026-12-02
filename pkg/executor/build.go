@@ -1297,7 +1297,7 @@ func saveLayerToImage(image v1.Image, layer v1.Layer, createdBy string, opts *co
 // mount source paths that later stages read from it. In warmer mode it also returns the
 // remote ADD sources.
 func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptions, fileContext util.FileContext) (map[int][]string, map[int][]string, map[*instructions.CopyCommand][]string, []addcache.Source, error) {
-	images := make(map[int]v1.Image)
+	envs := make(map[int][]string)
 	stageArgs := make(map[int]*dockerfile.BuildArgs)
 	depGraph := map[int][]string{}
 	mountDeps := map[int][]string{}
@@ -1314,26 +1314,16 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 			ba = stageArgs[s.BaseImageIndex].Clone()
 		}
 		ba.AddMetaArgs(s.MetaArgs)
-		var image v1.Image
-		var err error
+		env := s.BaseEnv
 		if s.BaseImageStoredLocally {
-			image = images[s.BaseImageIndex]
-			assert.Assert("executor.build.local-stage-built", image != nil, "stage %d references local stage %d which has not been built yet", s.Index, s.BaseImageIndex)
-		} else if s.Name == constants.NoBaseImage {
-			image = image_util.EmptyBaseImage
-		} else {
-			image, err = image_util.RetrieveSourceImage(s, opts)
-			if err != nil && opts.WarmerMode {
-				logrus.Warnf("Ignoring config of %s: %v", s.BaseName, err)
-				image = image_util.EmptyBaseImage
-			} else if err != nil {
-				return nil, nil, nil, nil, err
-			}
+			var built bool
+			env, built = envs[s.BaseImageIndex]
+			assert.Assert("executor.build.local-stage-built", built, "stage %d references local stage %d which has not been built yet", s.Index, s.BaseImageIndex)
 		}
-		cfg, err := initializeConfig(image, opts)
-		if err != nil {
-			return nil, nil, nil, nil, err
+		if env == nil {
+			env = constants.ScratchEnvVars
 		}
+		cfg := &v1.ConfigFile{Config: v1.Config{Env: env}}
 
 		cmds := s.Commands
 
@@ -1406,10 +1396,6 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				for _, keyVal := range cmd.Env {
 					ba.RemoveArg(keyVal.Key)
 				}
-				image, err = mutate.Config(image, cfg.Config)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
 			case *instructions.ArgCommand:
 				for _, arg := range cmd.Args {
 					k, v, err := commands.ParseArg(arg.Key, arg.Value, cfg.Config.Env, ba)
@@ -1420,7 +1406,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				}
 			}
 		}
-		images[s.Index] = image
+		envs[s.Index] = cfg.Config.Env
 		stageArgs[s.Index] = ba
 	}
 	for i := range depGraph {
