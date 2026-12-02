@@ -1166,7 +1166,7 @@ func TestLayers(t *testing.T) {
 	offset := map[string]int{
 		"Dockerfile_test_add":        12,
 		"Dockerfile_test_scratch":    3,
-		"Dockerfile_test_maintainer": 0,
+		"Dockerfile_test_maintainer": 1,
 	}
 
 	for _, dockerfile := range allDockerfiles {
