@@ -219,6 +219,23 @@ func buildRequiredImages() error {
 		return err
 	}
 
+	mirrorSrc, err := name.ParseReference(config.busyboxBaseImage, name.WeakValidation)
+	if err != nil {
+		return err
+	}
+	mirrorImg, err := remote.Image(mirrorSrc, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return err
+	}
+	mirrorDst, err := name.ParseReference(config.imageRepo+"mirror.example.com/busybox:latest", name.WeakValidation)
+	if err != nil {
+		return err
+	}
+	err = remote.Write(mirrorDst, mirrorImg, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return err
+	}
+
 	return nil
 }
 

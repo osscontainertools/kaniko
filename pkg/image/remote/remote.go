@@ -167,10 +167,23 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 
 // remapRepository adds the {repositoryPrefix}/ to the original repo, and normalizes with an additional library/ if necessary
 func remapRepository(repo name.Repository, regToMapTo string, repositoryPrefix string, insecurePull bool) (name.Repository, error) {
+	opts := []name.Option{name.WeakValidation}
 	if insecurePull {
-		return name.NewRepository(repositoryPrefix+repo.RepositoryStr(), name.WithDefaultRegistry(regToMapTo), name.WeakValidation, name.Insecure)
+		opts = append(opts, name.Insecure)
+	}
+	if config.FF.RegistryMapPathPrefix {
+		reg, err := name.NewRegistry(regToMapTo, opts...)
+		if err != nil {
+			return name.Repository{}, err
+		}
+		remapped := reg.Repo(repositoryPrefix, repo.RepositoryStr())
+		_, err = name.NewRepository(remapped.RepositoryStr(), name.WeakValidation)
+		if err != nil {
+			return name.Repository{}, err
+		}
+		return remapped, nil
 	} else {
-		return name.NewRepository(repositoryPrefix+repo.RepositoryStr(), name.WithDefaultRegistry(regToMapTo), name.WeakValidation)
+		return name.NewRepository(repositoryPrefix+repo.RepositoryStr(), append(opts, name.WithDefaultRegistry(regToMapTo))...)
 	}
 }
 
