@@ -20,7 +20,6 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
-	"github.com/sirupsen/logrus"
 )
 
 // MaintainerCommand handles the deprecated MAINTAINER instruction. The value
@@ -28,19 +27,16 @@ import (
 // file, which is not reachable through ExecuteCommand's *v1.Config.
 type MaintainerCommand struct {
 	BaseCommand
-	cmd        *instructions.MaintainerCommand
-	maintainer string
+	cmd *instructions.MaintainerCommand
 }
 
 func (m *MaintainerCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
-	m.maintainer = m.cmd.Maintainer
-	logrus.Infof("MAINTAINER is deprecated, use LABEL maintainer=%q instead", m.maintainer)
 	return nil
 }
 
 // Maintainer returns the maintainer value from the MAINTAINER instruction.
 func (m *MaintainerCommand) Maintainer() string {
-	return m.maintainer
+	return m.cmd.Maintainer
 }
 
 // String returns some information about the command for the image config history
