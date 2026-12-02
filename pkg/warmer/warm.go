@@ -35,6 +35,7 @@ import (
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/cache"
+	"github.com/osscontainertools/kaniko/pkg/commands"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
@@ -403,9 +404,28 @@ func DockerfileImages(opts *config.WarmerOptions) ([]string, []addcache.Source, 
 
 	var addSources []addcache.Source
 	if config.FF.CacheAddSources && config.FF.AddChecksum && opts.AddCache {
-		_, _, _, sources, err := executor.CalculateDependencies(kanikoStages, kanikoOpts, util.FileContext{})
+		_, _, _, addEnvs, err := executor.CalculateDependencies(kanikoStages, kanikoOpts)
 		if err != nil {
 			return nil, nil, fmt.Errorf("resolving ADD sources: %w", err)
+		}
+		var sources []addcache.Source
+		for _, a := range addEnvs {
+			srcs, err := util.ResolveEnvironmentReplacementList(a.Cmd.SourcePaths, a.Envs, true)
+			if err != nil {
+				return nil, nil, fmt.Errorf("resolving ADD sources: %w", err)
+			}
+			var checksum digest.Digest
+			if a.Cmd.Checksum != "" {
+				checksum, err = commands.ResolveChecksum(a.Cmd.Checksum, srcs, a.Envs)
+				if err != nil {
+					return nil, nil, fmt.Errorf("resolving ADD sources: %w", err)
+				}
+			}
+			for _, src := range srcs {
+				if util.IsSrcRemoteFileURL(src) {
+					sources = append(sources, addcache.Source{URL: src, Checksum: checksum})
+				}
+			}
 		}
 		for _, source := range sources {
 			if source.Checksum == "" || source.Checksum.Algorithm() != digest.SHA256 {

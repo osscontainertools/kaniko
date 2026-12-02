@@ -46,8 +46,6 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
-	"github.com/opencontainers/go-digest"
-	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/buildenv"
 	"github.com/osscontainertools/kaniko/pkg/cache"
@@ -1294,15 +1292,15 @@ func saveLayerToImage(image v1.Image, layer v1.Layer, createdBy string, opts *co
 }
 
 // CalculateDependencies returns per stage the COPY --from source patterns and the bind
-// mount source paths that later stages read from it. In warmer mode it also returns the
-// remote ADD sources.
-func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptions, fileContext util.FileContext) (map[int][]string, map[int][]string, map[*instructions.CopyCommand][]string, []addcache.Source, error) {
+// mount source paths that later stages read from it, and every ADD with the envs it
+// resolves against.
+func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptions) (map[int][]string, map[int][]string, map[*instructions.CopyCommand][]string, []dockerfile.AddEnv, error) {
 	images := make(map[int]v1.Image)
 	stageArgs := make(map[int]*dockerfile.BuildArgs)
 	depGraph := map[int][]string{}
 	mountDeps := map[int][]string{}
 	copySources := map[*instructions.CopyCommand][]string{}
-	var addSources []addcache.Source
+	var addEnvs []dockerfile.AddEnv
 	baseArgs := dockerfile.NewBuildArgs(opts.BuildArgs)
 	err := baseArgs.InitPredefinedArgs(opts.CustomPlatform, stages[len(stages)-1].Name)
 	if err != nil {
@@ -1347,31 +1345,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 		for _, c := range cmds {
 			switch cmd := c.(type) {
 			case *instructions.AddCommand:
-				if opts.RequireAddChecksum {
-					err := commands.RequireAddChecksum(cmd, fileContext, ba.ReplacementEnvs(cfg.Config.Env))
-					if err != nil {
-						return nil, nil, nil, nil, err
-					}
-				}
-				if opts.WarmerMode {
-					replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
-					srcs, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, replacementEnvs, true)
-					if err != nil {
-						return nil, nil, nil, nil, err
-					}
-					var checksum digest.Digest
-					if cmd.Checksum != "" {
-						checksum, err = commands.ResolveChecksum(cmd.Checksum, srcs, replacementEnvs)
-						if err != nil {
-							return nil, nil, nil, nil, err
-						}
-					}
-					for _, src := range srcs {
-						if util.IsSrcRemoteFileURL(src) {
-							addSources = append(addSources, addcache.Source{URL: src, Checksum: checksum})
-						}
-					}
-				}
+				addEnvs = append(addEnvs, dockerfile.AddEnv{Cmd: cmd, Envs: ba.ReplacementEnvs(cfg.Config.Env)})
 			case *instructions.CopyCommand:
 				if cmd.From != "" {
 					resolved, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, ba.ReplacementEnvs(cfg.Config.Env), true)
@@ -1438,7 +1412,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 		slices.Sort(mountDeps[i])
 		mountDeps[i] = slices.Compact(mountDeps[i])
 	}
-	return depGraph, mountDeps, copySources, addSources, nil
+	return depGraph, mountDeps, copySources, addEnvs, nil
 }
 
 // for testing
@@ -1696,9 +1670,17 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		return nil, err
 	}
 
-	crossStageDependencies, mountDependencies, copySources, _, err := CalculateDependencies(kanikoStages, opts, fileContext)
+	crossStageDependencies, mountDependencies, copySources, addEnvs, err := CalculateDependencies(kanikoStages, opts)
 	if err != nil {
 		return nil, err
+	}
+	if opts.RequireAddChecksum {
+		for _, a := range addEnvs {
+			err = commands.RequireAddChecksum(a.Cmd, fileContext, a.Envs)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	logrus.Infof("Built cross stage deps: %v", crossStageDependencies)
 

@@ -314,6 +314,12 @@ func resolveCrossStageCommands(cmds []instructions.Command, stageNameToIdx map[s
 	return nil
 }
 
+// AddEnv is an ADD command with the replacement envs in effect where it runs.
+type AddEnv struct {
+	Cmd  *instructions.AddCommand
+	Envs []string
+}
+
 func CrossStageMounts(cmd *instructions.RunCommand) []*instructions.Mount {
 	var mounts []*instructions.Mount
 	for _, m := range instructions.GetMounts(cmd) {
