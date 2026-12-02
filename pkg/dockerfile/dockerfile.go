@@ -364,7 +364,9 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	if err := ResolveStagesArgs(stages, args); err != nil {
 		return nil, nil, fmt.Errorf("resolving args: %w", err)
 	}
-	stages = stages[:finalStage+1]
+	if !config.FF.RejectForwardStageRefs {
+		stages = stages[:finalStage+1]
+	}
 
 	stageByName := StageIndices(stages)
 
