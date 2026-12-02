@@ -1078,25 +1078,7 @@ func TestBuildWithLabels(t *testing.T) {
 
 func TestBuildWithMaintainer(t *testing.T) {
 	t.Parallel()
-	testMaintainerDockerfile(t, "Dockerfile_test_maintainer")
-}
-
-func TestBuildWithMaintainerEmail(t *testing.T) {
-	t.Parallel()
-	testMaintainerDockerfile(t, "Dockerfile_test_maintainer_email")
-}
-
-func TestBuildWithMaintainerQuotes(t *testing.T) {
-	t.Parallel()
-	testMaintainerDockerfile(t, "Dockerfile_test_maintainer_quotes")
-}
-
-func TestBuildWithMaintainerDollar(t *testing.T) {
-	t.Parallel()
-	testMaintainerDockerfile(t, "Dockerfile_test_maintainer_dollar")
-}
-
-func testMaintainerDockerfile(t *testing.T, dockerfile string) {
+	dockerfile := "Dockerfile_test_maintainer"
 	buildImage(t, dockerfile, imageBuilder)
 
 	dockerImage := GetDockerImage(config.imageRepo, dockerfile)

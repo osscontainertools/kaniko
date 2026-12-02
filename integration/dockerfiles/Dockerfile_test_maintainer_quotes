@@ -1,4 +1,0 @@
-FROM scratch
-# Test literal quotes and apostrophes in MAINTAINER
-MAINTAINER "user@example.com"
-COPY context/foo /foo

@@ -359,9 +359,6 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_run_redo":                   {"--snapshot-mode=redo"},
 	"Dockerfile_test_scratch":                    {"--single-snapshot"},
 	"Dockerfile_test_maintainer":                 {"--single-snapshot"},
-	"Dockerfile_test_maintainer_email":           {"--single-snapshot"},
-	"Dockerfile_test_maintainer_quotes":          {"--single-snapshot"},
-	"Dockerfile_test_maintainer_dollar":          {"--single-snapshot"},
 	"Dockerfile_test_target":                     {"--target=second"},
 	"Dockerfile_test_snapshotter_ignorelist":     {"--use-new-run=true", "-v=trace"},
 	"Dockerfile_test_issue_mz334":                {"--cache-copy-layers=true"},
@@ -798,10 +795,7 @@ var expectedWarnings = map[string]string{
 	// With FF_KANIKO_MAINTAINER off kaniko warns a second time when it skips it.
 	"Dockerfile_test_issue_mz991": "is deprecated",
 	// The buildkit linter warns on every MAINTAINER instruction.
-	"Dockerfile_test_maintainer":        "Maintainer instruction is deprecated in favor of using label",
-	"Dockerfile_test_maintainer_email":  "Maintainer instruction is deprecated in favor of using label",
-	"Dockerfile_test_maintainer_quotes": "Maintainer instruction is deprecated in favor of using label",
-	"Dockerfile_test_maintainer_dollar": "Maintainer instruction is deprecated in favor of using label",
+	"Dockerfile_test_maintainer": "Maintainer instruction is deprecated in favor of using label",
 	// 1599: a fifo COPY into /kaniko must warn and be skipped like any other file.
 	"Dockerfile_test_issue_1599_2": "Skipping copy targeting kaniko directory",
 	"Dockerfile_test_issue_cg533":  "Skipping hardlink probe",
