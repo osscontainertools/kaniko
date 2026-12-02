@@ -315,35 +315,11 @@ func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, che
 }
 
 func RequireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {
-	srcs, _, err := util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
-	if err != nil {
-		return err
-	}
-	if cmd.Checksum != "" {
-		_, err := ResolveChecksum(cmd.Checksum, srcs, replacementEnvs)
-		return err
-	}
-	for _, src := range srcs {
-		if util.IsSrcRemoteFileURL(src) {
-			return fmt.Errorf("--require-add-checksum: ADD %s has no --checksum", src)
-		}
-	}
-	return nil
+	return dockerfile.RequireAddChecksum(cmd, fileContext, replacementEnvs)
 }
 
 func ResolveChecksum(raw string, srcs []string, replacementEnvs []string) (digest.Digest, error) {
-	if len(srcs) > 1 {
-		return "", errors.New("checksum can't be specified for multiple sources")
-	}
-	resolved, err := util.ResolveEnvironmentReplacement(raw, replacementEnvs, false)
-	if err != nil {
-		return "", fmt.Errorf("resolving checksum: %w", err)
-	}
-	checksum, err := digest.Parse(resolved)
-	if err != nil {
-		return "", fmt.Errorf("invalid checksum digest format: %w", err)
-	}
-	return checksum, nil
+	return dockerfile.ResolveChecksum(raw, srcs, replacementEnvs)
 }
 
 // FilesToSnapshot should return an empty array if still nil; no files were changed
