@@ -2066,7 +2066,8 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if err != nil {
 			return nil, err
 		}
-		// mutate.Config only replaces the container config, Author lives on the config file
+		// mutate.Config above only carries the container config, so reapply the
+		// image-level Author that MAINTAINER may have set on s.cf.
 		configFile.Author = sb.cf.Author
 		if opts.CustomPlatform == "" {
 			configFile.OS = runtime.GOOS
