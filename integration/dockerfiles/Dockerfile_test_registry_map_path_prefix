@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+
+# A registry map target whose path starts with a hostname, localhost:5000/mirror.example.com,
+# pulls from mirror.example.com instead of localhost:5000, since v1.23.0.
+# With --skip-default-registry-fallback the build fails.
+FROM ${IMAGE_REPO}busybox:latest

@@ -425,6 +425,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1375_stage_fail":     {"--require-add-checksum"},
 	"issue-mz1374": {"-c", "/workspace/../workspace"},
 	"Dockerfile_test_issue_mz1469_surplus_reproducible": {"--reproducible"},
+	"Dockerfile_test_registry_map_path_prefix":          {"--registry-map=localhost:5000=localhost:5000/mirror.example.com", "--skip-default-registry-fallback"},
 }
 
 var expectErr = map[string]int{
