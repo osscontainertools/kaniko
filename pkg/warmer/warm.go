@@ -79,7 +79,7 @@ func WarmCache(opts *config.WarmerOptions) error {
 			dockerfileImages, err = ParseDockerfile(opts)
 		}
 		if err != nil {
-			return fmt.Errorf("failed to parse Dockerfile: %w", err)
+			logrus.Warnf("failed to parse Dockerfile: %v; continuing with other images", err)
 		}
 	}
 
@@ -380,6 +380,7 @@ func DockerfileImages(opts *config.WarmerOptions) ([]string, []addcache.Source, 
 		RequireDigest:   opts.RequireDigest,
 		Target:          opts.Target,
 		WarmerMode:      true,
+		AddCache:        opts.AddCache,
 	}
 	kanikoStages, externalImages, deps, err := dockerfile.MakeKanikoStages(kanikoOpts, stages, metaArgs, util.FileContext{})
 	if err != nil {

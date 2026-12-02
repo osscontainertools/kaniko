@@ -168,7 +168,14 @@ func (r *dependencyResolver) resolve(s config.KanikoStage) error {
 		}
 	}
 	cfg, err := image_util.InitializeConfig(image, r.opts)
-	if err != nil {
+	if err != nil && r.opts.WarmerMode {
+		logrus.Warnf("Ignoring image config of %s: %v", s.BaseName, err)
+		cfg = &v1.ConfigFile{
+			Config: v1.Config{
+				Env: constants.ScratchEnvVars,
+			},
+		}
+	} else if err != nil {
 		return err
 	}
 
@@ -180,7 +187,7 @@ func (r *dependencyResolver) resolve(s config.KanikoStage) error {
 					return err
 				}
 			}
-			if r.opts.WarmerMode {
+			if r.opts.WarmerMode && config.FF.CacheAddSources && config.FF.AddChecksum && r.opts.AddCache {
 				replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
 				srcs, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, replacementEnvs, true)
 				if err != nil {
