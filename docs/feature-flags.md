@@ -18,6 +18,7 @@ FF_KANIKO_COPY_KEEP_DEST_OWNER=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_COPY_SUBDIR_MODE=true
 FF_KANIKO_DEFER_CACHE_PUSH=true
+FF_KANIKO_FAST_SECUREJOIN=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_PREDEFINED_ARGS=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
@@ -236,6 +237,14 @@ Docker applies Dockerfile word-expansion to a `COPY` or `ADD` heredoc body when 
 Set this flag to `true` to expand build args and env in unquoted `COPY` and `ADD` heredoc bodies.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_FAST_SECUREJOIN`
+
+Extracting layers with many files is slow.
+Set this flag to `true` to check a faster way of extracting them against the current one. A mismatch fails the build.
+Running both makes extraction slower for now. It gets faster once the check is dropped.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY`
 
