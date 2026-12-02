@@ -88,6 +88,7 @@ type snapShotter interface {
 	Unchanged([]string) []string
 	RemovedLater() map[string][]string
 	MetadataRewritten([]string) map[string]snapshot.Rewritten
+	TrackLayer([]string, []string) error
 	Reset()
 }
 
@@ -698,6 +699,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		if err != nil {
 			return false, fmt.Errorf("failed to get filesystem from image: %w", err)
 		}
+		snapshotter.Reset()
 		assert.Assert("executor.getfs.volumes-reset", len(util.Volumes()) == 0, "stageBuilder.build: getFSFromImage must reset volumes for stage %d", s.index)
 	} else {
 		logrus.Info("Skipping unpacking as no commands require it.")
@@ -890,14 +892,16 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			if layer != nil && (!config.FF.ImageStages || unpacked) {
 				logrus.Infof("Extracting cached layer to filesystem")
 				t := timing.StartCounted("Extracting cached layer")
-				_, err = util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
+				extracted, whitedOut, err := util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
 				t.End()
 				if err != nil {
 					return false, fmt.Errorf("extracting fs from image: %w", err)
 				}
 				if config.FF.SnapshotTrackCachedLayers && !opts.SingleSnapshot {
-					snapshotter.Reset()
-					initSnapshotTaken = false
+					err := snapshotter.TrackLayer(extracted, whitedOut)
+					if err != nil {
+						return false, fmt.Errorf("tracking cached layer: %w", err)
+					}
 				}
 			}
 		}
