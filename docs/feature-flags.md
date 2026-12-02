@@ -393,8 +393,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_REGISTRY_MAP_PATH_PREFIX`
 
-A `--registry-map` or `--registry-mirror` target whose path starts with a host-like segment, such as `hub.docker.com` in `artifactory.example.com/hub.docker.com`, loses its registry. kaniko pulls from `hub.docker.com` instead, and falls back to the original registry when that pull fails.
-Set this flag to `true` to keep the whole path on the mapped registry.
+kaniko does not pull through a `--registry-mirror` or `--registry-map` target whose path starts with a hostname, such as `artifactory.example.com/hub.docker.com`. It pulls from the original registry instead, or with `--skip-default-registry-fallback` fails with `image not found on any configured mapped registries`.
+Set this flag to `true` to pull through such a target.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
