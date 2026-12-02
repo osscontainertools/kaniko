@@ -177,7 +177,7 @@ func remapRepository(repo name.Repository, regToMapTo string, repositoryPrefix s
 			return name.Repository{}, err
 		}
 		remapped := reg.Repo(repositoryPrefix, repo.RepositoryStr())
-		_, err = name.NewRepository(remapped.Name(), name.WeakValidation)
+		_, err = name.NewRepository(remapped.RepositoryStr(), name.WeakValidation)
 		if err != nil {
 			return name.Repository{}, err
 		}
