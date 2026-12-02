@@ -177,8 +177,7 @@ func remapRepository(repo name.Repository, regToMapTo string, repositoryPrefix s
 			return name.Repository{}, err
 		}
 		remapped := reg.Repo(repositoryPrefix, repo.RepositoryStr())
-		// localhost pins the registry, so a single-label regToMapTo is never checked as a path element
-		_, err = name.NewRepository("localhost/"+remapped.RepositoryStr(), name.WeakValidation)
+		_, err = name.NewRepository(remapped.Name(), name.WeakValidation)
 		if err != nil {
 			return name.Repository{}, err
 		}
