@@ -484,7 +484,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		return nil, nil, Dependencies{}, err
 	}
 	var onlyUsedStages []config.KanikoStage
-	var lastResolvedIndex = -1
+	lastResolvedIndex := -1
 	for i, s := range kanikoStages {
 		if allStages || buildTargets[i] || stagesDependencies[i] > 0 || copyDependencies[i] > 0 {
 			assert.Assert("dockerfile.stages.ascending-order", i > lastResolvedIndex,
