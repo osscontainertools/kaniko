@@ -26,6 +26,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"sort"
@@ -1345,7 +1346,9 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 		for _, c := range cmds {
 			switch cmd := c.(type) {
 			case *instructions.AddCommand:
-				addEnvs = append(addEnvs, dockerfile.AddEnv{Cmd: cmd, Envs: ba.ReplacementEnvs(cfg.Config.Env)})
+				replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
+				slices.Sort(replacementEnvs)
+				addEnvs = append(addEnvs, dockerfile.AddEnv{Cmd: cmd, Envs: replacementEnvs})
 			case *instructions.CopyCommand:
 				if cmd.From != "" {
 					resolved, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, ba.ReplacementEnvs(cfg.Config.Env), true)
@@ -1362,7 +1365,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 			case *instructions.RunCommand:
 				if config.FF.RunCrossStageBindMount {
 					replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
-					err := commands.ExpandRunCommand(cmd, func(word string) (string, error) {
+					err := dockerfile.ExpandRunCommand(cmd, func(word string) (string, error) {
 						return util.ResolveEnvironmentReplacement(word, replacementEnvs, false)
 					})
 					if err != nil {
@@ -1393,7 +1396,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				}
 			case *instructions.ArgCommand:
 				for _, arg := range cmd.Args {
-					k, v, err := commands.ParseArg(arg.Key, arg.Value, cfg.Config.Env, ba)
+					k, v, err := dockerfile.ParseArg(arg.Key, arg.Value, cfg.Config.Env, ba)
 					if err != nil {
 						return nil, nil, nil, nil, err
 					}
@@ -1656,7 +1659,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		return nil, err
 	}
 
-	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs)
+	kanikoStages, externalImages, deps, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs)
 	if err != nil {
 		return nil, err
 	}
@@ -1673,6 +1676,12 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	crossStageDependencies, mountDependencies, copySources, addEnvs, err := CalculateDependencies(kanikoStages, opts)
 	if err != nil {
 		return nil, err
+	}
+	if config.FF.PlanDependencies {
+		// CalculateDependencies stays as the reference until FF_KANIKO_PLAN_DEPENDENCIES graduates.
+		want := dockerfile.Dependencies{CrossStage: crossStageDependencies, Mounts: mountDependencies, CopySources: copySources, AddEnvs: addEnvs}
+		assert.Assert("executor.build.plan-dependencies-match", reflect.DeepEqual(deps, want), "planned dependencies %+v equal calculated dependencies %+v", deps, want)
+		crossStageDependencies, mountDependencies, copySources, addEnvs = deps.CrossStage, deps.Mounts, deps.CopySources, deps.AddEnvs
 	}
 	if opts.RequireAddChecksum {
 		for _, a := range addEnvs {

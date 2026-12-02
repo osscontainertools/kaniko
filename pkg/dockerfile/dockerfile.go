@@ -34,6 +34,7 @@ import (
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/linter"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
+	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	image_util "github.com/osscontainertools/kaniko/pkg/image"
@@ -320,6 +321,29 @@ type AddEnv struct {
 	Envs []string
 }
 
+// Dependencies are what the used stages read from earlier stages, and every ADD
+// with the envs it resolves against.
+type Dependencies struct {
+	CrossStage  map[int][]string
+	Mounts      map[int][]string
+	CopySources map[*instructions.CopyCommand][]string
+	AddEnvs     []AddEnv
+}
+
+// ExpandRunCommand expands the flags of a RUN command.
+// buildkit reparses the mounts from the raw flag, so the stage index
+// resolved into from= is put back.
+func ExpandRunCommand(cmd *instructions.RunCommand, expand instructions.SingleWordExpander) error {
+	mounts := instructions.GetMounts(cmd)
+	if err := cmd.Expand(expand); err != nil {
+		return err
+	}
+	for i, m := range instructions.GetMounts(cmd) {
+		m.From = mounts[i].From
+	}
+	return nil
+}
+
 func CrossStageMounts(cmd *instructions.RunCommand) []*instructions.Mount {
 	var mounts []*instructions.Mount
 	for _, m := range instructions.GetMounts(cmd) {
@@ -344,16 +368,16 @@ func ResolveStagesArgs(stages []instructions.Stage, args []string) error {
 	return nil
 }
 
-func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, metaArgs []instructions.ArgCommand) ([]config.KanikoStage, []string, error) {
+func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, metaArgs []instructions.ArgCommand) ([]config.KanikoStage, []string, Dependencies, error) {
 	if len(stages) == 0 {
-		return nil, nil, errors.New("dockerfile must contain at least one FROM instruction")
+		return nil, nil, Dependencies{}, errors.New("dockerfile must contain at least one FROM instruction")
 	}
 	if !config.FF.AddChecksum && opts.RequireAddChecksum {
-		return nil, nil, errors.New("--require-add-checksum cannot be used with FF_KANIKO_ADD_CHECKSUM=false, checksums would not be verified")
+		return nil, nil, Dependencies{}, errors.New("--require-add-checksum cannot be used with FF_KANIKO_ADD_CHECKSUM=false, checksums would not be verified")
 	}
 	targetStages, err := targetStages(stages, opts.Target)
 	if err != nil {
-		return nil, nil, fmt.Errorf("error finding target stage: %w", err)
+		return nil, nil, Dependencies{}, fmt.Errorf("error finding target stage: %w", err)
 	}
 	pushStage := targetStages[0]
 	slices.Sort(targetStages)
@@ -364,12 +388,12 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	if config.FF.FromPredefinedArgs {
 		predefinedArgs, err := PredefinedArgs(opts.CustomPlatform)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, Dependencies{}, err
 		}
 		args = append(predefinedArgs, args...)
 	}
 	if err := ResolveStagesArgs(stages, args); err != nil {
-		return nil, nil, fmt.Errorf("resolving args: %w", err)
+		return nil, nil, Dependencies{}, fmt.Errorf("resolving args: %w", err)
 	}
 	if !config.FF.RejectForwardStageRefs {
 		stages = stages[:finalStage+1]
@@ -414,25 +438,25 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			if opts.RequireDigest {
 				_, err = name.NewDigest(stage.BaseName)
 				if err != nil {
-					return nil, nil, fmt.Errorf("stage %d: --require-digest: %w", i, err)
+					return nil, nil, Dependencies{}, fmt.Errorf("stage %d: --require-digest: %w", i, err)
 				}
 			}
 			baseConfig, baseImageDigest, err = GetRemoteConfig(stage.BaseName, metaArgs, opts)
 			if err != nil && opts.WarmerMode {
 				logrus.Warnf("Ignoring ONBUILD of %s: %v", stage.BaseName, err)
 			} else if err != nil {
-				return nil, nil, err
+				return nil, nil, Dependencies{}, err
 			}
 			onBuild = baseConfig.OnBuild
 		}
 		cmds, err := ParseCommands(onBuild)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to parse ONBUILD instructions: %w", err)
+			return nil, nil, Dependencies{}, fmt.Errorf("failed to parse ONBUILD instructions: %w", err)
 		}
 		stage.Commands = append(cmds, stage.Commands...)
 		err = resolveCrossStageCommands(stage.Commands, stageByName, len(stages))
 		if err != nil {
-			return nil, nil, fmt.Errorf("stage %d: %w", i, err)
+			return nil, nil, Dependencies{}, fmt.Errorf("stage %d: %w", i, err)
 		}
 		if baseImageStoredLocally {
 			stagesDependencies[baseImageIndex]++
@@ -441,7 +465,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			switch cmd := c.(type) {
 			case *instructions.CopyCommand:
 				if copyFromIndex, err := strconv.Atoi(cmd.From); err == nil && copyFromIndex >= i {
-					return nil, nil, fmt.Errorf("%s refers to invalid stage: %d", cmd, copyFromIndex)
+					return nil, nil, Dependencies{}, fmt.Errorf("%s refers to invalid stage: %d", cmd, copyFromIndex)
 				} else if err == nil {
 					copyDependencies[copyFromIndex]++
 				} else if cmd.From != "" && !slices.Contains(externalImages, cmd.From) {
@@ -451,7 +475,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 				if config.FF.RunCrossStageBindMount {
 					for _, m := range CrossStageMounts(cmd) {
 						if fromIndex, err := strconv.Atoi(m.From); err == nil && fromIndex >= i {
-							return nil, nil, fmt.Errorf("%s refers to invalid stage: %d", cmd, fromIndex)
+							return nil, nil, Dependencies{}, fmt.Errorf("%s refers to invalid stage: %d", cmd, fromIndex)
 						} else if err == nil {
 							copyDependencies[fromIndex]++
 						} else if !slices.Contains(externalImages, m.From) {
@@ -490,14 +514,110 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			}
 		}
 	}
+	var deps Dependencies
+	var baseArgs *BuildArgs
+	envs := map[int][]string{}
+	stageArgs := map[int]*BuildArgs{}
+	if config.FF.PlanDependencies {
+		deps = Dependencies{
+			CrossStage:  map[int][]string{},
+			Mounts:      map[int][]string{},
+			CopySources: map[*instructions.CopyCommand][]string{},
+		}
+		baseArgs = NewBuildArgs(opts.BuildArgs)
+		err = baseArgs.InitPredefinedArgs(opts.CustomPlatform, stages[finalStage].Name)
+		if err != nil {
+			return nil, nil, Dependencies{}, err
+		}
+	}
 	var onlyUsedStages []config.KanikoStage
 	for i, s := range kanikoStages {
 		if allStages || buildTargets[i] || stagesDependencies[i] > 0 || copyDependencies[i] > 0 {
 			s.SaveStage = stagesDependencies[i] > 0
+			if config.FF.PlanDependencies {
+				ba := baseArgs.Clone()
+				env := s.BaseEnv
+				if s.BaseImageStoredLocally {
+					ba = stageArgs[s.BaseImageIndex].Clone()
+					var resolved bool
+					env, resolved = envs[s.BaseImageIndex]
+					assert.Assert("dockerfile.dependencies.local-stage-resolved", resolved, "stage %d references local stage %d which has been resolved", s.Index, s.BaseImageIndex)
+				}
+				ba.AddMetaArgs(s.MetaArgs)
+				if env == nil {
+					env = constants.ScratchEnvVars
+				}
+				cfg := v1.Config{Env: env}
+				for _, c := range s.Commands {
+					switch cmd := c.(type) {
+					case *instructions.AddCommand:
+						replacementEnvs := ba.ReplacementEnvs(cfg.Env)
+						slices.Sort(replacementEnvs)
+						deps.AddEnvs = append(deps.AddEnvs, AddEnv{Cmd: cmd, Envs: replacementEnvs})
+					case *instructions.CopyCommand:
+						if cmd.From != "" {
+							resolved, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, ba.ReplacementEnvs(cfg.Env), true)
+							if err != nil {
+								return nil, nil, Dependencies{}, err
+							}
+							deps.CopySources[cmd] = resolved
+							from, err := strconv.Atoi(cmd.From)
+							if err == nil {
+								deps.CrossStage[from] = append(deps.CrossStage[from], resolved...)
+							}
+						}
+					case *instructions.RunCommand:
+						if config.FF.RunCrossStageBindMount {
+							replacementEnvs := ba.ReplacementEnvs(cfg.Env)
+							err = ExpandRunCommand(cmd, func(word string) (string, error) {
+								return util.ResolveEnvironmentReplacement(word, replacementEnvs, false)
+							})
+							if err != nil {
+								return nil, nil, Dependencies{}, err
+							}
+							for _, m := range CrossStageMounts(cmd) {
+								from, err := strconv.Atoi(m.From)
+								if err == nil && config.FF.GlobCharPaths {
+									deps.Mounts[from] = append(deps.Mounts[from], m.Source)
+								} else if err == nil {
+									deps.CrossStage[from] = append(deps.CrossStage[from], m.Source)
+								}
+							}
+						}
+					case *instructions.EnvCommand:
+						err = util.UpdateConfigEnv(cmd.Env, &cfg, ba.ReplacementEnvs(cfg.Env))
+						if err != nil {
+							return nil, nil, Dependencies{}, err
+						}
+						// Match EnvCommand: later ENV values override arguments of the same name.
+						for _, keyVal := range cmd.Env {
+							ba.RemoveArg(keyVal.Key)
+						}
+					case *instructions.ArgCommand:
+						for _, arg := range cmd.Args {
+							k, v, err := ParseArg(arg.Key, arg.Value, cfg.Env, ba)
+							if err != nil {
+								return nil, nil, Dependencies{}, err
+							}
+							ba.AddArg(k, v)
+						}
+					}
+				}
+				envs[s.Index] = cfg.Env
+				stageArgs[s.Index] = ba
+			}
 			onlyUsedStages = append(onlyUsedStages, s)
 		}
 	}
-	return onlyUsedStages, externalImages, nil
+	for i := range deps.CrossStage {
+		slices.Sort(deps.CrossStage[i])
+		deps.CrossStage[i] = slices.Compact(deps.CrossStage[i])
+	}
+	for i := range deps.Mounts {
+		slices.Sort(deps.Mounts[i])
+		deps.Mounts[i] = slices.Compact(deps.Mounts[i])
+	}
+	return onlyUsedStages, externalImages, deps, nil
 }
 
 // PredefinedArgs returns the predefined platform args, targeting the host when customPlatform is empty.

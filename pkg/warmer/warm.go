@@ -23,6 +23,7 @@ import (
 	"io"
 	"os"
 	"path"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +35,7 @@ import (
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/addcache"
+	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/cache"
 	"github.com/osscontainertools/kaniko/pkg/commands"
 	"github.com/osscontainertools/kaniko/pkg/config"
@@ -383,7 +385,7 @@ func DockerfileImages(opts *config.WarmerOptions) ([]string, []addcache.Source, 
 		Target:          opts.Target,
 		WarmerMode:      true,
 	}
-	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(kanikoOpts, stages, metaArgs)
+	kanikoStages, externalImages, deps, err := dockerfile.MakeKanikoStages(kanikoOpts, stages, metaArgs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -407,6 +409,11 @@ func DockerfileImages(opts *config.WarmerOptions) ([]string, []addcache.Source, 
 		_, _, _, addEnvs, err := executor.CalculateDependencies(kanikoStages, kanikoOpts)
 		if err != nil {
 			return nil, nil, fmt.Errorf("resolving ADD sources: %w", err)
+		}
+		if config.FF.PlanDependencies {
+			// CalculateDependencies stays as the reference until FF_KANIKO_PLAN_DEPENDENCIES graduates.
+			assert.Assert("warmer.plan-dependencies-match", reflect.DeepEqual(deps.AddEnvs, addEnvs), "planned ADD envs %+v equal calculated ADD envs %+v", deps.AddEnvs, addEnvs)
+			addEnvs = deps.AddEnvs
 		}
 		var sources []addcache.Source
 		for _, a := range addEnvs {

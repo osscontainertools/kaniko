@@ -73,7 +73,7 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 		expand := func(word string) (string, error) {
 			return util.ResolveEnvironmentReplacement(word, replacementEnvs, false)
 		}
-		err := ExpandRunCommand(cmdRun, expand)
+		err := dockerfile.ExpandRunCommand(cmdRun, expand)
 		if err != nil {
 			return err
 		}
@@ -629,7 +629,7 @@ func runCmdFilesUsedFromContext(
 	expand := func(word string) (string, error) {
 		return util.ResolveEnvironmentReplacement(word, replacementEnvs, false)
 	}
-	if err := ExpandRunCommand(cmd, expand); err != nil {
+	if err := dockerfile.ExpandRunCommand(cmd, expand); err != nil {
 		return nil, err
 	}
 
@@ -676,19 +676,6 @@ func MountSources(command DockerCommand) []string {
 
 type runInstruction interface {
 	instruction() *instructions.RunCommand
-}
-
-// buildkit reparses the mounts from the raw flag, so the stage index
-// resolved into from= is put back.
-func ExpandRunCommand(cmd *instructions.RunCommand, expand instructions.SingleWordExpander) error {
-	mounts := instructions.GetMounts(cmd)
-	if err := cmd.Expand(expand); err != nil {
-		return err
-	}
-	for i, m := range instructions.GetMounts(cmd) {
-		m.From = mounts[i].From
-	}
-	return nil
 }
 
 // todo: this should create the workdir if it doesn't exist, atleast this is what docker does

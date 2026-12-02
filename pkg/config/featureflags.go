@@ -69,6 +69,7 @@ type FeatureFlags struct {
 	ParallelHash                   bool
 	PathScopedRegistryAuth         bool
 	PeekArchiveHeader              bool
+	PlanDependencies               bool
 	PlatformCacheKey               bool
 	PoolRegistryConnections        bool
 	PrecompileDockerignore         bool
@@ -181,6 +182,7 @@ func InitFeatureFlags() {
 		ParallelHash:                   featureFlag("FF_KANIKO_PARALLEL_HASH", false),
 		PathScopedRegistryAuth:         featureFlag("FF_KANIKO_PATH_SCOPED_REGISTRY_AUTH", true),
 		PeekArchiveHeader:              featureFlag("FF_KANIKO_PEEK_ARCHIVE_HEADER", true),
+		PlanDependencies:               featureFlag("FF_KANIKO_PLAN_DEPENDENCIES", false),
 		PlatformCacheKey:               featureFlag("FF_KANIKO_PLATFORM_CACHE_KEY", true),
 		PoolRegistryConnections:        featureFlag("FF_KANIKO_POOL_REGISTRY_CONNECTIONS", true),
 		PrecompileDockerignore:         featureFlag("FF_KANIKO_PRECOMPILE_DOCKERIGNORE", true),

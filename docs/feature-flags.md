@@ -357,6 +357,12 @@ Set this flag to `true` to read only the first 8 bytes.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
+## Flag `FF_KANIKO_PLAN_DEPENDENCIES`
+
+Kaniko walks the stages twice before a build: once to plan which stages are needed, and again to resolve which files each stage reads from earlier stages.
+Set this flag to `true` to resolve them in the planning walk.
+Defaults to `false`.
+
 ## Flag `FF_KANIKO_PLATFORM_CACHE_KEY`
 
 Multi-arch builds would write to the same cache causing false positive cache hits.
