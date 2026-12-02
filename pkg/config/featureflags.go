@@ -98,6 +98,7 @@ type FeatureFlags struct {
 	SkipUnsetBuildArgs             bool
 	SkipWriteWhiteouts             bool
 	SnapshotTrackCachedLayers      bool
+	SnapshotTrackFromHeaders       bool
 	UnpackXz                       bool
 	UnpackZstd                     bool
 	UntarSkipRoot                  bool
@@ -212,6 +213,7 @@ func InitFeatureFlags() {
 		SkipUnsetBuildArgs:             featureFlag("FF_KANIKO_SKIP_UNSET_BUILD_ARGS", false),
 		SkipWriteWhiteouts:             featureFlag("FF_KANIKO_SKIP_WRITE_WHITEOUTS", true),
 		SnapshotTrackCachedLayers:      featureFlag("FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS", false),
+		SnapshotTrackFromHeaders:       featureFlag("FF_KANIKO_SNAPSHOT_TRACK_FROM_HEADERS", false),
 		UnpackXz:                       featureFlag("FF_KANIKO_UNPACK_XZ", false),
 		UnpackZstd:                     featureFlag("FF_KANIKO_UNPACK_ZSTD", true),
 		UntarSkipRoot:                  featureFlag("FF_KANIKO_UNTAR_SKIP_ROOT", true),

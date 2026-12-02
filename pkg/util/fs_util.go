@@ -129,6 +129,22 @@ type ExtractFunction func(string, *tar.Header, string, io.Reader) error
 type FSConfig struct {
 	includeWhiteout bool
 	extractFunc     ExtractFunction
+	entries         *[]ExtractedEntry
+}
+
+// ExtractedEntry is a tar entry as it was written below root.
+type ExtractedEntry struct {
+	Path     string
+	Typeflag byte
+	ModTime  time.Time
+	Linkname string
+}
+
+// RecordEntries appends every extracted entry to entries.
+func RecordEntries(entries *[]ExtractedEntry) FSOpt {
+	return func(opts *FSConfig) {
+		opts.entries = entries
+	}
 }
 
 type FSOpt func(*FSConfig)
@@ -279,6 +295,9 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []st
 		}
 
 		extractedFiles = append(extractedFiles, filepath.Join(root, cleanedName))
+		if cfg.entries != nil {
+			*cfg.entries = append(*cfg.entries, ExtractedEntry{Path: filepath.Join(root, cleanedName), Typeflag: hdr.Typeflag, ModTime: hdr.ModTime, Linkname: hdr.Linkname})
+		}
 	}
 	if config.FF.VerifyLayerDigest {
 		// the blob digest is only checked once the stream hits EOF, and tar stops at its end-of-archive marker

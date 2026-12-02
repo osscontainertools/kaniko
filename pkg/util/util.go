@@ -148,15 +148,20 @@ func CacheHasher() func(string) (string, error) {
 // Note that the mtime can lag, so it's possible that a file will have changed but the mtime may look the same.
 func MtimeHasher() func(string) (string, error) {
 	hasher := func(p string) (string, error) {
-		h := md5.New()
 		fi, err := os.Lstat(p)
 		if err != nil {
 			return "", err
 		}
-		h.Write([]byte(fi.ModTime().String()))
-		return hex.EncodeToString(h.Sum(nil)), nil
+		return MtimeHash(fi.ModTime()), nil
 	}
 	return hasher
+}
+
+// MtimeHash is the hash MtimeHasher gives a file modified at mtime.
+func MtimeHash(mtime time.Time) string {
+	h := md5.New()
+	h.Write([]byte(mtime.String()))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // RedoHasher returns a hash function, which looks at mtime, size, filemode, owner uid and gid
