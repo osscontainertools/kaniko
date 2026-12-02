@@ -5,5 +5,5 @@ MAINTAINER first@domain.test
 COPY context/foo /foo
 
 FROM base
-MAINTAINER last@domain.test
 COPY context/bar/bat /bat
+MAINTAINER last@domain.test
