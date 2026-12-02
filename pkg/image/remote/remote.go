@@ -94,27 +94,9 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 
 			insecurePull := opts.InsecurePull || opts.InsecureRegistries.Contains(regToMapTo)
 
-			var remappedRepository name.Repository
-			if config.FF.RegistryMapPathPrefix {
-				regOpts := []name.Option{name.WeakValidation}
-				if insecurePull {
-					regOpts = append(regOpts, name.Insecure)
-				}
-				reg, err := name.NewRegistry(regToMapTo, regOpts...)
-				if err != nil {
-					return nil, nil, err
-				}
-				remappedRepository = reg.Repo(repositoryPrefix, ref.Context().RepositoryStr())
-				_, err = name.NewRepository(remappedRepository.Name(), name.WeakValidation)
-				if err != nil {
-					return nil, nil, err
-				}
-			} else {
-				repo, err := remapRepository(ref.Context(), regToMapTo, repositoryPrefix, insecurePull)
-				if err != nil {
-					return nil, nil, err
-				}
-				remappedRepository = repo
+			remappedRepository, err := remapRepository(ref.Context(), regToMapTo, repositoryPrefix, insecurePull)
+			if err != nil {
+				return nil, nil, err
 			}
 
 			remappedRef := setNewRepository(ref, remappedRepository)
@@ -185,7 +167,22 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 
 // remapRepository adds the {repositoryPrefix}/ to the original repo, and normalizes with an additional library/ if necessary
 func remapRepository(repo name.Repository, regToMapTo string, repositoryPrefix string, insecurePull bool) (name.Repository, error) {
-	if insecurePull {
+	if config.FF.RegistryMapPathPrefix {
+		opts := []name.Option{name.WeakValidation}
+		if insecurePull {
+			opts = append(opts, name.Insecure)
+		}
+		reg, err := name.NewRegistry(regToMapTo, opts...)
+		if err != nil {
+			return name.Repository{}, err
+		}
+		remapped := reg.Repo(repositoryPrefix, repo.RepositoryStr())
+		_, err = name.NewRepository(remapped.Name(), name.WeakValidation)
+		if err != nil {
+			return name.Repository{}, err
+		}
+		return remapped, nil
+	} else if insecurePull {
 		return name.NewRepository(repositoryPrefix+repo.RepositoryStr(), name.WithDefaultRegistry(regToMapTo), name.WeakValidation, name.Insecure)
 	} else {
 		return name.NewRepository(repositoryPrefix+repo.RepositoryStr(), name.WithDefaultRegistry(regToMapTo), name.WeakValidation)
