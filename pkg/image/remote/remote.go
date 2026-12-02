@@ -96,12 +96,25 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 
 			var remappedRepository name.Repository
 			if config.FF.RegistryMapPathPrefix {
-				remappedRepository, err = remapRepositoryOnRegistry(ref.Context(), regToMapTo, repositoryPrefix, insecurePull)
+				regOpts := []name.Option{name.WeakValidation}
+				if insecurePull {
+					regOpts = append(regOpts, name.Insecure)
+				}
+				reg, err := name.NewRegistry(regToMapTo, regOpts...)
+				if err != nil {
+					return nil, nil, err
+				}
+				remappedRepository = reg.Repo(repositoryPrefix, ref.Context().RepositoryStr())
+				_, err = name.NewRepository(remappedRepository.Name(), name.WeakValidation)
+				if err != nil {
+					return nil, nil, err
+				}
 			} else {
-				remappedRepository, err = remapRepository(ref.Context(), regToMapTo, repositoryPrefix, insecurePull)
-			}
-			if err != nil {
-				return nil, nil, err
+				repo, err := remapRepository(ref.Context(), regToMapTo, repositoryPrefix, insecurePull)
+				if err != nil {
+					return nil, nil, err
+				}
+				remappedRepository = repo
 			}
 
 			remappedRef := setNewRepository(ref, remappedRepository)
@@ -177,26 +190,6 @@ func remapRepository(repo name.Repository, regToMapTo string, repositoryPrefix s
 	} else {
 		return name.NewRepository(repositoryPrefix+repo.RepositoryStr(), name.WithDefaultRegistry(regToMapTo), name.WeakValidation)
 	}
-}
-
-// remapRepositoryOnRegistry is remapRepository with the registry fixed to regToMapTo.
-// name.NewRepository takes a first segment with a dot or a colon, or localhost, as the
-// registry, so the path is parsed behind localhost to keep a prefix like hub.docker.com.
-func remapRepositoryOnRegistry(repo name.Repository, regToMapTo string, repositoryPrefix string, insecurePull bool) (name.Repository, error) {
-	opts := []name.Option{name.WeakValidation}
-	if insecurePull {
-		opts = append(opts, name.Insecure)
-	}
-	reg, err := name.NewRegistry(regToMapTo, opts...)
-	if err != nil {
-		return name.Repository{}, err
-	}
-	remapped, err := name.NewRepository("localhost/"+repositoryPrefix+repo.RepositoryStr(), name.WeakValidation)
-	if err != nil {
-		return name.Repository{}, err
-	}
-	remapped.Registry = reg
-	return remapped, nil
 }
 
 func setNewRepository(ref name.Reference, newRepo name.Repository) name.Reference {
