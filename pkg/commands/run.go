@@ -681,14 +681,7 @@ type runInstruction interface {
 // buildkit reparses the mounts from the raw flag, so the stage index
 // resolved into from= is put back.
 func ExpandRunCommand(cmd *instructions.RunCommand, expand instructions.SingleWordExpander) error {
-	mounts := instructions.GetMounts(cmd)
-	if err := cmd.Expand(expand); err != nil {
-		return err
-	}
-	for i, m := range instructions.GetMounts(cmd) {
-		m.From = mounts[i].From
-	}
-	return nil
+	return dockerfile.ExpandRunCommand(cmd, expand)
 }
 
 // todo: this should create the workdir if it doesn't exist, atleast this is what docker does

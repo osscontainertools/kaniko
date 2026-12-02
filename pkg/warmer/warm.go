@@ -38,7 +38,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
-	"github.com/osscontainertools/kaniko/pkg/executor"
 	"github.com/osscontainertools/kaniko/pkg/image/remote"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
@@ -382,7 +381,7 @@ func DockerfileImages(opts *config.WarmerOptions) ([]string, []addcache.Source, 
 		Target:          opts.Target,
 		WarmerMode:      true,
 	}
-	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(kanikoOpts, stages, metaArgs)
+	kanikoStages, externalImages, deps, err := dockerfile.MakeKanikoStages(kanikoOpts, stages, metaArgs, util.FileContext{})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -403,11 +402,7 @@ func DockerfileImages(opts *config.WarmerOptions) ([]string, []addcache.Source, 
 
 	var addSources []addcache.Source
 	if config.FF.CacheAddSources && config.FF.AddChecksum && opts.AddCache {
-		_, _, _, sources, err := executor.CalculateDependencies(kanikoStages, kanikoOpts, util.FileContext{})
-		if err != nil {
-			return nil, nil, fmt.Errorf("resolving ADD sources: %w", err)
-		}
-		for _, source := range sources {
+		for _, source := range deps.AddSources {
 			if source.Checksum == "" || source.Checksum.Algorithm() != digest.SHA256 {
 				logrus.Infof("Not caching ADD source %s without a sha256 --checksum", source.URL)
 			} else if !slices.ContainsFunc(addSources, func(s addcache.Source) bool { return s.Checksum == source.Checksum }) {

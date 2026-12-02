@@ -33,6 +33,7 @@ import (
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/linter"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
+	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	image_util "github.com/osscontainertools/kaniko/pkg/image"
@@ -337,16 +338,16 @@ func ResolveStagesArgs(stages []instructions.Stage, args []string) error {
 	return nil
 }
 
-func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, metaArgs []instructions.ArgCommand) ([]config.KanikoStage, []string, error) {
+func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, metaArgs []instructions.ArgCommand, fileContext util.FileContext) ([]config.KanikoStage, []string, Dependencies, error) {
 	if len(stages) == 0 {
-		return nil, nil, errors.New("dockerfile must contain at least one FROM instruction")
+		return nil, nil, Dependencies{}, errors.New("dockerfile must contain at least one FROM instruction")
 	}
 	if !config.FF.AddChecksum && opts.RequireAddChecksum {
-		return nil, nil, errors.New("--require-add-checksum cannot be used with FF_KANIKO_ADD_CHECKSUM=false, checksums would not be verified")
+		return nil, nil, Dependencies{}, errors.New("--require-add-checksum cannot be used with FF_KANIKO_ADD_CHECKSUM=false, checksums would not be verified")
 	}
 	targetStages, err := targetStages(stages, opts.Target)
 	if err != nil {
-		return nil, nil, fmt.Errorf("error finding target stage: %w", err)
+		return nil, nil, Dependencies{}, fmt.Errorf("error finding target stage: %w", err)
 	}
 	pushStage := targetStages[0]
 	slices.Sort(targetStages)
@@ -357,12 +358,12 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	if config.FF.FromPredefinedArgs {
 		predefinedArgs, err := PredefinedArgs(opts.CustomPlatform)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, Dependencies{}, err
 		}
 		args = append(predefinedArgs, args...)
 	}
 	if err := ResolveStagesArgs(stages, args); err != nil {
-		return nil, nil, fmt.Errorf("resolving args: %w", err)
+		return nil, nil, Dependencies{}, fmt.Errorf("resolving args: %w", err)
 	}
 	stages = stages[:finalStage+1]
 
@@ -404,24 +405,24 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			if opts.RequireDigest {
 				_, err = name.NewDigest(stage.BaseName)
 				if err != nil {
-					return nil, nil, fmt.Errorf("stage %d: --require-digest: %w", i, err)
+					return nil, nil, Dependencies{}, fmt.Errorf("stage %d: --require-digest: %w", i, err)
 				}
 			}
 			onBuild, baseImageDigest, err = GetRemoteOnBuild(stage.BaseName, metaArgs, opts)
 			if err != nil && opts.WarmerMode {
 				logrus.Warnf("Ignoring ONBUILD of %s: %v", stage.BaseName, err)
 			} else if err != nil {
-				return nil, nil, err
+				return nil, nil, Dependencies{}, err
 			}
 		}
 		cmds, err := ParseCommands(onBuild)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to parse ONBUILD instructions: %w", err)
+			return nil, nil, Dependencies{}, fmt.Errorf("failed to parse ONBUILD instructions: %w", err)
 		}
 		stage.Commands = append(cmds, stage.Commands...)
 		err = resolveCrossStageCommands(stage.Commands, stageByName, len(stages))
 		if err != nil {
-			return nil, nil, fmt.Errorf("stage %d: %w", i, err)
+			return nil, nil, Dependencies{}, fmt.Errorf("stage %d: %w", i, err)
 		}
 		if baseImageStoredLocally {
 			stagesDependencies[baseImageIndex]++
@@ -430,7 +431,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			switch cmd := c.(type) {
 			case *instructions.CopyCommand:
 				if copyFromIndex, err := strconv.Atoi(cmd.From); err == nil && copyFromIndex >= i {
-					return nil, nil, fmt.Errorf("%s refers to invalid stage: %d", cmd, copyFromIndex)
+					return nil, nil, Dependencies{}, fmt.Errorf("%s refers to invalid stage: %d", cmd, copyFromIndex)
 				} else if err == nil {
 					copyDependencies[copyFromIndex]++
 				} else if cmd.From != "" && !slices.Contains(externalImages, cmd.From) {
@@ -440,7 +441,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 				if config.FF.RunCrossStageBindMount {
 					for _, m := range CrossStageMounts(cmd) {
 						if fromIndex, err := strconv.Atoi(m.From); err == nil && fromIndex >= i {
-							return nil, nil, fmt.Errorf("%s refers to invalid stage: %d", cmd, fromIndex)
+							return nil, nil, Dependencies{}, fmt.Errorf("%s refers to invalid stage: %d", cmd, fromIndex)
 						} else if err == nil {
 							copyDependencies[fromIndex]++
 						} else if !slices.Contains(externalImages, m.From) {
@@ -478,14 +479,25 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			}
 		}
 	}
+	resolver, err := newDependencyResolver(opts, stages, fileContext)
+	if err != nil {
+		return nil, nil, Dependencies{}, err
+	}
 	var onlyUsedStages []config.KanikoStage
+	var lastResolvedIndex int = -1
 	for i, s := range kanikoStages {
 		if allStages || buildTargets[i] || stagesDependencies[i] > 0 || copyDependencies[i] > 0 {
+			assert.Assert("dockerfile.stages.ascending-order", i > lastResolvedIndex,
+				"stages must be processed in ascending index order: last=%d, current=%d", lastResolvedIndex, i)
+			lastResolvedIndex = i
 			s.SaveStage = stagesDependencies[i] > 0
+			if err := resolver.resolve(s); err != nil {
+				return nil, nil, Dependencies{}, err
+			}
 			onlyUsedStages = append(onlyUsedStages, s)
 		}
 	}
-	return onlyUsedStages, externalImages, nil
+	return onlyUsedStages, externalImages, resolver.finish(), nil
 }
 
 // PredefinedArgs returns the predefined platform args, targeting the host when customPlatform is empty.

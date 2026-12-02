@@ -20,7 +20,6 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
-	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
 type ArgCommand struct {
@@ -42,26 +41,7 @@ func (r *ArgCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 }
 
 func ParseArg(key string, val *string, env []string, ba *dockerfile.BuildArgs) (string, *string, error) {
-	replacementEnvs := ba.ReplacementEnvs(env)
-	resolvedKey, err := util.ResolveEnvironmentReplacement(key, replacementEnvs, false)
-	if err != nil {
-		return "", nil, err
-	}
-	var resolvedValue *string
-	if val != nil {
-		value, err := util.ResolveEnvironmentReplacement(*val, replacementEnvs, false)
-		if err != nil {
-			return "", nil, err
-		}
-		resolvedValue = &value
-	} else {
-		if value, ok := ba.GetAllAllowed()[resolvedKey]; ok {
-			resolvedValue = &value
-		} else if value, ok := ba.GetAllMeta()[resolvedKey]; ok {
-			resolvedValue = &value
-		}
-	}
-	return resolvedKey, resolvedValue, nil
+	return dockerfile.ParseArg(key, val, env, ba)
 }
 
 // String returns some information about the command for the image config history

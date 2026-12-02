@@ -41,13 +41,10 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
-	"github.com/google/go-containerregistry/pkg/v1/partial"
 	ggcrremote "github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
-	"github.com/opencontainers/go-digest"
-	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/buildenv"
 	"github.com/osscontainertools/kaniko/pkg/cache"
@@ -69,7 +66,7 @@ import (
 
 // for testing
 var (
-	initializeConfig             = initConfig
+	initializeConfig             = image_util.InitializeConfig
 	getFSFromImage               = util.GetFSFromImage
 	mkdirPermissions os.FileMode = 0o755
 	pushCache                    = pushLayerToCache
@@ -254,40 +251,6 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 	}
 	s.args.AddMetaArgs(stage.MetaArgs)
 	return s, nil
-}
-
-func initConfig(img partial.WithConfigFile, opts *config.KanikoOptions) (*v1.ConfigFile, error) {
-	imageConfig, err := img.ConfigFile()
-	if err != nil {
-		return nil, err
-	}
-
-	if imageConfig.Config.Env == nil {
-		imageConfig.Config.Env = constants.ScratchEnvVars
-	}
-	// Blank out the Onbuild command list for this image
-	imageConfig.Config.OnBuild = nil
-
-	if opts == nil {
-		return imageConfig, nil
-	}
-
-	if l := len(opts.Labels); l > 0 {
-		if imageConfig.Config.Labels == nil {
-			imageConfig.Config.Labels = make(map[string]string)
-		}
-		for _, label := range opts.Labels {
-			parts := strings.SplitN(label, "=", 2)
-			if len(parts) != 2 {
-				return nil, fmt.Errorf("labels must be of the form key=value, got %s", label)
-			}
-
-			imageConfig.Config.Labels[parts[0]] = parts[1]
-		}
-	}
-
-	assert.Assert("executor.initconfig.env-nonnull", imageConfig.Config.Env != nil, "initConfig: Env must be non-nil on return")
-	return imageConfig, nil
 }
 
 func newLayerCacheImpl(opts *config.KanikoOptions) cache.LayerCache {
@@ -1293,147 +1256,6 @@ func saveLayerToImage(image v1.Image, layer v1.Layer, createdBy string, opts *co
 	return image, layer, err
 }
 
-// CalculateDependencies returns per stage the COPY --from source patterns and the bind
-// mount source paths that later stages read from it. In warmer mode it also returns the
-// remote ADD sources.
-func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptions, fileContext util.FileContext) (map[int][]string, map[int][]string, map[*instructions.CopyCommand][]string, []addcache.Source, error) {
-	images := make(map[int]v1.Image)
-	stageArgs := make(map[int]*dockerfile.BuildArgs)
-	depGraph := map[int][]string{}
-	mountDeps := map[int][]string{}
-	copySources := map[*instructions.CopyCommand][]string{}
-	var addSources []addcache.Source
-	baseArgs := dockerfile.NewBuildArgs(opts.BuildArgs)
-	err := baseArgs.InitPredefinedArgs(opts.CustomPlatform, stages[len(stages)-1].Name)
-	if err != nil {
-		return nil, nil, nil, nil, err
-	}
-	for _, s := range stages {
-		ba := baseArgs.Clone()
-		if s.BaseImageStoredLocally {
-			ba = stageArgs[s.BaseImageIndex].Clone()
-		}
-		ba.AddMetaArgs(s.MetaArgs)
-		var image v1.Image
-		var err error
-		if s.BaseImageStoredLocally {
-			image = images[s.BaseImageIndex]
-			assert.Assert("executor.build.local-stage-built", image != nil, "stage %d references local stage %d which has not been built yet", s.Index, s.BaseImageIndex)
-		} else if s.Name == constants.NoBaseImage {
-			image = image_util.EmptyBaseImage
-		} else {
-			image, err = image_util.RetrieveSourceImage(s, opts)
-			if err != nil && opts.WarmerMode {
-				logrus.Warnf("Ignoring config of %s: %v", s.BaseName, err)
-				image = image_util.EmptyBaseImage
-			} else if err != nil {
-				return nil, nil, nil, nil, err
-			}
-		}
-		cfg, err := initializeConfig(image, opts)
-		if err != nil {
-			return nil, nil, nil, nil, err
-		}
-
-		cmds := s.Commands
-
-		for _, c := range cmds {
-			switch cmd := c.(type) {
-			case *instructions.AddCommand:
-				if opts.RequireAddChecksum {
-					err := commands.RequireAddChecksum(cmd, fileContext, ba.ReplacementEnvs(cfg.Config.Env))
-					if err != nil {
-						return nil, nil, nil, nil, err
-					}
-				}
-				if opts.WarmerMode {
-					replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
-					srcs, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, replacementEnvs, true)
-					if err != nil {
-						return nil, nil, nil, nil, err
-					}
-					var checksum digest.Digest
-					if cmd.Checksum != "" {
-						checksum, err = commands.ResolveChecksum(cmd.Checksum, srcs, replacementEnvs)
-						if err != nil {
-							return nil, nil, nil, nil, err
-						}
-					}
-					for _, src := range srcs {
-						if util.IsSrcRemoteFileURL(src) {
-							addSources = append(addSources, addcache.Source{URL: src, Checksum: checksum})
-						}
-					}
-				}
-			case *instructions.CopyCommand:
-				if cmd.From != "" {
-					resolved, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, ba.ReplacementEnvs(cfg.Config.Env), true)
-					if err != nil {
-						return nil, nil, nil, nil, err
-					}
-					copySources[cmd] = resolved
-					i, err := strconv.Atoi(cmd.From)
-					if err != nil {
-						continue
-					}
-					depGraph[i] = append(depGraph[i], resolved...)
-				}
-			case *instructions.RunCommand:
-				if config.FF.RunCrossStageBindMount {
-					replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
-					err := commands.ExpandRunCommand(cmd, func(word string) (string, error) {
-						return util.ResolveEnvironmentReplacement(word, replacementEnvs, false)
-					})
-					if err != nil {
-						return nil, nil, nil, nil, err
-					}
-					for _, m := range dockerfile.CrossStageMounts(cmd) {
-						i, err := strconv.Atoi(m.From)
-						if err == nil {
-							if config.FF.GlobCharPaths {
-								mountDeps[i] = append(mountDeps[i], m.Source)
-							} else {
-								depGraph[i] = append(depGraph[i], m.Source)
-							}
-						}
-					}
-				}
-			case *instructions.EnvCommand:
-				if err := util.UpdateConfigEnv(cmd.Env, &cfg.Config, ba.ReplacementEnvs(cfg.Config.Env)); err != nil {
-					return nil, nil, nil, nil, err
-				}
-				// Match EnvCommand: later ENV values override arguments of the same name.
-				for _, keyVal := range cmd.Env {
-					ba.RemoveArg(keyVal.Key)
-				}
-				image, err = mutate.Config(image, cfg.Config)
-				if err != nil {
-					return nil, nil, nil, nil, err
-				}
-			case *instructions.ArgCommand:
-				for _, arg := range cmd.Args {
-					k, v, err := commands.ParseArg(arg.Key, arg.Value, cfg.Config.Env, ba)
-					if err != nil {
-						return nil, nil, nil, nil, err
-					}
-					ba.AddArg(k, v)
-				}
-			}
-		}
-		images[s.Index] = image
-		stageArgs[s.Index] = ba
-	}
-	for i := range depGraph {
-		slices.Sort(depGraph[i])
-		depGraph[i] = slices.Compact(depGraph[i])
-	}
-	for i := range mountDeps {
-		slices.Sort(mountDeps[i])
-		mountDeps[i] = slices.Compact(mountDeps[i])
-	}
-	return depGraph, mountDeps, copySources, addSources, nil
-}
-
 // for testing
 var (
 	Out io.Writer = os.Stdout
@@ -1675,7 +1497,12 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		return nil, err
 	}
 
-	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs)
+	fileContext, err := util.NewFileContextFromDockerfile(opts.DockerfilePath, opts.SrcContext)
+	if err != nil {
+		return nil, err
+	}
+
+	kanikoStages, externalImages, deps, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs, fileContext)
 	if err != nil {
 		return nil, err
 	}
@@ -1684,15 +1511,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		stageNames[s.Index] = s.Name
 	}
 
-	fileContext, err := util.NewFileContextFromDockerfile(opts.DockerfilePath, opts.SrcContext)
-	if err != nil {
-		return nil, err
-	}
-
-	crossStageDependencies, mountDependencies, copySources, _, err := CalculateDependencies(kanikoStages, opts, fileContext)
-	if err != nil {
-		return nil, err
-	}
+	crossStageDependencies := deps.CrossStage
+	mountDependencies := deps.Mounts
+	copySources := deps.CopySources
 	logrus.Infof("Built cross stage deps: %v", crossStageDependencies)
 
 	assert.Assert("executor.build.stages-nonempty", len(kanikoStages) > 0, "no stages to build")
