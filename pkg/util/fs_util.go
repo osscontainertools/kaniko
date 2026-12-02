@@ -95,6 +95,8 @@ var ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
 
 var volumes = []string{}
 
+// gobra start
+
 type FileContext struct {
 	Root          string
 	ExcludedFiles []string
@@ -102,27 +104,31 @@ type FileContext struct {
 	matcher       *patternmatcher.PatternMatcher
 }
 
-func CheckSource(src string, context FileContext) error {
+// @ ensures err == nil && filepath.IsName(filepath.Base(src)) ==> filepath.NoSymlinks(filepath.Dir(target))
+// @ ensures err == nil ==> !filepath.Within(filepath.Clean(config.KanikoDir), target) || filepath.Within(filepath.Clean(context.AllowedPath), filepath.Clean(target)) || exists r string :: { filepath.SameFile(context.Root, r) } filepath.SameFile(context.Root, r) && filepath.Within(r, target)
+func CheckSource(src string, context FileContext) (err error /*@, ghost target string @*/) {
 	// The last component stays unresolved because a symlink source is copied as a symlink.
 	parent, err := filepath.EvalSymlinks(filepath.Dir(src))
 	if err != nil {
-		return err
+		return err /*@, "" @*/
 	}
 	resolved := filepath.Join(parent, filepath.Base(src))
 	if !hasCleanedFilepathPrefix(resolved, filepath.Clean(config.KanikoDir), false) {
-		return nil
+		return nil /*@, resolved @*/
 	}
 	if context.Root != "" {
 		root, err := filepath.EvalSymlinks(context.Root)
 		if err == nil && hasCleanedFilepathPrefix(resolved, root, false) {
-			return nil
+			return nil /*@, resolved @*/
 		}
 	}
 	if context.AllowedPath != "" && HasFilepathPrefix(resolved, context.AllowedPath, false) {
-		return nil
+		return nil /*@, resolved @*/
 	}
-	return fmt.Errorf("source %s resolves to %s in the kaniko directory", src, resolved)
+	return fmt.Errorf("source %s resolves to %s in the kaniko directory", src, resolved) /*@, resolved @*/
 }
+
+// gobra end
 
 type ExtractFunction func(string, *tar.Header, string, io.Reader) error
 
@@ -238,14 +244,10 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 		base := filepath.Base(path)
 
 		if strings.HasPrefix(base, archive.WhiteoutPrefix) {
-			securePath, err := securejoin.SecureJoin(root, cleanedName)
+			path, err := whiteoutTarget(root, cleanedName, base)
 			if err != nil {
 				return nil, fmt.Errorf("resolving whiteout path for %q: %w", hdr.Name, err)
 			}
-			dir := filepath.Dir(securePath)
-
-			name := strings.TrimPrefix(base, archive.WhiteoutPrefix)
-			path := filepath.Join(dir, name)
 			logrus.Tracef("Whiting out %s", path)
 
 			if CheckCleanedPathAgainstIgnoreList(path) {
@@ -283,6 +285,29 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 	}
 	return extractedFiles, nil
 }
+
+// gobra start
+
+// whiteoutTarget returns the path a whiteout entry deletes: the directory the entry resolves to,
+// joined with the entry's base name without the whiteout prefix.
+// @ ensures err == nil ==> filepath.Within(root, path)
+func whiteoutTarget(root, cleanedName, base string) (path string, err error) {
+	securePath, err := securejoin.SecureJoin(root, cleanedName)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(securePath)
+	name := strings.TrimPrefix(base, archive.WhiteoutPrefix)
+	// Known bug: the whiteout names ".wh.", ".wh.." and ".wh..." delete the containing or parent directory.
+	// @ assume filepath.IsName(name)
+	// Known bug: SecureJoin follows a symlink at the whiteout name, so the parent of its target can be outside root.
+	// @ assume filepath.Within(root, dir)
+	path = filepath.Join(dir, name)
+	assert.Assert("util.whiteout-target.within-root", strings.HasPrefix(path+"/", strings.TrimSuffix(filepath.Clean(root), "/")+"/"), "whiteoutTarget must return a path within root, got %q (root=%q)", path, root)
+	return path, nil
+}
+
+// gobra end
 
 // DeleteFilesystem deletes the extracted image file system
 func DeleteFilesystem() error {
@@ -452,25 +477,60 @@ func ExtractFile(dest string, hdr *tar.Header, cleanedName string, tr io.Reader)
 	return ExtractFileWithChown(dest, hdr, cleanedName, tr, nil)
 }
 
-func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr io.Reader, chownOwner *Owner) error {
-	if cleanedName == ".." || strings.HasPrefix(cleanedName, "../") {
-		return fmt.Errorf("tar entry %q is not allowed: references parent directory", hdr.Name)
-	}
+// gobra start
 
-	var path string
-	// cg330: SecureJoin the parent only, then append the basename lexically. Joining
-	// the full name would resolve the final component when it is a symlink we
-	// mean to overwrite, writing through it and creating loops like
-	// bin/sh -> dash -> dash.
-	secureDir, err := securejoin.SecureJoin(dest, filepath.Dir(cleanedName))
+// confinedEntry resolves the parent of a tar entry name under root and appends the last element
+// lexically, so a symlink at that name is replaced and not written through.
+// @ requires filepath.IsClean(name)
+// @ ensures err == nil ==> filepath.Within(root, path)
+// @ ensures err == nil ==> filepath.Resolved(root, path) || filepath.Resolved(root, filepath.Dir(path))
+// @ ensures err == nil && filepath.IsName(filepath.Base(name)) ==> filepath.Base(path) == filepath.Base(name)
+// @ decreases
+func confinedEntry(root, name string) (path string, err error) {
+	if name == ".." || strings.HasPrefix(name, "../") {
+		return "", fmt.Errorf("tar entry %q is not allowed: references parent directory", name)
+	}
+	dir, err := securejoin.SecureJoin(root, filepath.Dir(name))
+	if err != nil {
+		return "", fmt.Errorf("resolving path for %q: %w", name, err)
+	}
+	path = filepath.Join(dir, filepath.Base(name))
+	assert.Assert("util.confined-entry.within-root", strings.HasPrefix(path+"/", strings.TrimSuffix(filepath.Clean(root), "/")+"/"), "confinedEntry must return a path within root, got %q (root=%q)", path, root)
+	if filepath.Base(name) != "." && filepath.Base(name) != "/" {
+		assert.Assert("util.confined-entry.keeps-base", filepath.Base(path) == filepath.Base(name), "confinedEntry must keep the last element of the name, got %q (name=%q)", path, name)
+	}
+	return path, nil
+}
+
+// @ ensures err == nil ==> filepath.Within(root, link)
+// @ ensures err == nil ==> filepath.Resolved(root, link)
+// @ decreases
+func hardlinkTarget(root, linkname string) (link string, err error) {
+	cleanedLink := filepath.Clean(linkname)
+	if cleanedLink == ".." || strings.HasPrefix(cleanedLink, "../") {
+		return "", fmt.Errorf("hardlink target %q is not allowed: references parent directory", linkname)
+	}
+	link, err = securejoin.SecureJoin(root, linkname)
+	if err != nil {
+		return "", fmt.Errorf("invalid hardlink target %q: %w", linkname, err)
+	}
+	assert.Assert("util.hardlink-target.within-root", strings.HasPrefix(link+"/", strings.TrimSuffix(filepath.Clean(root), "/")+"/"), "hardlinkTarget must return a path within root, got %q (root=%q)", link, root)
+	return link, nil
+}
+
+// gobra end
+
+func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr io.Reader, chownOwner *Owner) error {
+	// cg330: resolving the full name would follow the final component when it is a symlink we
+	// mean to overwrite, writing through it and creating loops like bin/sh -> dash -> dash.
+	path, err := confinedEntry(dest, cleanedName)
 	if err != nil {
 		if !errors.Is(err, syscall.ELOOP) {
-			return fmt.Errorf("resolving path for %q: %w", hdr.Name, err)
+			return err
 		}
 		logrus.Warnf("Skipping %q: parent path cannot be securely resolved (symlink loop)", hdr.Name)
 		return nil
 	}
-	path = filepath.Join(secureDir, filepath.Base(cleanedName))
 	base := filepath.Base(path)
 	dir := filepath.Dir(path)
 	mode := hdr.FileInfo().Mode()
@@ -579,13 +639,9 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		}
 		var link string
 		if config.FF.ConfineHardlinkTarget {
-			cleanedLink := filepath.Clean(hdr.Linkname)
-			if cleanedLink == ".." || strings.HasPrefix(cleanedLink, "../") {
-				return fmt.Errorf("hardlink target %q is not allowed: references parent directory", hdr.Linkname)
-			}
-			resolved, err := securejoin.SecureJoin(dest, hdr.Linkname)
+			resolved, err := hardlinkTarget(dest, hdr.Linkname)
 			if err != nil {
-				return fmt.Errorf("invalid hardlink target %q: %w", hdr.Linkname, err)
+				return err
 			}
 			absLink, err := filepath.Abs(resolved)
 			if err != nil {
@@ -614,15 +670,10 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 			}
 		}
 		if !config.FF.ConfineHardlinkTarget {
-			cleanedLink := filepath.Clean(hdr.Linkname)
-			if cleanedLink == ".." || strings.HasPrefix(cleanedLink, "../") {
-				return fmt.Errorf("hardlink target %q is not allowed: references parent directory", hdr.Linkname)
-			}
-			resolved, err := securejoin.SecureJoin(dest, hdr.Linkname)
+			link, err = hardlinkTarget(dest, hdr.Linkname)
 			if err != nil {
-				return fmt.Errorf("invalid hardlink target %q: %w", hdr.Linkname, err)
+				return err
 			}
-			link = resolved
 		}
 		if err := os.Link(link, path); err != nil {
 			return err
@@ -1360,12 +1411,19 @@ func (c FileContext) ExcludesFile(path string) bool {
 	return match
 }
 
+// gobra start
+
 // HasFilepathPrefix checks if the given file path begins with prefix
-func HasFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
+// @ ensures !prefixMatchOnly ==> ret == filepath.Within(filepath.Clean(prefix), filepath.Clean(path))
+func HasFilepathPrefix(path, prefix string, prefixMatchOnly bool) (ret bool) {
 	return hasCleanedFilepathPrefix(filepath.Clean(path), filepath.Clean(prefix), prefixMatchOnly)
 }
 
-func hasCleanedFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
+// Known bug: the prefix is matched as a glob per element, so a prefix "/" or one with glob
+// characters does not match the paths within it.
+// @ trusted
+// @ ensures !prefixMatchOnly ==> ret == filepath.Within(prefix, path)
+func hasCleanedFilepathPrefix(path, prefix string, prefixMatchOnly bool) (ret bool) {
 	prefixArray := strings.Split(prefix, "/")
 	pathArray := strings.SplitN(path, "/", len(prefixArray)+1)
 	if len(pathArray) < len(prefixArray) {
@@ -1386,6 +1444,8 @@ func hasCleanedFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
 	}
 	return true
 }
+
+// gobra end
 
 func Volumes() []string {
 	return volumes

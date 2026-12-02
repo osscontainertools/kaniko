@@ -1,0 +1,5 @@
+// +gobra
+
+package config
+
+var KanikoDir string
