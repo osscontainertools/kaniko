@@ -27,6 +27,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/commands"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
 var _ commands.Cached = MockCachedDockerCommand{}
@@ -51,6 +52,10 @@ func (f *fakeSnapShotter) TakeSnapshot(_ []string, _ bool) (string, []string, []
 }
 
 func (f *fakeSnapShotter) TrackLayer(_, _ []string) error {
+	return nil
+}
+
+func (f *fakeSnapShotter) TrackLayerEntries(_ []util.ExtractedEntry, _ []string) error {
 	return nil
 }
 

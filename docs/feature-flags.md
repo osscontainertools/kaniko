@@ -38,6 +38,7 @@ FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
+FF_KANIKO_SNAPSHOT_TRACK_FROM_HEADERS=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
 FF_KANIKO_WARMER_EXECUTOR_PARITY=true
 FF_KANIKO_WARMER_FAIL_ON_ERROR=true
@@ -562,6 +563,12 @@ Will be deprecated in `v1.30.0`.
 
 With `--cache`, a `COPY` served from the cache after an uncached `RUN` has its files stored a second time in the next `RUN` layer.
 Set this flag to `true` to store them once. Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_SNAPSHOT_TRACK_FROM_HEADERS`
+
+With `--cache` and `--snapshot-mode=time`, the first `RUN` after layers served from the cache scans the whole filesystem.
+Set this flag to `true` to skip that scan. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_UNPACK_XZ`

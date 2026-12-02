@@ -17,6 +17,7 @@ limitations under the License.
 package snapshot
 
 import (
+	"archive/tar"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -25,6 +26,7 @@ import (
 	"runtime"
 	"sort"
 	"syscall"
+	"time"
 
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
@@ -59,6 +61,14 @@ func (s *Snapshotter) Reset() {
 
 // TrackLayer records a layer that was extracted onto the filesystem without a snapshot.
 func (s *Snapshotter) TrackLayer(added, whitedOut []string) error {
+	err := s.trackRemoved(added, whitedOut)
+	if err != nil {
+		return err
+	}
+	return s.trackAdded(added)
+}
+
+func (s *Snapshotter) trackRemoved(added, whitedOut []string) error {
 	s.l.Snapshot()
 	removed, err := s.replacedByNonDirectories(added)
 	if err != nil {
@@ -75,6 +85,10 @@ func (s *Snapshotter) TrackLayer(added, whitedOut []string) error {
 			return err
 		}
 	}
+	return nil
+}
+
+func (s *Snapshotter) trackAdded(added []string) error {
 	if !s.synced {
 		// Init picks up the added files
 		return nil
@@ -91,6 +105,106 @@ func (s *Snapshotter) TrackLayer(added, whitedOut []string) error {
 		s.l.Add(file, hash)
 	}
 	return nil
+}
+
+// TrackLayerEntries records a layer like TrackLayer, for the mtime hasher.
+// Regular files and hardlinks to them are hashed from their tar headers, directories with one
+// openat2 and fstat each. Entries below a symlinked directory go through TrackLayer's path.
+func (s *Snapshotter) TrackLayerEntries(entries []util.ExtractedEntry, whitedOut []string) error {
+	added := make([]string, len(entries))
+	last := make(map[string]int, len(entries))
+	for i, e := range entries {
+		added[i] = e.Path
+		last[e.Path] = i
+	}
+	err := s.trackRemoved(added, whitedOut)
+	if err != nil {
+		return err
+	}
+	if !s.synced {
+		return s.trackAdded(added)
+	}
+
+	// a directory maps to its hash, or to "" when a symlink lies on its way or it is gone
+	dirs := map[string]string{}
+	var fallback []string
+	for i, e := range entries {
+		switch {
+		case last[e.Path] != i || util.CheckIgnoreList(e.Path):
+		case !s.trackDir(filepath.Dir(e.Path), dirs):
+			fallback = append(fallback, e.Path)
+		case e.Typeflag == tar.TypeDir:
+			if !s.trackDir(e.Path, dirs) {
+				fallback = append(fallback, e.Path)
+			}
+		default:
+			var hash string
+			var err error
+			switch e.Typeflag {
+			case tar.TypeReg:
+				hash = util.MtimeHash(extractedMtime(e.ModTime))
+			case tar.TypeLink:
+				target, ok := last[filepath.Join(config.RootDir, filepath.Clean(e.Linkname))]
+				if ok && entries[target].Typeflag == tar.TypeReg {
+					hash = util.MtimeHash(extractedMtime(entries[target].ModTime))
+				} else {
+					hash, err = s.l.hasher(e.Path)
+				}
+			default:
+				hash, err = s.l.hasher(e.Path)
+			}
+			if err != nil {
+				return fmt.Errorf("unable to add file %s to layered map: %w", e.Path, err)
+			}
+			onDisk, diskErr := s.l.hasher(e.Path)
+			assert.Assert("snapshot.track-layer-entries.matches-hasher", diskErr == nil && onDisk == hash, "TrackLayerEntries hashes %s as %s from its header, the hasher gives %s (%v)", e.Path, hash, onDisk, diskErr)
+			s.l.Add(e.Path, hash)
+		}
+	}
+	return s.trackAdded(fallback)
+}
+
+// trackDir adds dir and its parents to the layered map and reports whether no symlink lies on its way.
+func (s *Snapshotter) trackDir(dir string, dirs map[string]string) bool {
+	if hash, ok := dirs[dir]; ok {
+		return hash != ""
+	}
+	if util.CheckIgnoreList(dir) {
+		dirs[dir] = ""
+		return false
+	}
+	fd, err := unix.Openat2(unix.AT_FDCWD, dir, &unix.OpenHow{
+		Flags:   unix.O_PATH | unix.O_CLOEXEC,
+		Resolve: unix.RESOLVE_NO_SYMLINKS,
+	})
+	if err != nil {
+		dirs[dir] = ""
+		return false
+	}
+	var st unix.Stat_t
+	err = unix.Fstat(fd, &st)
+	unix.Close(fd)
+	if err != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR {
+		dirs[dir] = ""
+		return false
+	}
+	hash := util.MtimeHash(time.Unix(st.Mtim.Unix()))
+	onDisk, err := s.l.hasher(dir)
+	assert.Assert("snapshot.track-layer-entries.dir-matches-hasher", err == nil && onDisk == hash, "TrackLayerEntries hashes directory %s as %s, the hasher gives %s (%v)", dir, hash, onDisk, err)
+	dirs[dir] = hash
+	s.l.Add(dir, hash)
+	if dir != config.RootDir {
+		s.trackDir(filepath.Dir(dir), dirs)
+	}
+	return true
+}
+
+// extractedMtime is the mtime extraction gives a regular file written from a header with mtime.
+func extractedMtime(mtime time.Time) time.Time {
+	if mtime.IsZero() {
+		return time.Unix(0, 0)
+	}
+	return mtime
 }
 
 // replacedByNonDirectories returns the tracked paths among files that are no longer directories.
