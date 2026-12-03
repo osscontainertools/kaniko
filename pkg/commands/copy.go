@@ -62,14 +62,13 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 
 	srcs, dest := c.cmd.SourcePaths, c.cmd.DestPath
 	var kept []string
-	switch {
-	case kConfig.FF.CopyParents && c.cmd.Parents:
+	if kConfig.FF.CopyParents && c.cmd.Parents {
 		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
 		if err != nil {
 			return fmt.Errorf("resolving src: %w", err)
 		}
 		srcs, kept, dest = resolvedSrcs, resolvedKept, resolvedDest
-	case !c.srcsResolved:
+	} else if !c.srcsResolved {
 		// sources from the Copy command are resolved with wildcards {*?[}
 		resolvedSrcs, resolvedDest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
 		if err != nil {
