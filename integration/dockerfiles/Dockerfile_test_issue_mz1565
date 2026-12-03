@@ -1,0 +1,8 @@
+# mz1565: a context path with glob characters ignores the .dockerignore for COPY.
+# Copies excluded files since v0.17.0.
+# kaniko builds with -c /ctx[1], the docker side builds from the plain path.
+# HasFilepathPrefix matches the context root as a glob, so /ctx[1]/context/bar/baz is not below /ctx[1].
+# ExcludesFile then skips the relative match and CopyDir keeps context/bar/baz.
+# Dockerfile_test_issue_mz1565.dockerignore excludes context/bar/baz.
+FROM busybox
+COPY context/bar /bar
