@@ -30,6 +30,7 @@ import (
 
 	"github.com/containerd/platforms"
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/linter"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
@@ -40,7 +41,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-var GetRemoteOnBuild = getRemoteOnBuild
+var GetRemoteConfig = getRemoteConfig
 
 func ParseStages(dockerfilePath string, predefinedArgs, buildArgs []string) ([]instructions.Stage, []instructions.ArgCommand, error) {
 	var err error
@@ -397,6 +398,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		baseImageStoredLocally := baseImageIndex != -1
 
 		var onBuild []string
+		var baseConfig v1.Config
 		var baseImageDigest string
 		if stage.BaseName == constants.NoBaseImage {
 			// pass
@@ -409,12 +411,13 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 					return nil, nil, fmt.Errorf("stage %d: --require-digest: %w", i, err)
 				}
 			}
-			onBuild, baseImageDigest, err = GetRemoteOnBuild(stage.BaseName, metaArgs, opts)
+			baseConfig, baseImageDigest, err = GetRemoteConfig(stage.BaseName, metaArgs, opts)
 			if err != nil && opts.WarmerMode {
 				logrus.Warnf("Ignoring ONBUILD of %s: %v", stage.BaseName, err)
 			} else if err != nil {
 				return nil, nil, err
 			}
+			onBuild = baseConfig.OnBuild
 		}
 		cmds, err := ParseCommands(onBuild)
 		if err != nil {
@@ -458,6 +461,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			Commands:               stage.Commands,
 			BaseImageIndex:         baseImageIndex,
 			BaseImageDigest:        baseImageDigest,
+			BaseEnv:                baseConfig.Env,
 			BaseImageStoredLocally: baseImageStoredLocally,
 			SaveStage:              stagesDependencies[i] > 0,
 			Push:                   i == pushStage,
@@ -550,20 +554,20 @@ func getOnBuild(cmds []instructions.Command) []string {
 	return out
 }
 
-func getRemoteOnBuild(baseName string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) ([]string, string, error) {
+func getRemoteConfig(baseName string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) (v1.Config, string, error) {
 	image, err := image_util.RetrieveSourceImageInternal(baseName, false, -1, metaArgs, opts)
 	if err != nil {
-		return nil, "", err
+		return v1.Config{}, "", err
 	}
 	cfg, err := image.ConfigFile()
 	if err != nil {
-		return nil, "", err
+		return v1.Config{}, "", err
 	}
 	digest, err := image.Digest()
 	if err != nil {
-		return nil, "", err
+		return v1.Config{}, "", err
 	}
-	return cfg.Config.OnBuild, digest.String(), nil
+	return cfg.Config, digest.String(), nil
 }
 
 func filterOnBuild(cmds []instructions.Command) []instructions.Command {
@@ -585,6 +589,7 @@ func Squash(a, b config.KanikoStage) config.KanikoStage {
 		Name:                   b.Name,
 		BaseName:               a.BaseName,
 		BaseImageDigest:        a.BaseImageDigest,
+		BaseEnv:                a.BaseEnv,
 		Commands:               append(acmds, b.Commands...),
 		BaseImageIndex:         a.BaseImageIndex,
 		Push:                   b.Push,
