@@ -80,7 +80,12 @@ func (s *Snapshotter) TakeSnapshot(files []string, shdCheckDelete bool) (string,
 func (s *Snapshotter) TakeSnapshotDeleted(files []string, deleted map[string]struct{}) (string, []string, []string, error) {
 	for path := range deleted {
 		_, statErr := os.Lstat(path)
-		assert.Assert("snapshot.takesnapshot.deleted-gone", errors.Is(statErr, fs.ErrNotExist), "Snapshotter.TakeSnapshotDeleted: deleted %s no longer exists (lstat: %v)", path, statErr)
+		gone := errors.Is(statErr, fs.ErrNotExist)
+		if !gone {
+			replaced, err := parentPathIncludesNonDirectory(path)
+			gone = err == nil && replaced
+		}
+		assert.Assert("snapshot.takesnapshot.deleted-gone", gone, "Snapshotter.TakeSnapshotDeleted: deleted %s no longer exists (lstat: %v)", path, statErr)
 	}
 	return s.takeSnapshot(files, true, deleted)
 }
