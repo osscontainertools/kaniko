@@ -350,10 +350,21 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		info, err := os.Stat(opts.CacheDir)
 		switch {
 		case err == nil && info.IsDir():
+			var resolved string
+			resolved, err = filepath.EvalSymlinks(opts.CacheDir)
+			if err != nil {
+				return fmt.Errorf("resolving cache dir %s: %w", opts.CacheDir, err)
+			}
 			util.AddToDefaultIgnoreList(util.IgnoreListEntry{
 				Path:            opts.CacheDir,
 				PrefixMatchOnly: false,
 			})
+			if resolved != opts.CacheDir {
+				util.AddToDefaultIgnoreList(util.IgnoreListEntry{
+					Path:            resolved,
+					PrefixMatchOnly: false,
+				})
+			}
 		case err != nil && !errors.Is(err, os.ErrNotExist):
 			return fmt.Errorf("checking cache dir %s: %w", opts.CacheDir, err)
 		}
