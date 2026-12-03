@@ -503,23 +503,20 @@ func resolveIfSymlink(destPath string) (string, error) {
 // resolveParentsSources pairs each source with the path it keeps under the destination:
 // the part after a "/./" pivot, or the whole path. "**" matches any number of directories.
 func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string) ([]string, []string, string, error) {
-	dests, err := util.ResolveEnvironmentReplacementList([]string{sd.DestPath}, envs, true)
+	dest, err := util.ResolveEnvironmentReplacement(sd.DestPath, envs, true)
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("resolving dest: %w", err)
+		return nil, nil, "", err
 	}
-	sd.DestPath = dests[0]
+	sd.DestPath = dest
 	var files, srcs, kept []string
 	for _, raw := range sd.SourcePaths {
 		// a cleaned path loses its "/./" pivot
 		resolved, err := util.ResolveEnvironmentReplacement(raw, envs, false)
 		if err != nil {
-			return nil, nil, "", fmt.Errorf("resolving src: %w", err)
+			return nil, nil, "", err
 		}
 		// rooting at "/" discards ".." segments and makes the path relative to the context
 		pattern := strings.TrimPrefix(filepath.Join("/", resolved), "/")
-		if pattern == "" {
-			pattern = "."
-		}
 		depth := 0
 		base, _, pivot := strings.Cut(resolved, "/./")
 		if pivot {
@@ -533,27 +530,23 @@ func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.File
 			if files == nil {
 				files, err = util.RelativeFiles("", fileContext.Root)
 				if err != nil {
-					return nil, nil, "", fmt.Errorf("resolving src: %w", err)
+					return nil, nil, "", err
 				}
 			}
 			pm, err := patternmatcher.New([]string{pattern})
 			if err != nil {
-				return nil, nil, "", fmt.Errorf("resolving src: %w", err)
+				return nil, nil, "", err
 			}
-			// the walk visits parents first, a match inside a matched directory is copied with it
-			matched := map[string]bool{}
+			// the walk lists a directory's contents right after it, those are copied with it
 			matches = nil
-			for _, file := range files {
-				if file != "." {
+			for _, file := range files[1:] {
+				if len(matches) == 0 || !strings.HasPrefix(file, matches[len(matches)-1]+"/") {
 					ok, err := pm.MatchesOrParentMatches(file)
 					if err != nil {
-						return nil, nil, "", fmt.Errorf("resolving src: %w", err)
+						return nil, nil, "", err
 					}
 					if ok {
-						matched[file] = true
-						if !matched[filepath.Dir(file)] {
-							matches = append(matches, file)
-						}
+						matches = append(matches, file)
 					}
 				}
 			}
@@ -568,8 +561,7 @@ func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.File
 			kept = append(kept, path)
 		}
 	}
-	err = util.IsSrcsValid(sd, srcs, fileContext)
-	return srcs, kept, sd.DestPath, err
+	return srcs, kept, dest, util.IsSrcsValid(sd, srcs, fileContext)
 }
 
 func copyCmdFilesUsedFromContext(
