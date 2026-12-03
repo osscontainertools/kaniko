@@ -207,6 +207,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_PARENTS`
 
+`COPY --parents` keeps the directories a source sits in, so `COPY --parents src/foo/bar /dest/` creates `/dest/src/foo/bar`.
+A `/./` in the source marks where the kept path starts: `src/./foo/bar` creates `/dest/foo/bar`.
 Set this flag to `true` to honour `--parents` on `COPY`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
