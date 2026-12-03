@@ -569,9 +569,12 @@ var outputChecks = map[string]func(string, []byte) error{
 	"Dockerfile_test_arg_secret": checkArgsNotPrinted,
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
 		// TestRun has network access, so a wiped cache dir would fall back to the registry.
+		// Planning already hits the cache before any stage runs, so only a hit after the wipe counts.
+		wipe := "Deleting filesystem..."
 		s := "Found sha256:cb64bbe7fa613666c234e1090e91427314ee18ec6420e9426cf4e7f314056813 in local cache"
-		if !strings.Contains(string(out), s) {
-			return fmt.Errorf("output must contain %s", s)
+		_, afterWipe, found := strings.Cut(string(out), wipe)
+		if !found || !strings.Contains(afterWipe, s) {
+			return fmt.Errorf("output must contain %s after %s", s, wipe)
 		}
 		return nil
 	},
