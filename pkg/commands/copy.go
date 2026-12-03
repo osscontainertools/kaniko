@@ -494,57 +494,53 @@ func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.File
 		return nil, nil, "", err
 	}
 	sd.DestPath = dest
-	var files, srcs, kept []string
+	var srcs, kept []string
 	for _, raw := range sd.SourcePaths {
 		// a cleaned path loses its "/./" pivot
 		resolved, err := util.ResolveEnvironmentReplacement(raw, envs, false)
 		if err != nil {
 			return nil, nil, "", err
 		}
-		// rooting at "/" discards ".." segments and makes the path relative to the context
-		pattern := strings.TrimPrefix(filepath.Join("/", resolved), "/")
-		depth := 0
-		base, _, pivot := strings.Cut(resolved, "/./")
-		if pivot {
-			base = strings.TrimPrefix(filepath.Join("/", base), "/")
-			if base != "" {
-				depth = strings.Count(base, "/") + 1
-			}
+		base, include, pivot := strings.Cut(resolved, "/./")
+		if !pivot {
+			base, include = "/", resolved
 		}
-		matches := []string{pattern}
-		if util.ContainsWildcards([]string{pattern}) {
-			if files == nil {
-				files, err = util.RelativeFiles("", fileContext.Root)
-				if err != nil {
-					return nil, nil, "", err
-				}
-			}
-			pm, err := patternmatcher.New([]string{pattern})
+		// rooting at "/" discards ".." segments and makes the path relative to the context
+		base = strings.TrimPrefix(filepath.Join("/", base), "/")
+		include = strings.TrimPrefix(filepath.Join("/", include), "/")
+		if util.ContainsWildcards([]string{base, include}) {
+			// only below the pivot does "**" span directories, the base globs one path component at a time
+			bases, err := util.ResolveSources([]string{base}, fileContext.Root)
 			if err != nil {
 				return nil, nil, "", err
 			}
-			// the walk lists a directory's contents right after it, those are copied with it
-			matches = nil
-			for _, file := range files[1:] {
-				if len(matches) == 0 || !strings.HasPrefix(file, matches[len(matches)-1]+"/") {
-					ok, err := pm.MatchesOrParentMatches(file)
-					if err != nil {
-						return nil, nil, "", err
-					}
-					if ok {
-						matches = append(matches, file)
+			pm, err := patternmatcher.New([]string{include})
+			if err != nil {
+				return nil, nil, "", err
+			}
+			for _, b := range bases {
+				files, err := util.RelativeFiles("", filepath.Join(fileContext.Root, b))
+				if err != nil {
+					return nil, nil, "", err
+				}
+				start := len(kept)
+				// the walk lists a directory's contents right after it, those are copied with it
+				for _, file := range files[1:] {
+					if len(kept) == start || !strings.HasPrefix(file, kept[len(kept)-1]+"/") {
+						ok, err := pm.MatchesOrParentMatches(file)
+						if err != nil {
+							return nil, nil, "", err
+						}
+						if ok {
+							srcs = append(srcs, filepath.Join(b, file))
+							kept = append(kept, file)
+						}
 					}
 				}
 			}
-		}
-		for _, match := range matches {
-			parts := strings.SplitN(match, "/", depth+1)
-			path := ""
-			if len(parts) > depth {
-				path = parts[depth]
-			}
-			srcs = append(srcs, match)
-			kept = append(kept, path)
+		} else {
+			srcs = append(srcs, filepath.Join(base, include))
+			kept = append(kept, include)
 		}
 	}
 	return srcs, kept, dest, util.IsSrcsValid(sd, srcs, fileContext)

@@ -1,6 +1,6 @@
 ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox AS tree
-RUN mkdir -p /src/nested/deep /glob/subdir/deep /dots && \
+RUN mkdir -p /src/nested/deep /glob/subdir/deep /dots /tree/a/sub /tree/b && \
     echo file > /src/file.txt && \
     echo file2 > /src/nested/file2.txt && \
     echo file3 > /src/nested/deep/file3.txt && \
@@ -8,7 +8,10 @@ RUN mkdir -p /src/nested/deep /glob/subdir/deep /dots && \
     echo file2 > /glob/file2.txt && \
     echo file3 > /glob/subdir/file3.txt && \
     echo file4 > /glob/subdir/deep/file4.txt && \
-    echo dots > /dots/..foo
+    echo dots > /dots/..foo && \
+    echo one > /tree/a/one.txt && \
+    echo two > /tree/b/two.txt && \
+    echo three > /tree/a/sub/three.txt
 
 FROM ${IMAGE_REPO}busybox
 COPY --from=tree --parents /src/file.txt /dest1/
@@ -27,5 +30,6 @@ COPY --from=tree --parents --exclude=glob/file1.txt /glob/*.txt /dest13/
 COPY --from=tree --parents --exclude=nested/file2.txt /src/./nested /dest14/
 COPY --from=tree --parents --exclude=src/nested/file2.txt /src /dest15/
 COPY --from=tree --parents --exclude=nested/deep --exclude=!nested/deep/file3.txt /src/./nested /dest16/
+COPY --from=tree --parents /tree/**/./*.txt /dest18/
 WORKDIR /app
 COPY --from=tree --parents /src/./nested/file2.txt dest17/
