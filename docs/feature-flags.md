@@ -264,7 +264,7 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_FROM_LEX_ONCE`
 
-The base name in `FROM` is lexed a second time after its build args are substituted, so quotes and escapes inside a value are interpreted. `--build-arg BASE="debian:13.7"` with literal quotes builds `debian:13.7`.
+The base name in `FROM` is lexed a second time after its build args are substituted, so quotes and escapes inside a value are interpreted. `--build-arg 'BASE="debian:13.7"'` builds `debian:13.7`.
 Set this flag to `true` to lex the base name once, so the value is used as is and the quoted example fails to parse.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
