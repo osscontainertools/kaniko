@@ -246,7 +246,7 @@ Will be deprecated in `v1.30.0`.
 ## Flag `FF_KANIKO_IGNORE_CACHE_DIR`
 
 A `--cache-dir` that is not a mount lives in the rootfs, so the executor deletes it between stages and bake targets and later stages pull their base images again.
-Set this flag to `true` to treat an existing `--cache-dir` like a mount when the build uses the cache: it is kept across stages, nothing under it is snapshotted, and base image content at that path is not unpacked.
+Set this flag to `true` to treat an existing `--cache-dir` like a mount: it is kept across stages, nothing under it is snapshotted, and base image content at that path is not unpacked.
 Defaults to `false`.
 
 ## Flag `FF_KANIKO_IMAGE_STAGES`
