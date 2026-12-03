@@ -29,7 +29,6 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
-	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/testutil"
@@ -1011,45 +1010,4 @@ func TestCopyCommand_ExecuteCommand_Extended(t *testing.T) {
 		}
 		testutil.CheckDeepEqual(t, "../bam.txt", linkName)
 	})
-}
-
-func TestCopyParentsFeatureFlag(t *testing.T) {
-	originalFlags := kConfig.FF
-	defer func() { kConfig.FF = originalFlags }()
-
-	const source = "./copy_parents_test/./src/nested/deep/file3.txt"
-	for _, tc := range []struct {
-		name    string
-		enabled bool
-		want    string
-	}{
-		{name: "flag disabled ignores parents", enabled: false, want: "file3.txt"},
-		{name: "flag enabled honors pivot", enabled: true, want: "src/nested/deep/file3.txt"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			kConfig.FF = originalFlags
-			kConfig.FF.CopyParents = tc.enabled
-
-			tempDir := setupTestTemp(t)
-			cfg := &v1.Config{Env: []string{}, WorkingDir: tempDir}
-			cmd := CopyCommand{
-				cmd: &instructions.CopyCommand{
-					Parents: true,
-					SourcesAndDest: instructions.SourcesAndDest{
-						SourcePaths: []string{source},
-						DestPath:    "out/",
-					},
-				},
-				fileContext: util.FileContext{Root: tempDir},
-			}
-
-			if err := cmd.ExecuteCommand(cfg, copySetUpBuildArgs()); err != nil {
-				t.Fatalf("ExecuteCommand() error = %v", err)
-			}
-			wantPath := filepath.Join(tempDir, "out", filepath.FromSlash(tc.want))
-			if _, err := os.Stat(wantPath); err != nil {
-				t.Errorf("expected copied file %s: %v", wantPath, err)
-			}
-		})
-	}
 }

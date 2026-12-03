@@ -1386,7 +1386,19 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 					if err != nil {
 						continue
 					}
-					depGraph[i] = append(depGraph[i], resolved...)
+					deps := resolved
+					if config.FF.CopyParents && cmd.Parents {
+						// filepath.Glob reads "**" as "*", so save the directory it starts in
+						deps = nil
+						for _, src := range resolved {
+							before, _, found := strings.Cut(src, "**")
+							if found {
+								src = filepath.Dir(before)
+							}
+							deps = append(deps, src)
+						}
+					}
+					depGraph[i] = append(depGraph[i], deps...)
 				}
 			case *instructions.RunCommand:
 				if config.FF.RunCrossStageBindMount {
