@@ -90,32 +90,6 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			return fmt.Errorf("compiling exclude patterns: %w", err)
 		}
 		exclude = matcher
-		var keptSrcs, keptPaths []string
-		for i, src := range srcs {
-			fi, err := os.Lstat(filepath.Join(c.fileContext.Root, src))
-			if err != nil {
-				return fmt.Errorf("could not copy source: %w", err)
-			}
-			// a directory copies its contents, anything else is matched by the name it gets under the destination
-			excluded := false
-			if !fi.IsDir() {
-				name := filepath.Base(src)
-				if kConfig.FF.CopyParents && c.cmd.Parents {
-					name = kept[i]
-				}
-				excluded, err = exclude.MatchesOrParentMatches(name)
-				if err != nil {
-					return fmt.Errorf("matching exclude patterns: %w", err)
-				}
-			}
-			if !excluded {
-				keptSrcs = append(keptSrcs, src)
-				if kConfig.FF.CopyParents && c.cmd.Parents {
-					keptPaths = append(keptPaths, kept[i])
-				}
-			}
-		}
-		srcs, kept = keptSrcs, keptPaths
 	}
 
 	// For each source, iterate through and copy it over
@@ -125,6 +99,20 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		fi, err := os.Lstat(fullPath)
 		if err != nil {
 			return fmt.Errorf("could not copy source: %w", err)
+		}
+		// a directory copies its contents, anything else is matched by the name it gets under the destination
+		if exclude != nil && !fi.IsDir() {
+			name := filepath.Base(src)
+			if kConfig.FF.CopyParents && c.cmd.Parents {
+				name = kept[i]
+			}
+			excluded, err := exclude.MatchesOrParentMatches(name)
+			if err != nil {
+				return fmt.Errorf("matching exclude patterns: %w", err)
+			}
+			if excluded {
+				continue
+			}
 		}
 		if fi.IsDir() && !strings.HasSuffix(fullPath, string(os.PathSeparator)) {
 			fullPath += "/"
