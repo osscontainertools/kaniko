@@ -211,9 +211,7 @@ Becomes default in `v1.30.0`.
 COPY --parents ./src/foo/bar /dest
 ```
 
-Kaniko parses `--parents` and drops it, copying the source file or directory to the destination basename.
-buildkit preserves the directory structure: `src/foo/bar` copies to `/dest/src/foo/bar`, preserving all intermediate directories.
-With the flag enabled, kaniko follows buildkit's `./` pivot (`./a/./b` copies `b` under the destination), expands recursive `**` wildcards, and discards `../` segments while keeping names that merely start with `..`.
+Kaniko parses `--parents` and drops it, copying `bar` to `/dest/bar` instead of `/dest/src/foo/bar`.
 Set this flag to `true` to honour `--parents` on `COPY`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
