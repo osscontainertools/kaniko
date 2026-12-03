@@ -50,10 +50,11 @@ target "kaniko-variant" {
     item = [
       { tag = "executor-image-moved", file = "Dockerfile_test_issue_mz444" },
       { tag = "executor-image-tainted", file = "Dockerfile_test_issue_mz455" },
+      { tag = "executor-image-warmed", file = "Dockerfile_test_issue_mz1462" },
     ]
   }
   context    = "."
-  contexts   = { executor-image = "target:executor-image" }
+  contexts   = { executor-image = "target:executor-image", warmer-image = "target:warmer-image" }
   dockerfile = "dockerfiles/${item.file}"
   target     = "kaniko"
   args       = { COVER = COVER }

@@ -318,6 +318,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		logrus.Warn("Kaniko is being run outside of a container. This can have dangerous effects on your system")
 	}
+	cacheDirUsed := false
 	// mz992: a dryrun only renders the plan, it never pushes a layer or a cache entry.
 	if !opts.Dryrun {
 		for _, target := range targets {
@@ -325,6 +326,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			if err := ApplyTarget(&topts, target); err != nil {
 				return err
 			}
+			cacheDirUsed = cacheDirUsed || topts.Cache
 			if !topts.NoPush || len(topts.CacheTo) > 0 {
 				check := timing.Start("Checking push permissions")
 				err := executor.CheckPushPermissions(&topts)
@@ -346,11 +348,17 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 	if err := resolveRelativePaths(); err != nil {
 		return fmt.Errorf("error resolving relative paths to absolute paths: %w", err)
 	}
-	if config.FF.IgnoreCacheDir && opts.Cache && opts.CacheDir != "" {
-		util.AddToDefaultIgnoreList(util.IgnoreListEntry{
-			Path:            opts.CacheDir,
-			PrefixMatchOnly: false,
-		})
+	if config.FF.IgnoreCacheDir && cacheDirUsed {
+		info, err := os.Stat(opts.CacheDir)
+		switch {
+		case err == nil && info.IsDir():
+			util.AddToDefaultIgnoreList(util.IgnoreListEntry{
+				Path:            opts.CacheDir,
+				PrefixMatchOnly: false,
+			})
+		case err != nil && !errors.Is(err, os.ErrNotExist):
+			return fmt.Errorf("checking cache dir %s: %w", opts.CacheDir, err)
+		}
 	}
 	if err := os.Chdir("/"); err != nil {
 		return fmt.Errorf("error changing to root dir: %w", err)
