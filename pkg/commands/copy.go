@@ -494,34 +494,49 @@ func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.File
 		return nil, nil, "", err
 	}
 	sd.DestPath = dest
-	var srcs, kept []string
-	for _, raw := range sd.SourcePaths {
+	patterns := make([]string, len(sd.SourcePaths))
+	for i, raw := range sd.SourcePaths {
 		// a cleaned path loses its "/./" pivot
-		resolved, err := util.ResolveEnvironmentReplacement(raw, envs, false)
+		patterns[i], err = util.ResolveEnvironmentReplacement(raw, envs, false)
 		if err != nil {
 			return nil, nil, "", err
 		}
-		base, include, pivot := strings.Cut(resolved, "/./")
+	}
+	srcs, kept, err := ParentsSources(patterns, fileContext.Root)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return srcs, kept, dest, util.IsSrcsValid(sd, srcs, fileContext)
+}
+
+func ParentsSources(patterns []string, root string) ([]string, []string, error) {
+	var srcs, kept []string
+	for _, pattern := range patterns {
+		base, include, pivot := strings.Cut(pattern, "/./")
 		if !pivot {
-			base, include = "/", resolved
+			base, include = "/", pattern
 		}
 		// rooting at "/" discards ".." segments and makes the path relative to the context
 		base = strings.TrimPrefix(filepath.Join("/", base), "/")
 		include = strings.TrimPrefix(filepath.Join("/", include), "/")
 		if util.ContainsWildcards([]string{base, include}) {
 			// only below the pivot does "**" span directories, the base globs one path component at a time
-			bases, err := util.ResolveSources([]string{base}, fileContext.Root)
+			bases, err := filepath.Glob(filepath.Join(root, base))
 			if err != nil {
-				return nil, nil, "", err
+				return nil, nil, err
 			}
 			pm, err := patternmatcher.New([]string{include})
 			if err != nil {
-				return nil, nil, "", err
+				return nil, nil, err
 			}
 			for _, b := range bases {
-				files, err := util.RelativeFiles("", filepath.Join(fileContext.Root, b))
+				rel, err := filepath.Rel(root, b)
 				if err != nil {
-					return nil, nil, "", err
+					return nil, nil, err
+				}
+				files, err := util.RelativeFiles("", b)
+				if err != nil {
+					return nil, nil, err
 				}
 				start := len(kept)
 				// the walk lists a directory's contents right after it, those are copied with it
@@ -529,10 +544,10 @@ func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.File
 					if len(kept) == start || !strings.HasPrefix(file, kept[len(kept)-1]+"/") {
 						ok, err := pm.MatchesOrParentMatches(file)
 						if err != nil {
-							return nil, nil, "", err
+							return nil, nil, err
 						}
 						if ok {
-							srcs = append(srcs, filepath.Join(b, file))
+							srcs = append(srcs, filepath.Join(rel, file))
 							kept = append(kept, file)
 						}
 					}
@@ -543,7 +558,7 @@ func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.File
 			kept = append(kept, include)
 		}
 	}
-	return srcs, kept, dest, util.IsSrcsValid(sd, srcs, fileContext)
+	return srcs, kept, nil
 }
 
 func copyCmdFilesUsedFromContext(
