@@ -71,6 +71,7 @@ type FeatureFlags struct {
 	Maintainer                     bool
 	NativeCopy                     bool
 	NativeInit                     bool
+	NewRunDeletes                  bool
 	OCIScratchBase                 bool
 	ParallelGunzip                 bool
 	ParallelHash                   bool
@@ -192,6 +193,7 @@ func InitFeatureFlags() {
 		Maintainer:                     featureFlag("FF_KANIKO_MAINTAINER", false),
 		NativeCopy:                     featureFlag("FF_KANIKO_NATIVE_COPY", true),
 		NativeInit:                     featureFlag("FF_KANIKO_NATIVE_INIT", false),
+		NewRunDeletes:                  featureFlag("FF_KANIKO_NEW_RUN_DELETES", false),
 		OCIScratchBase:                 featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
 		ParallelGunzip:                 featureFlag("FF_KANIKO_PARALLEL_GUNZIP", false),
 		ParallelHash:                   featureFlag("FF_KANIKO_PARALLEL_HASH", false),

@@ -1876,7 +1876,8 @@ func runChangeFunc(paths []string, changeFunc func(string) (string, bool, error)
 	return hashed, changed, err
 }
 
-// GetFSInfoMap given a directory gets a map of FileInfo for all files
+// GetFSInfoMap given a directory gets a map of FileInfo for all files.
+// It removes every path it finds from existing, so what remains there was deleted.
 func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.FileInfo, []string, error) {
 	fileMap := map[string]os.FileInfo{}
 	foundPaths := []string{}
@@ -1899,6 +1900,7 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.Fi
 					fileMap[path] = fi
 					foundPaths = append(foundPaths, path)
 				}
+				delete(existing, path)
 			} else {
 				// new path
 				fileMap[path] = fi

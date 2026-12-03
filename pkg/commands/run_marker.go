@@ -31,6 +31,7 @@ type RunMarkerCommand struct {
 	BaseCommand
 	cmd         *instructions.RunCommand
 	Files       []string
+	Deleted     map[string]struct{}
 	fileContext util.FileContext
 	secrets     config.SecretOptions
 	shdCache    bool
@@ -49,6 +50,10 @@ func (r *RunMarkerCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfi
 	_, r.Files, err = util.GetFSInfoMap("/", prevFilesMap)
 	if err != nil {
 		return err
+	}
+	r.Deleted = make(map[string]struct{}, len(prevFilesMap))
+	for path := range prevFilesMap {
+		r.Deleted[path] = struct{}{}
 	}
 	logrus.Debugf("Files changed %s", r.Files)
 	return nil
