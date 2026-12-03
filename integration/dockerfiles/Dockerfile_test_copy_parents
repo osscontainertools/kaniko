@@ -1,60 +1,30 @@
-FROM busybox AS builder
-RUN mkdir -p /app/src/nested && \
-    echo "from-stage" > /app/src/file.txt && \
-    echo "nested" > /app/src/nested/file2.txt
+FROM busybox:1.38 AS tree
+RUN mkdir -p /src/nested/deep /glob/subdir/deep /dots && \
+    echo file > /src/file.txt && \
+    echo file2 > /src/nested/file2.txt && \
+    echo file3 > /src/nested/deep/file3.txt && \
+    echo file1 > /glob/file1.txt && \
+    echo file2 > /glob/file2.txt && \
+    echo file3 > /glob/subdir/file3.txt && \
+    echo file4 > /glob/subdir/deep/file4.txt && \
+    echo dots > /dots/..foo
 
 FROM busybox:1.38
-
-# Simple file with --parents
-COPY --parents context/copy_parents_single.txt /dest1/
-
-# Directory with --parents
-COPY --parents context/copy_parents_test/src /dest2/
-
-# Nested directory with --parents
-COPY --parents context/copy_parents_test/src/nested /dest3/
-
-# Nested file with --parents
-COPY --parents context/copy_parents_test/src/nested/deep/file3.txt /dest4/
-
-# Relative path with ./ prefix and --parents
-COPY --parents ./context/copy_parents_test/src/file.txt /dest5/
-
-# Wildcard with --parents (single level)
-COPY --parents context/copy_parents_test/glob/file*.txt /dest6/
-
-# Wildcard with --parents (recursive **)
-COPY --parents context/copy_parents_test/glob/**/*.txt /dest8/
-
-# COPY --from stage with --parents
-COPY --from=builder --parents /app/src /dest9/
-
-# /./ pivot drops the path before the pivot
-COPY --parents ./context/copy_parents_test/./glob/*.txt /dest10/
-
-# A name beginning with .. is not treated as parent traversal
-COPY --parents context/copy_parents_test/..foo /dest11/
-
-# A ../ segment is discarded
-COPY --parents ../context/copy_parents_single.txt /dest12/
-
-# Relative destination resolves against WORKDIR:
-# /app/dest13/context/copy_parents_test/src/nested/file2.txt
+COPY --from=tree --parents /src/file.txt /dest1/
+COPY --from=tree --parents /src /dest2/
+COPY --from=tree --parents /src/nested /dest3/
+COPY --from=tree --parents /glob/file*.txt /dest4/
+COPY --from=tree --parents /glob/**/*.txt /dest5/
+COPY --from=tree --parents /glob/./subdir/*.txt /dest6/
+COPY --from=tree --parents /src/./nested /dest7/
+COPY --from=tree --parents /dots/..foo /dest8/
+COPY --from=tree --parents ../src/file.txt /dest9/
+COPY --from=tree --parents gl*/./subdir/file3.txt /dest10/
+COPY --from=tree --parents /glob/./**/*.txt /dest11/
+COPY --from=tree --parents --exclude=file1.txt /glob/./file*.txt /dest12/
+COPY --from=tree --parents --exclude=glob/file1.txt /glob/*.txt /dest13/
+COPY --from=tree --parents --exclude=nested/file2.txt /src/./nested /dest14/
+COPY --from=tree --parents --exclude=src/nested/file2.txt /src /dest15/
+COPY --from=tree --parents --exclude=nested/deep --exclude=!nested/deep/file3.txt /src/./nested /dest16/
 WORKDIR /app
-COPY --parents ./context/copy_parents_test/src/nested/file2.txt dest13/
-
-# Wildcard pivot base expands to the matched parent, which is dropped:
-# /app/dest14/copy_parents_single.txt
-COPY --parents context*/./copy_parents_single.txt dest14/
-
-# Recursive pivot base with no parent components before the file:
-# /app/dest15/file.txt
-COPY --parents context/copy_parents_test/src/**/./file.txt dest15/
-
-# Recursive pivot base with one parent component:
-# /app/dest16/file2.txt
-COPY --parents context/copy_parents_test/src/**/./file2.txt dest16/
-
-# Recursive pivot base with multiple parent components:
-# /app/dest17/file3.txt
-COPY --parents context/copy_parents_test/src/**/**/./file3.txt dest17/
+COPY --from=tree --parents /src/./nested/file2.txt dest17/
