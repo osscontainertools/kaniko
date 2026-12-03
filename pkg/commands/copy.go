@@ -500,8 +500,6 @@ func resolveIfSymlink(destPath string) (string, error) {
 	return filepath.Clean(newPath), nil
 }
 
-// resolveParentsSources pairs each source with the path it keeps under the destination:
-// the part after a "/./" pivot, or the whole path. "**" matches any number of directories.
 func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string) ([]string, []string, string, error) {
 	dest, err := util.ResolveEnvironmentReplacement(sd.DestPath, envs, true)
 	if err != nil {
