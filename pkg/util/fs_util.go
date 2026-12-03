@@ -1876,7 +1876,7 @@ func runChangeFunc(paths []string, changeFunc func(string) (string, bool, error)
 	return hashed, changed, err
 }
 
-// GetFSInfoMap given a directory gets a map of FileInfo for all files, and the paths of existing it no longer finds.
+// GetFSInfoMap given a directory gets a map of FileInfo for all files
 func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.FileInfo, []string, map[string]struct{}, error) {
 	fileMap := map[string]os.FileInfo{}
 	foundPaths := []string{}
