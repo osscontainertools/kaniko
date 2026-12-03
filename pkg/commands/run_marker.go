@@ -40,20 +40,16 @@ type RunMarkerCommand struct {
 func (r *RunMarkerCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
 	// run command `touch filemarker`
 	logrus.Debugf("Using new RunMarker command")
-	prevFilesMap, _, err := util.GetFSInfoMap("/", map[string]os.FileInfo{})
+	prevFilesMap, _, _, err := util.GetFSInfoMap("/", map[string]os.FileInfo{})
 	if err != nil {
 		return err
 	}
 	if err := runCommandWithFlags(config, buildArgs, r.cmd, r.fileContext, r.secrets); err != nil {
 		return err
 	}
-	_, r.Files, err = util.GetFSInfoMap("/", prevFilesMap)
+	_, r.Files, r.Deleted, err = util.GetFSInfoMap("/", prevFilesMap)
 	if err != nil {
 		return err
-	}
-	r.Deleted = make(map[string]struct{}, len(prevFilesMap))
-	for path := range prevFilesMap {
-		r.Deleted[path] = struct{}{}
 	}
 	logrus.Debugf("Files changed %s", r.Files)
 	return nil

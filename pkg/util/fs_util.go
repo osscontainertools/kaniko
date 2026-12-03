@@ -1876,11 +1876,11 @@ func runChangeFunc(paths []string, changeFunc func(string) (string, bool, error)
 	return hashed, changed, err
 }
 
-// GetFSInfoMap given a directory gets a map of FileInfo for all files.
-// It removes every path it finds from existing, so what remains there was deleted.
-func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.FileInfo, []string, error) {
+// GetFSInfoMap given a directory gets a map of FileInfo for all files, and the paths of existing it no longer finds.
+func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.FileInfo, []string, map[string]struct{}, error) {
 	fileMap := map[string]os.FileInfo{}
 	foundPaths := []string{}
+	foundExisting := make(map[string]struct{}, len(existing))
 	timer := timing.Start("Walking filesystem with Stat")
 	callback := func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
@@ -1900,7 +1900,7 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.Fi
 					fileMap[path] = fi
 					foundPaths = append(foundPaths, path)
 				}
-				delete(existing, path)
+				foundExisting[path] = struct{}{}
 			} else {
 				// new path
 				fileMap[path] = fi
@@ -1911,10 +1911,17 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.Fi
 	}
 	err := fs.WalkDir(FSys, dir, callback)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	deleted := map[string]struct{}{}
+	for path := range existing {
+		_, found := foundExisting[path]
+		if !found {
+			deleted[path] = struct{}{}
+		}
 	}
 	timer.End()
-	return fileMap, foundPaths, nil
+	return fileMap, foundPaths, deleted, nil
 }
 
 func isSame(fi1, fi2 os.FileInfo) bool {
