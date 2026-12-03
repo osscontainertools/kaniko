@@ -207,7 +207,6 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_PARENTS`
 
-Kaniko parses `--parents` on `COPY` and drops it, copying `src/foo/bar` to `/dest/bar` instead of `/dest/src/foo/bar`.
 Set this flag to `true` to honour `--parents` on `COPY`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
