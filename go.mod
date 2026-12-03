@@ -8,8 +8,8 @@ require (
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.4
 	github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.2
 	github.com/aws/aws-sdk-go-v2 v1.49.0
-	github.com/aws/aws-sdk-go-v2/config v1.33.25
-	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.5.15
+	github.com/aws/aws-sdk-go-v2/config v1.33.26
+	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.6.2
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	github.com/awslabs/amazon-ecr-credential-helper/ecr-login v0.13.0
 	github.com/containerd/platforms v1.0.0-rc.5
