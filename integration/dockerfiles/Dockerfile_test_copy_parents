@@ -1,4 +1,5 @@
-FROM busybox:1.38 AS tree
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS tree
 RUN mkdir -p /src/nested/deep /glob/subdir/deep /dots && \
     echo file > /src/file.txt && \
     echo file2 > /src/nested/file2.txt && \
@@ -9,7 +10,7 @@ RUN mkdir -p /src/nested/deep /glob/subdir/deep /dots && \
     echo file4 > /glob/subdir/deep/file4.txt && \
     echo dots > /dots/..foo
 
-FROM busybox:1.38
+FROM ${IMAGE_REPO}busybox
 COPY --from=tree --parents /src/file.txt /dest1/
 COPY --from=tree --parents /src /dest2/
 COPY --from=tree --parents /src/nested /dest3/
