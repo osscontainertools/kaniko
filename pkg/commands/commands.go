@@ -113,6 +113,9 @@ func GetCommand(cmd instructions.Command, fileContext util.FileContext, secrets 
 	case *instructions.HealthCheckCommand:
 		return &HealthCheckCommand{cmd: c}, nil
 	case *instructions.MaintainerCommand:
+		if config.FF.Maintainer {
+			return &MaintainerCommand{cmd: c}, nil
+		}
 		logrus.Warnf("%s is deprecated, skipping", cmd.Name())
 		return nil, nil
 	}

@@ -46,6 +46,8 @@ type CopyCommand struct {
 	fileContext   util.FileContext
 	snapshotFiles []string
 	shdCache      bool
+	// ADD hands over sources it already matched, a second pass would match their names again
+	srcsResolved bool
 }
 
 func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
@@ -58,26 +60,29 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		return err
 	}
 
-	// sources from the Copy command are resolved with wildcards {*?[}
-	var (
-		srcs          []string
-		dest          string
-		parentMatches []util.SourceMatch
-	)
-	if kConfig.FF.CopyParents && c.cmd.Parents {
+	srcs, dest := c.cmd.SourcePaths, c.cmd.DestPath
+	var parentMatches []util.SourceMatch
+	switch {
+	case kConfig.FF.CopyParents && c.cmd.Parents:
 		// ResolveEnvAndWildcards cleans "/./" out of source paths, so use the
 		// parents-aware resolver: it keeps each original pattern (and its pivot)
 		// paired with the resolved path used to locate the file.
-		parentMatches, dest, err = util.ResolveEnvAndWildcardsForParents(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		matches, resolvedDest, err := util.ResolveEnvAndWildcardsForParents(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		if err != nil {
+			return fmt.Errorf("resolving src: %w", err)
+		}
+		parentMatches, dest = matches, resolvedDest
 		srcs = make([]string, len(parentMatches))
 		for i, match := range parentMatches {
 			srcs[i] = match.Path
 		}
-	} else {
-		srcs, dest, err = util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
-	}
-	if err != nil {
-		return fmt.Errorf("resolving src: %w", err)
+	case !c.srcsResolved:
+		// sources from the Copy command are resolved with wildcards {*?[}
+		resolvedSrcs, resolvedDest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		if err != nil {
+			return fmt.Errorf("resolving src: %w", err)
+		}
+		srcs, dest = resolvedSrcs, resolvedDest
 	}
 
 	chmod, useDefaultChmod, err := util.GetChmod(c.cmd.Chmod, replacementEnvs)

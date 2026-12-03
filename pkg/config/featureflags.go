@@ -30,6 +30,7 @@ type FeatureFlags struct {
 	AddChecksum                    bool
 	AddChownTar                    bool
 	AddFollowSymlink               bool
+	AddResolveOnce                 bool
 	AddUnpack                      bool
 	AlignHistory                   bool
 	CacheAddSources                bool
@@ -54,15 +55,19 @@ type FeatureFlags struct {
 	DeprecateLayerlessCacheEntries bool
 	DisableHTTP2                   bool
 	ExpandHeredoc                  bool
+	FastSecureJoin                 bool
 	FormatIndependentCacheKey      bool
 	FromPredefinedArgs             bool
 	GlobCharPaths                  bool
+	GlobalBuildArgs                bool
 	HashDirFraming                 bool
 	ImageStages                    bool
 	InferCrossStageCacheKey        bool
 	IsolateCachePush               bool
 	LayerHints                     bool
+	LiteralPathPrefix              bool
 	LocalUnpackRequiresTar         bool
+	Maintainer                     bool
 	NativeCopy                     bool
 	NativeInit                     bool
 	OCIScratchBase                 bool
@@ -75,6 +80,8 @@ type FeatureFlags struct {
 	PrecompileDockerignore         bool
 	PreserveMountedSymlinks        bool
 	ProbeCredentials               bool
+	RegistryMapPathPrefix          bool
+	RejectForwardStageRefs         bool
 	ReproduciblePreserveBaseLayers bool
 	ReproduciblePreserveFormat     bool
 	ReproducibleSkipBaseRewrite    bool
@@ -96,6 +103,7 @@ type FeatureFlags struct {
 	SkipUnsetBuildArgs             bool
 	SkipWriteWhiteouts             bool
 	SnapshotTrackCachedLayers      bool
+	StrictWhiteouts                bool
 	UnpackXz                       bool
 	UnpackZstd                     bool
 	UntarSkipRoot                  bool
@@ -142,6 +150,7 @@ func InitFeatureFlags() {
 		AddChecksum:                    featureFlag("FF_KANIKO_ADD_CHECKSUM", true),
 		AddChownTar:                    featureFlag("FF_KANIKO_ADD_CHOWN_TAR", false),
 		AddFollowSymlink:               featureFlag("FF_KANIKO_ADD_FOLLOW_SYMLINK", false),
+		AddResolveOnce:                 featureFlag("FF_KANIKO_ADD_RESOLVE_ONCE", false),
 		AddUnpack:                      featureFlag("FF_KANIKO_ADD_UNPACK", true),
 		AlignHistory:                   featureFlag("FF_KANIKO_ALIGN_HISTORY", false),
 		CacheAddSources:                featureFlag("FF_KANIKO_CACHE_ADD_SOURCES", false),
@@ -166,15 +175,19 @@ func InitFeatureFlags() {
 		DeprecateLayerlessCacheEntries: featureFlag("FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES", true),
 		DisableHTTP2:                   featureFlag("FF_KANIKO_DISABLE_HTTP2", false),
 		ExpandHeredoc:                  featureFlag("FF_KANIKO_EXPAND_HEREDOC", true),
+		FastSecureJoin:                 featureFlag("FF_KANIKO_FAST_SECUREJOIN", false),
 		FormatIndependentCacheKey:      featureFlag("FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY", false),
 		FromPredefinedArgs:             featureFlag("FF_KANIKO_FROM_PREDEFINED_ARGS", false),
 		GlobCharPaths:                  featureFlag("FF_KANIKO_GLOB_CHAR_PATHS", false),
+		GlobalBuildArgs:                featureFlag("FF_KANIKO_GLOBAL_BUILD_ARGS", false),
 		HashDirFraming:                 featureFlag("FF_KANIKO_HASH_DIR_FRAMING", true),
 		ImageStages:                    featureFlag("FF_KANIKO_IMAGE_STAGES", true),
 		InferCrossStageCacheKey:        featureFlag("FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY", true),
 		IsolateCachePush:               featureFlag("FF_KANIKO_ISOLATE_CACHE_PUSH", false),
 		LayerHints:                     featureFlag("FF_KANIKO_LAYER_HINTS", true),
+		LiteralPathPrefix:              featureFlag("FF_KANIKO_LITERAL_PATH_PREFIX", false),
 		LocalUnpackRequiresTar:         featureFlag("FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR", false),
+		Maintainer:                     featureFlag("FF_KANIKO_MAINTAINER", false),
 		NativeCopy:                     featureFlag("FF_KANIKO_NATIVE_COPY", true),
 		NativeInit:                     featureFlag("FF_KANIKO_NATIVE_INIT", false),
 		OCIScratchBase:                 featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
@@ -187,6 +200,8 @@ func InitFeatureFlags() {
 		PrecompileDockerignore:         featureFlag("FF_KANIKO_PRECOMPILE_DOCKERIGNORE", true),
 		PreserveMountedSymlinks:        featureFlag("FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS", true),
 		ProbeCredentials:               featureFlag("FF_KANIKO_PROBE_CREDENTIALS", false),
+		RegistryMapPathPrefix:          featureFlag("FF_KANIKO_REGISTRY_MAP_PATH_PREFIX", false),
+		RejectForwardStageRefs:         featureFlag("FF_KANIKO_REJECT_FORWARD_STAGE_REFS", false),
 		ReproduciblePreserveBaseLayers: featureFlag("FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS", true),
 		ReproduciblePreserveFormat:     featureFlag("FF_KANIKO_REPRODUCIBLE_PRESERVE_FORMAT", true),
 		ReproducibleSkipBaseRewrite:    featureFlag("FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE", false),
@@ -208,6 +223,7 @@ func InitFeatureFlags() {
 		SkipUnsetBuildArgs:             featureFlag("FF_KANIKO_SKIP_UNSET_BUILD_ARGS", false),
 		SkipWriteWhiteouts:             featureFlag("FF_KANIKO_SKIP_WRITE_WHITEOUTS", true),
 		SnapshotTrackCachedLayers:      featureFlag("FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS", false),
+		StrictWhiteouts:                featureFlag("FF_KANIKO_STRICT_WHITEOUTS", false),
 		UnpackXz:                       featureFlag("FF_KANIKO_UNPACK_XZ", false),
 		UnpackZstd:                     featureFlag("FF_KANIKO_UNPACK_ZSTD", true),
 		UntarSkipRoot:                  featureFlag("FF_KANIKO_UNTAR_SKIP_ROOT", true),

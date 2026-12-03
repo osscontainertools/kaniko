@@ -283,7 +283,8 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			Link:            a.cmd.Link,
 			ExcludePatterns: a.cmd.ExcludePatterns,
 		},
-		fileContext: a.fileContext,
+		fileContext:  a.fileContext,
+		srcsResolved: kConfig.FF.AddResolveOnce,
 	}
 
 	if err := copyCmd.ExecuteCommand(config, buildArgs); err != nil {

@@ -238,17 +238,20 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 		base := filepath.Base(path)
 
 		if strings.HasPrefix(base, archive.WhiteoutPrefix) {
-			securePath, err := securejoin.SecureJoin(root, cleanedName)
+			securePath, err := containedJoin(root, cleanedName)
 			if err != nil {
 				return nil, fmt.Errorf("resolving whiteout path for %q: %w", hdr.Name, err)
 			}
 			dir := filepath.Dir(securePath)
 
 			name := strings.TrimPrefix(base, archive.WhiteoutPrefix)
+			if config.FF.StrictWhiteouts && (name == "" || name == "." || name == "..") {
+				return nil, fmt.Errorf("invalid whiteout entry %q", hdr.Name)
+			}
 			path := filepath.Join(dir, name)
 			logrus.Tracef("Whiting out %s", path)
 
-			if CheckCleanedPathAgainstIgnoreList(path) {
+			if CheckCleanedPathAgainstIgnoreList(path) && !(config.FF.StrictWhiteouts && checkIgnoreListRoot(root)) {
 				logrus.Tracef("Not deleting %s, as it's ignored", path)
 				continue
 			}
@@ -469,7 +472,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 	// the full name would resolve the final component when it is a symlink we
 	// mean to overwrite, writing through it and creating loops like
 	// bin/sh -> dash -> dash.
-	secureDir, err := securejoin.SecureJoin(dest, filepath.Dir(cleanedName))
+	secureDir, err := containedJoin(dest, filepath.Dir(cleanedName))
 	if err != nil {
 		if !errors.Is(err, syscall.ELOOP) {
 			return fmt.Errorf("resolving path for %q: %w", hdr.Name, err)
@@ -1377,6 +1380,16 @@ func HasFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
 }
 
 func hasCleanedFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
+	if config.FF.LiteralPathPrefix {
+		switch {
+		case path == prefix:
+			return !prefixMatchOnly
+		case prefix == "/":
+			return strings.HasPrefix(path, "/")
+		default:
+			return len(path) > len(prefix) && path[len(prefix)] == '/' && strings.HasPrefix(path, prefix)
+		}
+	}
 	prefixArray := strings.Split(prefix, "/")
 	pathArray := strings.SplitN(path, "/", len(prefixArray)+1)
 	if len(pathArray) < len(prefixArray) {

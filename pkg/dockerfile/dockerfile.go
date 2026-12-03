@@ -30,6 +30,7 @@ import (
 
 	"github.com/containerd/platforms"
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/linter"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
@@ -40,7 +41,7 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-var GetRemoteOnBuild = getRemoteOnBuild
+var GetRemoteConfig = getRemoteConfig
 
 func ParseStages(dockerfilePath string, predefinedArgs, buildArgs []string) ([]instructions.Stage, []instructions.ArgCommand, error) {
 	var err error
@@ -142,10 +143,27 @@ func Parse(b []byte) ([]instructions.Stage, []instructions.ArgCommand, error) {
 // expandNestedArgs tries to resolve nested ARG value against the previously defined ARGs
 func expandNestedArgs(metaArgs []instructions.ArgCommand, predefinedArgs, buildArgs []string) ([]instructions.ArgCommand, error) {
 	prevArgs := predefinedArgs
+	overrides := make(map[string]string)
+	if config.FF.GlobalBuildArgs {
+		for _, a := range buildArgs {
+			k, v, found := strings.Cut(a, "=")
+			if found {
+				overrides[k] = v
+			}
+		}
+		prevArgs = OverridePredefinedArgs(predefinedArgs, buildArgs)
+		// defaults see build args only through their ARG declaration or prevArgs
+		buildArgs = nil
+	}
 	for i, marg := range metaArgs {
 		for j, arg := range marg.Args {
 			v := arg.Value
-			if v != nil {
+			override, ok := overrides[arg.Key]
+			if ok {
+				prevArgs = append(prevArgs, arg.Key+"="+override)
+				arg.Value = &override
+				metaArgs[i].Args[j] = arg
+			} else if v != nil {
 				val, err := util.ResolveEnvironmentReplacement(*v, append(prevArgs, buildArgs...), false)
 				if err != nil {
 					return nil, err
@@ -359,12 +377,17 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		if err != nil {
 			return nil, nil, err
 		}
+		if config.FF.GlobalBuildArgs {
+			predefinedArgs = OverridePredefinedArgs(predefinedArgs, opts.BuildArgs)
+		}
 		args = append(predefinedArgs, args...)
 	}
 	if err := ResolveStagesArgs(stages, args); err != nil {
 		return nil, nil, fmt.Errorf("resolving args: %w", err)
 	}
-	stages = stages[:finalStage+1]
+	if !config.FF.RejectForwardStageRefs {
+		stages = stages[:finalStage+1]
+	}
 
 	stageByName := StageIndices(stages)
 
@@ -395,6 +418,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		baseImageStoredLocally := baseImageIndex != -1
 
 		var onBuild []string
+		var baseConfig v1.Config
 		var baseImageDigest string
 		if stage.BaseName == constants.NoBaseImage {
 			// pass
@@ -407,12 +431,13 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 					return nil, nil, fmt.Errorf("stage %d: --require-digest: %w", i, err)
 				}
 			}
-			onBuild, baseImageDigest, err = GetRemoteOnBuild(stage.BaseName, metaArgs, opts)
+			baseConfig, baseImageDigest, err = GetRemoteConfig(stage.BaseName, metaArgs, opts)
 			if err != nil && opts.WarmerMode {
 				logrus.Warnf("Ignoring ONBUILD of %s: %v", stage.BaseName, err)
 			} else if err != nil {
 				return nil, nil, err
 			}
+			onBuild = baseConfig.OnBuild
 		}
 		cmds, err := ParseCommands(onBuild)
 		if err != nil {
@@ -456,6 +481,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			Commands:               stage.Commands,
 			BaseImageIndex:         baseImageIndex,
 			BaseImageDigest:        baseImageDigest,
+			BaseEnv:                baseConfig.Env,
 			BaseImageStoredLocally: baseImageStoredLocally,
 			SaveStage:              stagesDependencies[i] > 0,
 			Push:                   i == pushStage,
@@ -512,6 +538,20 @@ func PredefinedArgs(customPlatform string) ([]string, error) {
 	}, nil
 }
 
+// OverridePredefinedArgs returns predefinedArgs with each value replaced by the build arg of the same name
+func OverridePredefinedArgs(predefinedArgs, buildArgs []string) []string {
+	args := slices.Clone(predefinedArgs)
+	for i, a := range args {
+		k, _, _ := strings.Cut(a, "=")
+		for _, b := range buildArgs {
+			if strings.HasPrefix(b, k+"=") {
+				args[i] = b
+			}
+		}
+	}
+	return args
+}
+
 // UnifyArgs returns the unified args between metaArgs and --build-arg
 // by default --build-arg overrides metaArgs except when --build-arg is empty
 func UnifyArgs(metaArgs []instructions.ArgCommand, buildArgs []string) []string {
@@ -523,11 +563,14 @@ func UnifyArgs(metaArgs []instructions.ArgCommand, buildArgs []string) []string 
 			}
 		}
 	}
-	splitter := "="
-	for _, a := range buildArgs {
-		s := strings.Split(a, splitter)
-		if len(s) > 1 && s[1] != "" {
-			argsMap[s[0]] = s[1]
+	// expandNestedArgs and OverridePredefinedArgs apply the build args
+	if !config.FF.GlobalBuildArgs {
+		splitter := "="
+		for _, a := range buildArgs {
+			s := strings.Split(a, splitter)
+			if len(s) > 1 && s[1] != "" {
+				argsMap[s[0]] = s[1]
+			}
 		}
 	}
 	var args []string
@@ -548,20 +591,20 @@ func getOnBuild(cmds []instructions.Command) []string {
 	return out
 }
 
-func getRemoteOnBuild(baseName string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) ([]string, string, error) {
+func getRemoteConfig(baseName string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) (v1.Config, string, error) {
 	image, err := image_util.RetrieveSourceImageInternal(baseName, false, -1, metaArgs, opts)
 	if err != nil {
-		return nil, "", err
+		return v1.Config{}, "", err
 	}
 	cfg, err := image.ConfigFile()
 	if err != nil {
-		return nil, "", err
+		return v1.Config{}, "", err
 	}
 	digest, err := image.Digest()
 	if err != nil {
-		return nil, "", err
+		return v1.Config{}, "", err
 	}
-	return cfg.Config.OnBuild, digest.String(), nil
+	return cfg.Config, digest.String(), nil
 }
 
 func filterOnBuild(cmds []instructions.Command) []instructions.Command {
@@ -583,6 +626,7 @@ func Squash(a, b config.KanikoStage) config.KanikoStage {
 		Name:                   b.Name,
 		BaseName:               a.BaseName,
 		BaseImageDigest:        a.BaseImageDigest,
+		BaseEnv:                a.BaseEnv,
 		Commands:               append(acmds, b.Commands...),
 		BaseImageIndex:         a.BaseImageIndex,
 		Push:                   b.Push,

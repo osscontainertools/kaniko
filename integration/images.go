@@ -168,6 +168,7 @@ var argsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1375_arg_fail":       {"URL=https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz"},
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": {"SHA="},
 	"Dockerfile_test_issue_mz1548":                {"UNSET_ARG", "EMPTY_ENV_ARG", "SET_ENV_ARG", "EXPLICIT_EMPTY="},
+	"Dockerfile_test_issue_mz1561":                {"BASE=", "REF=tag=busybox:1.38", "UNDECLARED=missing", "LATE=missing", "TARGETARCH=early-arch"},
 }
 
 var argsMapVersion1 = map[string][]string{
@@ -189,6 +190,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1065": {"KANIKO_DIR=/tmpdir/kaniko2"},
 	// mz970: layout layers carry no reference, so a stored base cannot be mounted
 	"Dockerfile_test_issue_mz1007":   {"FF_KANIKO_SHARED_BASE_CACHE=0"},
+	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
 	"Dockerfile_test_stopsignal":     {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_healthcheck":    {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_issue_mz1133_1": {"FF_KANIKO_COPY_AS_ROOT=0"},
@@ -200,6 +202,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_ADD_CHECKSUM=1",
 	"FF_KANIKO_ADD_CHOWN_TAR=1",
 	"FF_KANIKO_ADD_FOLLOW_SYMLINK=1",
+	"FF_KANIKO_ADD_RESOLVE_ONCE=1",
 	"FF_KANIKO_ADD_UNPACK=1",
 	"FF_KANIKO_ALIGN_HISTORY=1",
 	"FF_KANIKO_CACHE_ADD_SOURCES=1",
@@ -220,15 +223,19 @@ var KanikoEnv = []string{
 	"FF_KANIKO_DEFER_CACHE_PUSH=1",
 	"FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES=1",
 	"FF_KANIKO_EXPAND_HEREDOC=1",
+	"FF_KANIKO_FAST_SECUREJOIN=1",
 	"FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=1",
 	"FF_KANIKO_FROM_PREDEFINED_ARGS=1",
 	"FF_KANIKO_GLOB_CHAR_PATHS=1",
+	"FF_KANIKO_GLOBAL_BUILD_ARGS=1",
 	"FF_KANIKO_HASH_DIR_FRAMING=1",
 	"FF_KANIKO_IMAGE_STAGES=1",
 	"FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY=1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
 	"FF_KANIKO_LAYER_HINTS=1",
+	"FF_KANIKO_LITERAL_PATH_PREFIX=1",
 	"FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=1",
+	"FF_KANIKO_MAINTAINER=1",
 	"FF_KANIKO_NATIVE_COPY=1",
 	"FF_KANIKO_NATIVE_INIT=1",
 	"FF_KANIKO_OCI_SCRATCH_BASE=1",
@@ -241,6 +248,8 @@ var KanikoEnv = []string{
 	"FF_KANIKO_PRECOMPILE_DOCKERIGNORE=1",
 	"FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS=1",
 	"FF_KANIKO_PROBE_CREDENTIALS=1",
+	"FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=1",
+	"FF_KANIKO_REJECT_FORWARD_STAGE_REFS=1",
 	"FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS=1",
 	"FF_KANIKO_REPRODUCIBLE_PRESERVE_FORMAT=1",
 	"FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=1",
@@ -259,6 +268,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_SKIP_UNSET_BUILD_ARGS=1",
 	"FF_KANIKO_SKIP_WRITE_WHITEOUTS=1",
 	"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=1",
+	"FF_KANIKO_STRICT_WHITEOUTS=1",
 	"FF_KANIKO_UNPACK_XZ=1",
 	"FF_KANIKO_UNPACK_ZSTD=1",
 	"FF_KANIKO_UNTAR_SKIP_ROOT=1",
@@ -359,6 +369,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_scratch":                    {"--single-snapshot"},
 	"Dockerfile_test_maintainer":                 {"--single-snapshot"},
 	"Dockerfile_test_target":                     {"--target=second"},
+	"Dockerfile_test_issue_mz1567":               {"--target=app"},
 	"Dockerfile_test_snapshotter_ignorelist":     {"--use-new-run=true", "-v=trace"},
 	"Dockerfile_test_issue_mz334":                {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz960":                {"--cache-copy-layers=true"},
@@ -423,11 +434,14 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1375_stage_fail":     {"--require-add-checksum"},
 	"issue-mz1374": {"-c", "/workspace/../workspace"},
 	"Dockerfile_test_issue_mz1469_surplus_reproducible": {"--reproducible"},
+	"Dockerfile_test_issue_mz1565":                      {"-c", "/ctx[1]"},
+	"Dockerfile_test_registry_map_path_prefix":          {"--registry-map=localhost:5000=localhost:5000/mirror.example.com", "--skip-default-registry-fallback"},
 }
 
 var expectErr = map[string]int{
 	"Dockerfile_test_issue_cg326_1":  1,
 	"Dockerfile_test_issue_mz1140":   1,
+	"Dockerfile_test_issue_mz1564_1": 1,
 	"Dockerfile_test_add_404":        1,
 	"Dockerfile_test_issue_3373_1":   1,
 	"Dockerfile_test_issue_3373_2":   1,
@@ -450,12 +464,14 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": 1,
 	"Dockerfile_test_issue_mz1375_stage_fail":     1,
 	"Dockerfile_test_issue_mz1374":                1,
+	"Dockerfile_test_issue_mz1567":                1,
 	"Dockerfile_test_verify_layer_digest":         1,
 }
 
 var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_cg326_1":               "is not allowed: references parent directory",
 	"Dockerfile_test_issue_mz1140":                "must fit a 32 bit id",
+	"Dockerfile_test_issue_mz1564_1":              "invalid whiteout entry",
 	"Dockerfile_test_add_404":                     "invalid response status 404",
 	"Dockerfile_test_issue_3373_1":                "digest mismatch",
 	"Dockerfile_test_issue_3373_2":                "checksum requires HTTP(S) sources",
@@ -477,6 +493,7 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": "invalid checksum digest format",
 	"Dockerfile_test_issue_mz1375_stage_fail":     "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
 	"Dockerfile_test_issue_mz1374":                "resolves to excluded path",
+	"Dockerfile_test_issue_mz1567":                "refers to invalid stage",
 	"Dockerfile_test_verify_layer_digest":         "verifying layer",
 }
 
@@ -790,9 +807,11 @@ var expectedWarnings = map[string]string{
 	// mz1007: the test disables FF_KANIKO_SHARED_BASE_CACHE, which the flag registry warns about.
 	"Dockerfile_test_issue_mz1007": "feature flags explicitly disabled, please create an issue for your use-case: FF_KANIKO_SHARED_BASE_CACHE",
 	"Dockerfile_test_issue_mz1427": "resuming blob",
-	// mz991: the repro needs a MAINTAINER, which warns twice, once from the buildkit
-	// linter and once from kaniko skipping the command. Both lines say "is deprecated".
+	// mz991: the repro needs a MAINTAINER, which the buildkit linter warns about.
+	// With FF_KANIKO_MAINTAINER off kaniko warns a second time when it skips it.
 	"Dockerfile_test_issue_mz991": "is deprecated",
+	// The buildkit linter warns on every MAINTAINER instruction.
+	"Dockerfile_test_maintainer": "Maintainer instruction is deprecated in favor of using label",
 	// 1599: a fifo COPY into /kaniko must warn and be skipped like any other file.
 	"Dockerfile_test_issue_1599_2": "Skipping copy targeting kaniko directory",
 	"Dockerfile_test_issue_cg533":  "Skipping hardlink probe",
@@ -1377,6 +1396,9 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 			flags = append(flags, "-v", lib+":"+dir+"/nvidia/lib.so:ro")
 		}
 		return flags
+	},
+	"Dockerfile_test_issue_mz1565": func(ctx string) []string {
+		return []string{"-v", ctx + ":/ctx[1]:ro"}
 	},
 	"Dockerfile_test_mounted_symlink_kaniko": func(ctx string) []string {
 		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/lib.so:ro"}

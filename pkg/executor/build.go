@@ -853,6 +853,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		if err != nil {
 			return false, fmt.Errorf("failed to execute command: %w", err)
 		}
+		if maintainerCmd, ok := command.(*commands.MaintainerCommand); ok {
+			s.cf.Author = maintainerCmd.Maintainer()
+		}
 		var layer v1.Layer
 		if isCacheCommand {
 			logrus.Infof("Found cached layer")
@@ -1328,6 +1331,13 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				image = image_util.EmptyBaseImage
 			} else if err != nil {
 				return nil, nil, nil, nil, err
+			} else if s.BaseImageDigest != "" {
+				baseConfig, err := image.ConfigFile()
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				// MakeKanikoStages read the same config for ONBUILD, the dependency walk is moving to BaseEnv.
+				assert.Assert("executor.build.base-env-match", slices.Equal(baseConfig.Config.Env, s.BaseEnv), "stage %d base env %v equals the planned base env %v", s.Index, baseConfig.Config.Env, s.BaseEnv)
 			}
 		}
 		cfg, err := initializeConfig(image, opts)
@@ -2063,6 +2073,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if err != nil {
 			return nil, err
 		}
+		// mutate.Config above only carries the container config, so reapply the
+		// image-level Author that MAINTAINER may have set on s.cf.
+		configFile.Author = sb.cf.Author
 		if opts.CustomPlatform == "" {
 			configFile.OS = runtime.GOOS
 			configFile.Architecture = runtime.GOARCH
