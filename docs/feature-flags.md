@@ -41,6 +41,7 @@ FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
+FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
 FF_KANIKO_WARMER_EXECUTOR_PARITY=true
 FF_KANIKO_WARMER_FAIL_ON_ERROR=true
@@ -587,6 +588,13 @@ Will be deprecated in `v1.30.0`.
 
 With `--cache`, a `COPY` served from the cache after an uncached `RUN` has its files stored a second time in the next `RUN` layer.
 Set this flag to `true` to store them once. Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_STRICT_WHITEOUTS`
+
+`COPY --from=<image>` and `RUN --mount=from=<image>` ignore the whiteouts in the image's layers, so files deleted in a later layer are still there. A layer entry named `.wh.`, `.wh..` or `.wh...` removes the directory that holds it or that directory's parent.
+Set this flag to `true` to apply the whiteouts and to fail the extraction on such an entry.
+Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_UNPACK_XZ`
