@@ -1396,7 +1396,22 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 					if err != nil {
 						continue
 					}
-					depGraph[i] = append(depGraph[i], resolved...)
+					deps := resolved
+					if config.FF.CopyParents && cmd.Parents {
+						// filesToSave resolves sources holding "/./" like COPY --parents does, cleaned plain COPY sources never hold one
+						deps = nil
+						for _, src := range cmd.SourcePaths {
+							dep, err := util.ResolveEnvironmentReplacement(src, ba.ReplacementEnvs(cfg.Config.Env), false)
+							if err != nil {
+								return nil, nil, nil, nil, err
+							}
+							if !strings.Contains(dep, "/./") {
+								dep = "/./" + strings.TrimPrefix(dep, "/")
+							}
+							deps = append(deps, dep)
+						}
+					}
+					depGraph[i] = append(depGraph[i], deps...)
 				}
 			case *instructions.RunCommand:
 				if config.FF.RunCrossStageBindMount {
@@ -2260,11 +2275,30 @@ func assignIfNil(dst *error, fn func() error) {
 func filesToSave(deps []string, mountDeps []string) ([]string, error) {
 	var matches []string
 	for _, src := range deps {
-		srcs, err := filepath.Glob(filepath.Join(config.RootDir, src))
-		if err != nil {
-			return nil, err
+		if strings.Contains(src, "/./") {
+			srcs, _, err := commands.ParentsSources([]string{src}, config.RootDir)
+			if err != nil {
+				return nil, err
+			}
+			for _, s := range srcs {
+				path := filepath.Join(config.RootDir, s)
+				_, err := os.Lstat(path)
+				if err != nil {
+					// a missing source is reported by the COPY that reads it
+					if !os.IsNotExist(err) {
+						return nil, fmt.Errorf("checking copy source %s: %w", s, err)
+					}
+				} else {
+					matches = append(matches, path)
+				}
+			}
+		} else {
+			srcs, err := filepath.Glob(filepath.Join(config.RootDir, src))
+			if err != nil {
+				return nil, err
+			}
+			matches = append(matches, srcs...)
 		}
-		matches = append(matches, srcs...)
 	}
 	for _, src := range mountDeps {
 		path := filepath.Join(config.RootDir, src)

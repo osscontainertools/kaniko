@@ -207,6 +207,14 @@ Set this flag to `true` to honour `--link` on `COPY` and `ADD`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_COPY_PARENTS`
+
+`COPY --parents` keeps the directories a source sits in, so `COPY --parents src/foo/bar /dest/` creates `/dest/src/foo/bar`.
+A `/./` in the source marks where the kept path starts: `src/./foo/bar` creates `/dest/foo/bar`.
+Set this flag to `true` to honour `--parents` on `COPY`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_COPY_SKIP_SPECIAL_FILES`
 
 `COPY` reads each source file to copy it, which is wrong for anything that is not a regular file. A socket fails the build with `ENXIO`, and a block or character device is read as if it were a file, baking its contents into the image in place of the device node.

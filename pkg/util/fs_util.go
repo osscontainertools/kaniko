@@ -933,7 +933,7 @@ type timestampUpdate struct {
 
 // CopyDir copies the file or directory at src to dest
 // It returns a list of files it copied over
-func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher) ([]string, error) {
+func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
@@ -948,7 +948,7 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 		var kept []string
 		held := map[string]string{}
 		for _, file := range files {
-			emit, err := excludeVisit(exclude, held, file, file)
+			emit, err := excludeVisit(exclude, held, filepath.Join(excludePrefix, file), file)
 			if err != nil {
 				return nil, err
 			}

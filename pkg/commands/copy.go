@@ -61,7 +61,14 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 	}
 
 	srcs, dest := c.cmd.SourcePaths, c.cmd.DestPath
-	if !c.srcsResolved {
+	var kept []string
+	if kConfig.FF.CopyParents && c.cmd.Parents {
+		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		if err != nil {
+			return fmt.Errorf("resolving src: %w", err)
+		}
+		srcs, kept, dest = resolvedSrcs, resolvedKept, resolvedDest
+	} else if !c.srcsResolved {
 		// sources from the Copy command are resolved with wildcards {*?[}
 		resolvedSrcs, resolvedDest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
 		if err != nil {
@@ -83,34 +90,29 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			return fmt.Errorf("compiling exclude patterns: %w", err)
 		}
 		exclude = matcher
-		var kept []string
-		for _, src := range srcs {
-			fi, err := os.Lstat(filepath.Join(c.fileContext.Root, src))
-			if err != nil {
-				return fmt.Errorf("could not copy source: %w", err)
-			}
-			// a directory copies its contents, anything else is matched by the name it gets under the destination
-			excluded := false
-			if !fi.IsDir() {
-				excluded, err = exclude.MatchesOrParentMatches(filepath.Base(src))
-				if err != nil {
-					return fmt.Errorf("matching exclude patterns: %w", err)
-				}
-			}
-			if !excluded {
-				kept = append(kept, src)
-			}
-		}
-		srcs = kept
 	}
 
 	// For each source, iterate through and copy it over
-	for _, src := range srcs {
+	for i, src := range srcs {
 		fullPath := filepath.Join(c.fileContext.Root, src)
 
 		fi, err := os.Lstat(fullPath)
 		if err != nil {
 			return fmt.Errorf("could not copy source: %w", err)
+		}
+		// a directory copies its contents, anything else is matched by the name it gets under the destination
+		if exclude != nil && !fi.IsDir() {
+			name := filepath.Base(src)
+			if kConfig.FF.CopyParents && c.cmd.Parents {
+				name = kept[i]
+			}
+			excluded, err := exclude.MatchesOrParentMatches(name)
+			if err != nil {
+				return fmt.Errorf("matching exclude patterns: %w", err)
+			}
+			if excluded {
+				continue
+			}
 		}
 		if fi.IsDir() && !strings.HasSuffix(fullPath, string(os.PathSeparator)) {
 			fullPath += "/"
@@ -120,9 +122,19 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			cwd = kConfig.RootDir
 		}
 
-		destPath, err := util.DestinationFilepath(fullPath, dest, cwd)
-		if err != nil {
-			return fmt.Errorf("find destination path: %w", err)
+		var destPath string
+		excludePrefix := ""
+		if kConfig.FF.CopyParents && c.cmd.Parents {
+			destPath = filepath.Join(dest, kept[i])
+			if !filepath.IsAbs(dest) {
+				destPath = filepath.Join(cwd, destPath)
+			}
+			excludePrefix = kept[i]
+		} else {
+			destPath, err = util.DestinationFilepath(fullPath, dest, cwd)
+			if err != nil {
+				return fmt.Errorf("find destination path: %w", err)
+			}
 		}
 
 		if kConfig.FF.CopyLink && c.cmd.Link {
@@ -140,7 +152,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude)
+			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}
@@ -476,6 +488,79 @@ func resolveIfSymlink(destPath string) (string, error) {
 	return filepath.Clean(newPath), nil
 }
 
+func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string) ([]string, []string, string, error) {
+	dest, err := util.ResolveEnvironmentReplacement(sd.DestPath, envs, true)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	sd.DestPath = dest
+	patterns := make([]string, len(sd.SourcePaths))
+	for i, raw := range sd.SourcePaths {
+		// a cleaned path loses its "/./" pivot
+		patterns[i], err = util.ResolveEnvironmentReplacement(raw, envs, false)
+		if err != nil {
+			return nil, nil, "", err
+		}
+	}
+	srcs, kept, err := ParentsSources(patterns, fileContext.Root)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return srcs, kept, dest, util.IsSrcsValid(sd, srcs, fileContext)
+}
+
+func ParentsSources(patterns []string, root string) ([]string, []string, error) {
+	var srcs, kept []string
+	for _, pattern := range patterns {
+		base, include, pivot := strings.Cut(pattern, "/./")
+		if !pivot {
+			base, include = "/", pattern
+		}
+		// rooting at "/" discards ".." segments and makes the path relative to the context
+		base = strings.TrimPrefix(filepath.Join("/", base), "/")
+		include = strings.TrimPrefix(filepath.Join("/", include), "/")
+		if util.ContainsWildcards([]string{base, include}) {
+			// only below the pivot does "**" span directories, the base globs one path component at a time
+			bases, err := filepath.Glob(filepath.Join(root, base))
+			if err != nil {
+				return nil, nil, err
+			}
+			pm, err := patternmatcher.New([]string{include})
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, b := range bases {
+				rel, err := filepath.Rel(root, b)
+				if err != nil {
+					return nil, nil, err
+				}
+				files, err := util.RelativeFiles("", b)
+				if err != nil {
+					return nil, nil, err
+				}
+				start := len(kept)
+				// the walk lists a directory's contents right after it, those are copied with it
+				for _, file := range files[1:] {
+					if len(kept) == start || !strings.HasPrefix(file, kept[len(kept)-1]+"/") {
+						ok, err := pm.MatchesOrParentMatches(file)
+						if err != nil {
+							return nil, nil, err
+						}
+						if ok {
+							srcs = append(srcs, filepath.Join(rel, file))
+							kept = append(kept, file)
+						}
+					}
+				}
+			}
+		} else {
+			srcs = append(srcs, filepath.Join(base, include))
+			kept = append(kept, include)
+		}
+	}
+	return srcs, kept, nil
+}
+
 func copyCmdFilesUsedFromContext(
 	config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd *instructions.CopyCommand,
 	fileContext util.FileContext,
@@ -486,9 +571,15 @@ func copyCmdFilesUsedFromContext(
 
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
 
-	srcs, _, err := util.ResolveEnvAndWildcards(
-		cmd.SourcesAndDest, fileContext, replacementEnvs,
-	)
+	var srcs []string
+	var err error
+	if kConfig.FF.CopyParents && cmd.Parents {
+		srcs, _, _, err = resolveParentsSources(cmd.SourcesAndDest, fileContext, replacementEnvs)
+	} else {
+		srcs, _, err = util.ResolveEnvAndWildcards(
+			cmd.SourcesAndDest, fileContext, replacementEnvs,
+		)
+	}
 	if err != nil {
 		return nil, err
 	}
