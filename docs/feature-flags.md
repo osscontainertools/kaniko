@@ -22,6 +22,7 @@ FF_KANIKO_DEFER_CACHE_PUSH=true
 FF_KANIKO_FAST_SECUREJOIN=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_LEX_ONCE=true
+FF_KANIKO_FROM_PLATFORM=true
 FF_KANIKO_FROM_PREDEFINED_ARGS=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
 FF_KANIKO_GLOBAL_BUILD_ARGS=true
@@ -269,6 +270,14 @@ Becomes default in `v1.30.0`.
 
 The base name in `FROM` is lexed a second time after its build args are substituted, so quotes and escapes inside a value are interpreted. `--build-arg 'BASE="debian:13.7"'` builds `debian:13.7`.
 Set this flag to `true` to lex the base name once, so the value is used as is and the quoted example fails to parse.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_FROM_PLATFORM`
+
+Supports `--platform` in `FROM` instructions. The stage builds on the base image for that platform, for example `FROM --platform=$BUILDPLATFORM golang AS build`.
+Set this flag to `true` on the warmer and the executor to enable `FROM --platform`.
+The warmer also needs `FF_KANIKO_WARMER_EXECUTOR_PARITY`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
