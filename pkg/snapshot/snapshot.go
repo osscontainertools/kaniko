@@ -83,7 +83,11 @@ func (s *Snapshotter) TakeSnapshotDeleted(files []string, deleted map[string]str
 		gone := errors.Is(statErr, fs.ErrNotExist)
 		if !gone {
 			replaced, err := parentPathIncludesNonDirectory(path)
-			gone = err == nil && replaced
+			if err != nil {
+				return "", nil, nil, err
+			} else {
+				gone = replaced
+			}
 		}
 		assert.Assert("snapshot.takesnapshot.deleted-gone", gone, "Snapshotter.TakeSnapshotDeleted: deleted %s no longer exists (lstat: %v)", path, statErr)
 	}
