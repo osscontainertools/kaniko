@@ -327,7 +327,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz1201":               {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz824":                {"--cache=true"},
-	"Dockerfile_test_issue_mz1462":               {"--cache=true", "--no-push-cache", "--cache-dir=/plain-cache"},
+	"Dockerfile_test_issue_mz1462":               {"--cache=true", "--no-push-cache", "--cache-dir=/plain-cache", "--image-format=oci"},
 	"Dockerfile_test_issue_519":                  {"--target=final_stage,nosquash1,nosquash2"},
 	"Dockerfile_test_issue_mz849":                {"--image-format=docker"},
 	"Dockerfile_test_issue_mz849_dockerv2":       {"--image-format=docker"},
