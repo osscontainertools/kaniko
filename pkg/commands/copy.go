@@ -60,11 +60,10 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		return err
 	}
 
-	parents := kConfig.FF.CopyParents && c.cmd.Parents
 	srcs, dest := c.cmd.SourcePaths, c.cmd.DestPath
 	var kept []string
 	switch {
-	case parents:
+	case kConfig.FF.CopyParents && c.cmd.Parents:
 		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
 		if err != nil {
 			return fmt.Errorf("resolving src: %w", err)
@@ -102,7 +101,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			excluded := false
 			if !fi.IsDir() {
 				name := filepath.Base(src)
-				if parents {
+				if kConfig.FF.CopyParents && c.cmd.Parents {
 					name = kept[i]
 				}
 				excluded, err = exclude.MatchesOrParentMatches(name)
@@ -112,7 +111,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 			if !excluded {
 				keptSrcs = append(keptSrcs, src)
-				if parents {
+				if kConfig.FF.CopyParents && c.cmd.Parents {
 					keptPaths = append(keptPaths, kept[i])
 				}
 			}
@@ -138,7 +137,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 
 		var destPath string
 		excludePrefix := ""
-		if parents {
+		if kConfig.FF.CopyParents && c.cmd.Parents {
 			destPath = filepath.Join(dest, kept[i])
 			if !filepath.IsAbs(dest) {
 				destPath = filepath.Join(cwd, destPath)
