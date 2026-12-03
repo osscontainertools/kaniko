@@ -1,0 +1,19 @@
+# mz1561: --build-arg values resolve wrong in FROM and global ARG defaults.
+# Through kaniko v1.29.2 each step below pulled a wrong image:
+# an empty --build-arg BASE= kept the ARG default "missing",
+# --build-arg REF=tag=busybox:1.38 was cut at the second = to "tag",
+# --build-arg UNDECLARED=missing resolved without an ARG declaration,
+# and EARLY saw LATE=missing although LATE is declared after it.
+# --build-arg TARGETARCH=early-arch must override the predefined arg
+# in global ARG defaults and in FROM.
+ARG BASE=missing
+ARG REF
+ARG EARLY=${LATE:-undeclared}
+ARG LATE
+ARG ARCH=${TARGETARCH%-*}
+FROM ${REF#*=} AS ref
+FROM ${BASE:-ref} AS base
+FROM ${UNDECLARED:-base} AS undeclared
+FROM ${EARLY} AS early
+FROM ${ARCH} AS arch
+FROM ${TARGETARCH#*-}

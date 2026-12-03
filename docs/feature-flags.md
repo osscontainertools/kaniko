@@ -23,6 +23,7 @@ FF_KANIKO_FAST_SECUREJOIN=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_PREDEFINED_ARGS=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
+FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_NATIVE_INIT=true
@@ -272,6 +273,13 @@ Becomes default in `v1.30.0`.
 
 A directory whose name contains glob characters such as `[dir]` copies empty when it is the source of `COPY`, or the source of a `RUN --mount=type=bind`.
 Set this flag to `true` to copy its contents.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_GLOBAL_BUILD_ARGS`
+
+A `FROM` line can resolve a `--build-arg` to the wrong value, for example when the value is empty or contains `=`.
+Set this flag to `true` to resolve `--build-arg` in `FROM` lines as the Dockerfile reference specifies.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
