@@ -171,7 +171,7 @@ Will be deprecated in `v1.30.0`.
 A hardlink in a base image layer or an `ADD`ed tar whose target passes through a symlink into the kaniko directory, for example `escape -> /kaniko` followed by a hardlink to `escape/executor`, links kaniko's own files into the image.
 Set this flag to `true` to skip such a hardlink with a warning instead.
 Defaults to `true`.
-Will be deprecated in `v1.31.0`.
+Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_AS_ROOT`
 
