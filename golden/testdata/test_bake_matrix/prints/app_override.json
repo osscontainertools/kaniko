@@ -1,0 +1,22 @@
+{
+  "target": {
+    "app-full": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:override"
+      ],
+      "build_arg": {
+        "VARIANT": "full"
+      }
+    },
+    "app-slim": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:v1-slim"
+      ],
+      "build_arg": {
+        "VARIANT": "slim"
+      }
+    }
+  }
+}

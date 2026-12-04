@@ -57,6 +57,8 @@ type Variable struct {
 
 type Bakefile struct {
 	Targets map[string]Target
+	// The instance names of each matrix target, by its label.
+	Matrices map[string][]string
 }
 
 type ResolvedTarget struct {
@@ -100,21 +102,135 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 	if err != nil {
 		return nil, err
 	}
-	var decoded struct {
-		Targets []Target `hcl:"target,block"`
-	}
-	diags = gohcl.DecodeBody(declared.Remain, &hcl.EvalContext{Variables: values, Functions: functions}, &decoded)
+	content, diags := declared.Remain.Content(&hcl.BodySchema{
+		Blocks: []hcl.BlockHeaderSchema{{Type: "target", LabelNames: []string{"name"}}},
+	})
 	if diags.HasErrors() {
 		return nil, diags
 	}
-	if len(decoded.Targets) == 0 {
+	if len(content.Blocks) == 0 {
 		return nil, fmt.Errorf("%s: bakefile defines no targets", path)
 	}
-	b := &Bakefile{Targets: map[string]Target{}}
-	for _, t := range decoded.Targets {
-		b.Targets[t.Name] = t
+	ctx := &hcl.EvalContext{Variables: values, Functions: functions}
+	b := &Bakefile{Targets: map[string]Target{}, Matrices: map[string][]string{}}
+	for _, block := range content.Blocks {
+		label := block.Labels[0]
+		header, body, diags := block.Body.PartialContent(&hcl.BodySchema{
+			Attributes: []hcl.AttributeSchema{{Name: "matrix"}, {Name: "name"}},
+		})
+		if diags.HasErrors() {
+			return nil, diags
+		}
+		matrix, isMatrix := header.Attributes["matrix"]
+		name, named := header.Attributes["name"]
+		instances := []*hcl.EvalContext{ctx}
+		switch {
+		case isMatrix && !named:
+			return nil, hcl.Diagnostics{{
+				Severity: hcl.DiagError,
+				Summary:  "Missing name",
+				Detail:   fmt.Sprintf("Target %q has a matrix, so it needs a name for each instance.", label),
+				Subject:  matrix.Range.Ptr(),
+			}}
+		case named && !isMatrix:
+			return nil, hcl.Diagnostics{{
+				Severity: hcl.DiagError,
+				Summary:  "Unsupported argument",
+				Detail:   fmt.Sprintf("Target %q has a name but no matrix.", label),
+				Subject:  name.Range.Ptr(),
+			}}
+		case isMatrix:
+			instances, diags = matrixContexts(ctx, matrix.Expr)
+			if diags.HasErrors() {
+				return nil, diags
+			}
+		}
+		for _, instance := range instances {
+			var t Target
+			diags = gohcl.DecodeBody(body, instance, &t)
+			if diags.HasErrors() {
+				return nil, diags
+			}
+			t.Name = label
+			if named {
+				value, diags := name.Expr.Value(instance)
+				if diags.HasErrors() {
+					return nil, diags
+				}
+				value, err := convert.Convert(value, cty.String)
+				if err != nil {
+					return nil, hcl.Diagnostics{{
+						Severity: hcl.DiagError,
+						Summary:  "Invalid name",
+						Detail:   fmt.Sprintf("The name of a target must be a string: %s.", err),
+						Subject:  name.Range.Ptr(),
+					}}
+				}
+				t.Name = value.AsString()
+				if t.Target == "" {
+					t.Target = label
+				}
+				b.Matrices[label] = append(b.Matrices[label], t.Name)
+			}
+			_, dup := b.Targets[t.Name]
+			if dup {
+				return nil, hcl.Diagnostics{{
+					Severity: hcl.DiagError,
+					Summary:  "Duplicate target",
+					Detail:   fmt.Sprintf("%q is defined more than once.", t.Name),
+					Subject:  block.DefRange.Ptr(),
+				}}
+			}
+			b.Targets[t.Name] = t
+		}
 	}
 	return b, nil
+}
+
+// Every combination of the matrix values, each bound to its key as a variable.
+func matrixContexts(ctx *hcl.EvalContext, expr hcl.Expression) ([]*hcl.EvalContext, hcl.Diagnostics) {
+	value, diags := expr.Value(ctx)
+	if diags.HasErrors() {
+		return nil, diags
+	}
+	invalid := func(detail string) hcl.Diagnostics {
+		return hcl.Diagnostics{{
+			Severity: hcl.DiagError,
+			Summary:  "Invalid matrix",
+			Detail:   detail,
+			Subject:  expr.Range().Ptr(),
+		}}
+	}
+	if !value.Type().IsMapType() && !value.Type().IsObjectType() {
+		return nil, invalid("A matrix must be a map of lists.")
+	}
+	matrix := value.AsValueMap()
+	combinations := []map[string]cty.Value{{}}
+	for _, key := range slices.Sorted(maps.Keys(matrix)) {
+		list := matrix[key]
+		if !list.Type().IsListType() && !list.Type().IsTupleType() && !list.Type().IsSetType() {
+			return nil, invalid(fmt.Sprintf("The matrix value %q must be a list.", key))
+		}
+		if list.LengthInt() == 0 {
+			return nil, invalid(fmt.Sprintf("The matrix value %q is empty.", key))
+		}
+		next := make([]map[string]cty.Value, 0, len(combinations)*list.LengthInt())
+		for _, combination := range combinations {
+			for _, v := range list.AsValueSlice() {
+				extended := maps.Clone(combination)
+				extended[key] = v
+				next = append(next, extended)
+			}
+		}
+		combinations = next
+	}
+	contexts := make([]*hcl.EvalContext, 0, len(combinations))
+	for _, combination := range combinations {
+		child := ctx.NewChild()
+		child.Variables = combination
+		contexts = append(contexts, child)
+	}
+	return contexts, nil
 }
 
 // A variable is referenced by its bare name, as in docker-bake.hcl. An override takes
@@ -393,8 +509,15 @@ func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
 	} else {
 		ids = make([]string, 0, len(selected))
 		for _, id := range selected {
-			if !slices.Contains(ids, id) {
-				ids = append(ids, id)
+			instances, isMatrix := b.Matrices[id]
+			_, isTarget := b.Targets[id]
+			if !isMatrix || isTarget {
+				instances = []string{id}
+			}
+			for _, instance := range instances {
+				if !slices.Contains(ids, instance) {
+					ids = append(ids, instance)
+				}
 			}
 		}
 	}
