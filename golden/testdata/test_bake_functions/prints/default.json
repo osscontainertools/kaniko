@@ -1,0 +1,13 @@
+{
+  "target": {
+    "app": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:feature-login"
+      ],
+      "build_arg": {
+        "BRANCH": "Login"
+      }
+    }
+  }
+}

@@ -95,8 +95,8 @@ The bakefile is HCL and looks like this:
     }
 
 It is the analogue of a docker-bake.hcl, expressed in kaniko's commands rather
-than buildx's. A docker-bake.hcl will not parse. Functions, groups and
-inherits are not supported.`,
+than buildx's. A docker-bake.hcl will not parse. Groups and inherits are not
+supported.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := logging.Configure(logLevel, logFormat, logTimestamp); err != nil {
