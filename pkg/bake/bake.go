@@ -47,6 +47,8 @@ type Target struct {
 	CacheFrom      []string          `hcl:"cache_from,optional"`
 	CacheTo        []string          `hcl:"cache_to,optional"`
 	BuildArg       map[string]string `hcl:"build_arg,optional"`
+	// The label of the block, which differs from Name for a matrix instance.
+	Block string
 }
 
 type Variable struct {
@@ -57,8 +59,6 @@ type Variable struct {
 
 type Bakefile struct {
 	Targets map[string]Target
-	// The instance names of each matrix target, by its label.
-	Matrices map[string][]string
 }
 
 type ResolvedTarget struct {
@@ -112,7 +112,7 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 		return nil, fmt.Errorf("%s: bakefile defines no targets", path)
 	}
 	ctx := &hcl.EvalContext{Variables: values, Functions: functions}
-	b := &Bakefile{Targets: map[string]Target{}, Matrices: map[string][]string{}}
+	b := &Bakefile{Targets: map[string]Target{}}
 	for _, block := range content.Blocks {
 		label := block.Labels[0]
 		header, body, diags := block.Body.PartialContent(&hcl.BodySchema{
@@ -152,25 +152,15 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 				return nil, diags
 			}
 			t.Name = label
+			t.Block = label
+			if t.Target == "" {
+				t.Target = label
+			}
 			if named {
-				value, diags := name.Expr.Value(instance)
+				diags = gohcl.DecodeExpression(name.Expr, instance, &t.Name)
 				if diags.HasErrors() {
 					return nil, diags
 				}
-				value, err := convert.Convert(value, cty.String)
-				if err != nil {
-					return nil, hcl.Diagnostics{{
-						Severity: hcl.DiagError,
-						Summary:  "Invalid name",
-						Detail:   fmt.Sprintf("The name of a target must be a string: %s.", err),
-						Subject:  name.Range.Ptr(),
-					}}
-				}
-				t.Name = value.AsString()
-				if t.Target == "" {
-					t.Target = label
-				}
-				b.Matrices[label] = append(b.Matrices[label], t.Name)
 			}
 			_, dup := b.Targets[t.Name]
 			if dup {
@@ -509,10 +499,18 @@ func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
 	} else {
 		ids = make([]string, 0, len(selected))
 		for _, id := range selected {
-			instances, isMatrix := b.Matrices[id]
+			instances := []string{id}
 			_, isTarget := b.Targets[id]
-			if !isMatrix || isTarget {
-				instances = []string{id}
+			if !isTarget {
+				var matched []string
+				for _, name := range slices.Sorted(maps.Keys(b.Targets)) {
+					if b.Targets[name].Block == id {
+						matched = append(matched, name)
+					}
+				}
+				if len(matched) > 0 {
+					instances = matched
+				}
 			}
 			for _, instance := range instances {
 				if !slices.Contains(ids, instance) {
@@ -528,16 +526,12 @@ func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
 		if !ok {
 			return nil, fmt.Errorf("unknown target %q", id)
 		}
-		stage := t.Target
-		if stage == "" {
-			stage = id
-		}
 		resolved = append(resolved, ResolvedTarget{
 			ID:             id,
 			Context:        t.Context,
 			ContextSubPath: t.ContextSubPath,
 			Dockerfile:     t.Dockerfile,
-			Stage:          stage,
+			Stage:          t.Target,
 			Destination:    t.Destination,
 			CacheFrom:      t.CacheFrom,
 			CacheTo:        t.CacheTo,
