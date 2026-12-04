@@ -80,7 +80,7 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 	if !ok {
 		return nil, fmt.Errorf("%s: bakefile is not in HCL native syntax", path)
 	}
-	diags = checkTargets(body)
+	diags = checkBlocks(body)
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -116,23 +116,9 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 // A variable is referenced by its bare name, as in docker-bake.hcl. An override takes
 // the type of the default.
 func resolveVariables(declared []Variable, overrides map[string]string) (map[string]cty.Value, error) {
-	var diags hcl.Diagnostics
 	byName := make(map[string]Variable, len(declared))
 	for _, v := range declared {
-		prev, dup := byName[v.Name]
-		if dup {
-			diags = append(diags, &hcl.Diagnostic{
-				Severity: hcl.DiagError,
-				Summary:  "Duplicate variable",
-				Detail:   fmt.Sprintf("Variable %q is already defined at %s.", v.Name, prev.DeclRange),
-				Subject:  v.DeclRange.Ptr(),
-			})
-		} else {
-			byName[v.Name] = v
-		}
-	}
-	if diags.HasErrors() {
-		return nil, diags
+		byName[v.Name] = v
 	}
 	for _, name := range slices.Sorted(maps.Keys(overrides)) {
 		_, known := byName[name]
@@ -169,11 +155,19 @@ func resolveVariables(declared []Variable, overrides map[string]string) (map[str
 		if diags.HasErrors() {
 			return diags
 		}
+		if value.IsNull() {
+			value = cty.StringVal("")
+		}
 		override, overridden := overrides[name]
-		switch {
-		case overridden && (value.IsNull() || value.Type().Equals(cty.String)):
-			value = cty.StringVal(override)
-		case overridden && value.Type().IsPrimitiveType():
+		if overridden && !value.Type().IsPrimitiveType() {
+			return hcl.Diagnostics{{
+				Severity: hcl.DiagError,
+				Summary:  "Invalid variable override",
+				Detail:   fmt.Sprintf("--var cannot set %q, its default is a %s.", name, value.Type().FriendlyName()),
+				Subject:  v.DeclRange.Ptr(),
+			}}
+		}
+		if overridden {
 			converted, err := convert.Convert(cty.StringVal(override), value.Type())
 			if err != nil {
 				return hcl.Diagnostics{{
@@ -184,15 +178,6 @@ func resolveVariables(declared []Variable, overrides map[string]string) (map[str
 				}}
 			}
 			value = converted
-		case overridden:
-			return hcl.Diagnostics{{
-				Severity: hcl.DiagError,
-				Summary:  "Invalid variable override",
-				Detail:   fmt.Sprintf("--var cannot set %q, its default is a %s.", name, value.Type().FriendlyName()),
-				Subject:  v.DeclRange.Ptr(),
-			}}
-		case value.IsNull():
-			value = cty.StringVal("")
 		}
 		values[name] = value
 		return nil
@@ -217,36 +202,39 @@ var bakeHints = map[string]string{
 	"cache-to":   "use cache_to",
 }
 
-func checkTargets(body *hclsyntax.Body) hcl.Diagnostics {
+func checkBlocks(body *hclsyntax.Body) hcl.Diagnostics {
 	var diags hcl.Diagnostics
 	seen := map[string]hcl.Range{}
 	for _, block := range body.Blocks {
-		if block.Type != "target" || len(block.Labels) != 1 {
+		if len(block.Labels) != 1 {
 			continue
 		}
 		name := block.Labels[0]
-		prev, dup := seen[name]
+		key := block.Type + " " + name
+		prev, dup := seen[key]
 		if dup {
 			diags = append(diags, &hcl.Diagnostic{
 				Severity: hcl.DiagError,
-				Summary:  "Duplicate target",
-				Detail:   fmt.Sprintf("Target %q is already defined at %s.", name, prev),
+				Summary:  "Duplicate " + block.Type,
+				Detail:   fmt.Sprintf("%q is already defined at %s.", name, prev),
 				Subject:  block.DefRange().Ptr(),
 			})
 		}
-		seen[name] = block.DefRange()
-		attrs := slices.SortedFunc(maps.Values(block.Body.Attributes), func(a, b *hclsyntax.Attribute) int {
-			return a.NameRange.Start.Byte - b.NameRange.Start.Byte
-		})
-		for _, attr := range attrs {
-			hint, known := bakeHints[attr.Name]
-			if known {
-				diags = append(diags, &hcl.Diagnostic{
-					Severity: hcl.DiagError,
-					Summary:  "Unsupported argument",
-					Detail:   fmt.Sprintf("%q is a docker-bake.hcl key, %s.", attr.Name, hint),
-					Subject:  attr.NameRange.Ptr(),
-				})
+		seen[key] = block.DefRange()
+		if block.Type == "target" {
+			attrs := slices.SortedFunc(maps.Values(block.Body.Attributes), func(a, b *hclsyntax.Attribute) int {
+				return a.NameRange.Start.Byte - b.NameRange.Start.Byte
+			})
+			for _, attr := range attrs {
+				hint, known := bakeHints[attr.Name]
+				if known {
+					diags = append(diags, &hcl.Diagnostic{
+						Severity: hcl.DiagError,
+						Summary:  "Unsupported argument",
+						Detail:   fmt.Sprintf("%q is a docker-bake.hcl key, %s.", attr.Name, hint),
+						Subject:  attr.NameRange.Ptr(),
+					})
+				}
 			}
 		}
 	}
