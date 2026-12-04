@@ -17,6 +17,7 @@ FF_KANIKO_CACHE_IMAGE_INDEX=true
 FF_KANIKO_COPY_EXCLUDE=true
 FF_KANIKO_COPY_KEEP_DEST_OWNER=true
 FF_KANIKO_COPY_LINK=true
+FF_KANIKO_COPY_PARENTS=true
 FF_KANIKO_COPY_SUBDIR_MODE=true
 FF_KANIKO_DEFER_CACHE_PUSH=true
 FF_KANIKO_FAST_SECUREJOIN=true
@@ -26,9 +27,11 @@ FF_KANIKO_FROM_PLATFORM=true
 FF_KANIKO_FROM_PREDEFINED_ARGS=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
 FF_KANIKO_GLOBAL_BUILD_ARGS=true
+FF_KANIKO_IGNORE_CACHE_DIR=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
+FF_KANIKO_MAINTAINER=true
 FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
@@ -42,6 +45,7 @@ FF_KANIKO_RUN_HEREDOC_SCRIPT=true
 FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=true
 FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
+FF_KANIKO_SCOPED_DOCKERIGNORE=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
@@ -168,7 +172,7 @@ Will be deprecated in `v1.30.0`.
 A hardlink in a base image layer or an `ADD`ed tar whose target passes through a symlink into the kaniko directory, for example `escape -> /kaniko` followed by a hardlink to `escape/executor`, links kaniko's own files into the image.
 Set this flag to `true` to skip such a hardlink with a warning instead.
 Defaults to `true`.
-Will be deprecated in `v1.31.0`.
+Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_AS_ROOT`
 
@@ -322,6 +326,7 @@ Will be deprecated in `v1.30.0`.
 A `--cache-dir` that is not a mount lives in the rootfs, so the executor deletes it between stages and bake targets and later stages pull their base images again.
 Set this flag to `true` to treat an existing `--cache-dir` like a mount: it is kept across stages, nothing under it is snapshotted, and base image content at that path is not unpacked.
 Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_IMAGE_STAGES`
 
@@ -574,13 +579,13 @@ Note that for this feature to work the tini binary must be available as `/kaniko
 Defaults to `false`.
 Currently no plans to activate.
 Superseded by [`FF_KANIKO_NATIVE_INIT`](#flag-ff_kaniko_native_init).
-Will be deprecated together with `/kaniko/tini` in `v1.31.0`.
+Will be deprecated together with `/kaniko/tini` in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SCOPED_DOCKERIGNORE`
 
 Scopes `.dockerignore` patterns to the build context. Without it, an absolute path outside the context (such as an intermediate `/kaniko/...` source of a multi-stage `COPY --from`) is matched against the patterns; with an allowlist `.dockerignore` (e.g. `*` then `!keep`) the catch-all wrongly excludes it, dropping it from the layer cache key and serving a stale image when only that file changed. Set this flag to `true` to never match paths outside the context.
 Defaults to `false`.
-Currently no plans to activate.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES`
 
