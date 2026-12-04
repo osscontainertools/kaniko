@@ -45,7 +45,6 @@ FF_KANIKO_RUN_HEREDOC_SCRIPT=true
 FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=true
 FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
-FF_KANIKO_SCOPED_DOCKERIGNORE=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
@@ -585,7 +584,7 @@ Will be deprecated together with `/kaniko/tini` in `v1.30.0`.
 
 Scopes `.dockerignore` patterns to the build context. Without it, an absolute path outside the context (such as an intermediate `/kaniko/...` source of a multi-stage `COPY --from`) is matched against the patterns; with an allowlist `.dockerignore` (e.g. `*` then `!keep`) the catch-all wrongly excludes it, dropping it from the layer cache key and serving a stale image when only that file changed. Set this flag to `true` to never match paths outside the context.
 Defaults to `false`.
-Becomes default in `v1.30.0`.
+Currently no plans to activate.
 
 ## Flag `FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES`
 
