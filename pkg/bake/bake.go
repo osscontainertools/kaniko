@@ -128,65 +128,63 @@ func resolveVariables(declared []Variable, overrides map[string]string) (map[str
 	}
 
 	values := make(map[string]cty.Value, len(byName))
-	visiting := map[string]bool{}
-	var resolve func(name string) hcl.Diagnostics
-	resolve = func(name string) hcl.Diagnostics {
-		v, isVariable := byName[name]
-		_, done := values[name]
-		switch {
-		case !isVariable || done:
-			return nil
-		case visiting[name]:
-			return hcl.Diagnostics{{
+	pending := declared
+	for len(pending) > 0 {
+		var waiting []Variable
+		for _, v := range pending {
+			ready := true
+			for _, traversal := range v.Default.Variables() {
+				_, isVariable := byName[traversal.RootName()]
+				_, done := values[traversal.RootName()]
+				ready = ready && (!isVariable || done)
+			}
+			if ready {
+				value, diags := v.Default.Value(&hcl.EvalContext{Variables: values})
+				if diags.HasErrors() {
+					return nil, diags
+				}
+				if value.IsNull() {
+					value = cty.StringVal("")
+				}
+				override, overridden := overrides[v.Name]
+				if overridden && !value.Type().IsPrimitiveType() {
+					return nil, hcl.Diagnostics{{
+						Severity: hcl.DiagError,
+						Summary:  "Invalid variable override",
+						Detail:   fmt.Sprintf("--var cannot set %q, its default is a %s.", v.Name, value.Type().FriendlyName()),
+						Subject:  v.DeclRange.Ptr(),
+					}}
+				}
+				if overridden {
+					converted, err := convert.Convert(cty.StringVal(override), value.Type())
+					if err != nil {
+						return nil, hcl.Diagnostics{{
+							Severity: hcl.DiagError,
+							Summary:  "Invalid variable override",
+							Detail:   fmt.Sprintf("--var %s=%q is not a %s like the default: %s.", v.Name, override, value.Type().FriendlyName(), err),
+							Subject:  v.DeclRange.Ptr(),
+						}}
+					}
+					value = converted
+				}
+				values[v.Name] = value
+			} else {
+				waiting = append(waiting, v)
+			}
+		}
+		if len(waiting) == len(pending) {
+			names := make([]string, 0, len(waiting))
+			for _, v := range waiting {
+				names = append(names, v.Name)
+			}
+			return nil, hcl.Diagnostics{{
 				Severity: hcl.DiagError,
 				Summary:  "Variable cycle",
-				Detail:   fmt.Sprintf("The default of variable %q depends on itself.", name),
-				Subject:  v.DeclRange.Ptr(),
+				Detail:   fmt.Sprintf("The defaults of %s form a cycle or depend on one.", strings.Join(names, ", ")),
+				Subject:  waiting[0].DeclRange.Ptr(),
 			}}
 		}
-		visiting[name] = true
-		for _, traversal := range v.Default.Variables() {
-			diags := resolve(traversal.RootName())
-			if diags.HasErrors() {
-				return diags
-			}
-		}
-		value, diags := v.Default.Value(&hcl.EvalContext{Variables: values})
-		if diags.HasErrors() {
-			return diags
-		}
-		if value.IsNull() {
-			value = cty.StringVal("")
-		}
-		override, overridden := overrides[name]
-		if overridden && !value.Type().IsPrimitiveType() {
-			return hcl.Diagnostics{{
-				Severity: hcl.DiagError,
-				Summary:  "Invalid variable override",
-				Detail:   fmt.Sprintf("--var cannot set %q, its default is a %s.", name, value.Type().FriendlyName()),
-				Subject:  v.DeclRange.Ptr(),
-			}}
-		}
-		if overridden {
-			converted, err := convert.Convert(cty.StringVal(override), value.Type())
-			if err != nil {
-				return hcl.Diagnostics{{
-					Severity: hcl.DiagError,
-					Summary:  "Invalid variable override",
-					Detail:   fmt.Sprintf("--var %s=%q is not a %s like the default: %s.", name, override, value.Type().FriendlyName(), err),
-					Subject:  v.DeclRange.Ptr(),
-				}}
-			}
-			value = converted
-		}
-		values[name] = value
-		return nil
-	}
-	for _, v := range declared {
-		diags := resolve(v.Name)
-		if diags.HasErrors() {
-			return nil, diags
-		}
+		pending = waiting
 	}
 	return values, nil
 }
