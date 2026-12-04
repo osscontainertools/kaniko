@@ -494,7 +494,6 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 		return fmt.Errorf("getting group id for process: %w", err)
 	}
 	err = cmd.Wait()
-	// a non-zero exit still has its process state, and is worth recording
 	ps := cmd.ProcessState
 	if ps != nil && timing.TracingEnabled() {
 		attrs := []attribute.KeyValue{

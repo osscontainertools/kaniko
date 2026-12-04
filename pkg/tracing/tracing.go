@@ -25,10 +25,13 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -42,7 +45,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/connstats"
-	"github.com/osscontainertools/kaniko/pkg/metrics"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/pkg/version"
@@ -94,9 +96,6 @@ func Init(ctx context.Context, o *config.KanikoOptions) {
 	if strings.HasPrefix(endpoint, "http://") {
 		logrus.Warnf("%s uses plaintext http: spans (including Dockerfile content) are sent unencrypted", EndpointEnv)
 	}
-	// before any transport dials, so every connection is counted
-	connstats.CountBytes()
-	metrics.Enable()
 	dp := &deferredProcessor{}
 	// Deliberately NOT otel.SetTracerProvider: kaniko takes its tracer from
 	// the provider directly, and the global would silently switch on client
@@ -288,6 +287,39 @@ func registryAttrs(s connstats.Stats) []attribute.KeyValue {
 	}
 }
 
+func resourceAttrs() []attribute.KeyValue {
+	var attrs []attribute.KeyValue
+	for prefix, who := range map[string]int{"kaniko.process": syscall.RUSAGE_SELF, "kaniko.children": syscall.RUSAGE_CHILDREN} {
+		var ru syscall.Rusage
+		if syscall.Getrusage(who, &ru) != nil {
+			continue
+		}
+		attrs = append(attrs,
+			attribute.Int64(prefix+".cpu.user_ms", time.Duration(ru.Utime.Nano()).Milliseconds()),
+			attribute.Int64(prefix+".cpu.sys_ms", time.Duration(ru.Stime.Nano()).Milliseconds()),
+			attribute.Int64(prefix+".maxrss_kb", ru.Maxrss),
+		)
+	}
+	// the container's own cgroup under a cgroup namespace
+	for file, keys := range map[string][]string{"memory.events": {"oom", "oom_kill"}, "cpu.stat": {"nr_throttled", "throttled_usec"}} {
+		data, err := os.ReadFile(filepath.Join("/sys/fs/cgroup", file))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			key, value, ok := strings.Cut(line, " ")
+			if !ok || !slices.Contains(keys, key) {
+				continue
+			}
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err == nil {
+				attrs = append(attrs, attribute.Int64("kaniko.cgroup."+strings.TrimSuffix(file, filepath.Ext(file))+"."+key, n))
+			}
+		}
+	}
+	return attrs
+}
+
 func SetPlan(plan string) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -370,8 +402,8 @@ func Shutdown(err error) {
 	}
 	if rootSpan != nil {
 		rootSpan.SetAttributes(registryAttrs(connstats.Snapshot())...)
-		rootSpan.SetAttributes(timing.Int64Attributes(metrics.Totals(nil).Attributes())...)
-		rootSpan.SetAttributes(timing.Int64Attributes(metrics.Resources())...)
+		rootSpan.SetAttributes(timing.CounterTotals()...)
+		rootSpan.SetAttributes(resourceAttrs()...)
 		if err != nil {
 			rootSpan.SetStatus(codes.Error, err.Error())
 		} else {

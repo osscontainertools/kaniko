@@ -19,10 +19,10 @@ package timing
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/osscontainertools/kaniko/pkg/assert"
-	"github.com/osscontainertools/kaniko/pkg/metrics"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -42,10 +42,6 @@ func Scope(category string) (trace.Span, func()) {
 	assert.Assert("timing.scope.container", containerCategories[category], "timing.Scope: %v is not a container category", category)
 	span := start(nil, category)
 	id := span.SpanContext().SpanID()
-	var base metrics.Totals
-	if span.IsRecording() && metrics.Enabled() {
-		base = metrics.Load()
-	}
 	tracerMu.Lock()
 	prev := parentCtx
 	parentCtx = trace.ContextWithSpan(parentCtx, span)
@@ -60,9 +56,6 @@ func Scope(category string) (trace.Span, func()) {
 		}
 		tracerMu.Unlock()
 		assert.Assert("timing.scope.nesting", !first || innermost == id, "timing.Scope: innermost scope is not the span being closed")
-		if first && base != nil {
-			span.SetAttributes(Int64Attributes(base.Attributes())...)
-		}
 		span.End()
 	}
 }
@@ -82,23 +75,6 @@ func AddEvent(name string, attrs ...attribute.KeyValue) {
 	trace.SpanFromContext(ctx).AddEvent(name, trace.WithAttributes(attrs...))
 }
 
-// SetAttributes sets attributes on the innermost Scope span.
-func SetAttributes(attrs ...attribute.KeyValue) {
-	tracerMu.Lock()
-	ctx := parentCtx
-	tracerMu.Unlock()
-	trace.SpanFromContext(ctx).SetAttributes(attrs...)
-}
-
-// Int64Attributes turns counters into attributes under the kaniko. namespace.
-func Int64Attributes(values map[string]int64) []attribute.KeyValue {
-	attrs := make([]attribute.KeyValue, 0, len(values))
-	for k, v := range values {
-		attrs = append(attrs, attribute.Int64("kaniko."+k, v))
-	}
-	return attrs
-}
-
 func TracingEnabled() bool {
 	tracerMu.Lock()
 	defer tracerMu.Unlock()
@@ -106,11 +82,72 @@ func TracingEnabled() bool {
 }
 
 var noSpanCategories = map[string]bool{
-	"Hashing files":                   true,
-	"Walking filesystem with timeout": true,
-	"Walking filesystem with Stat":    true,
-	"Resolving Paths":                 true,
-	"Writing tar file":                true,
+	"Hashing files": true,
+}
+
+var (
+	PathsWalked      atomic.Int64
+	FilesHashed      atomic.Int64
+	BytesHashed      atomic.Int64
+	ExtractedEntries atomic.Int64
+	ExtractedBytes   atomic.Int64
+)
+
+var counters = [...]struct {
+	key   string
+	value *atomic.Int64
+}{
+	{"kaniko.walk.paths", &PathsWalked},
+	{"kaniko.hash.files", &FilesHashed},
+	{"kaniko.hash.bytes", &BytesHashed},
+	{"kaniko.extract.entries", &ExtractedEntries},
+	{"kaniko.extract.bytes", &ExtractedBytes},
+}
+
+func counterAttributes(base [len(counters)]int64) []attribute.KeyValue {
+	var attrs []attribute.KeyValue
+	for i, counter := range counters {
+		d := counter.value.Load() - base[i]
+		if d != 0 {
+			attrs = append(attrs, attribute.Int64(counter.key, d))
+		}
+	}
+	return attrs
+}
+
+func CounterTotals() []attribute.KeyValue {
+	return counterAttributes([len(counters)]int64{})
+}
+
+// Only on the sequential build path, a goroutine running beside the span would be counted in.
+func StartCounted(category string) trace.Span {
+	span := Start(category)
+	if !span.IsRecording() {
+		return span
+	}
+	c := countedSpan{Span: span}
+	for i, counter := range counters {
+		c.base[i] = counter.value.Load()
+	}
+	return c
+}
+
+type countedSpan struct {
+	trace.Span
+	base [len(counters)]int64
+}
+
+func (s countedSpan) End(options ...trace.SpanEndOption) {
+	s.SetAttributes(counterAttributes(s.base)...)
+	s.Span.End(options...)
+}
+
+// SetAttributes sets attributes on the innermost Scope span.
+func SetAttributes(attrs ...attribute.KeyValue) {
+	tracerMu.Lock()
+	ctx := parentCtx
+	tracerMu.Unlock()
+	trace.SpanFromContext(ctx).SetAttributes(attrs...)
 }
 
 var networkCategories = map[string]bool{

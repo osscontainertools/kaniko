@@ -33,7 +33,7 @@ import (
 
 	"github.com/minio/highwayhash"
 	"github.com/osscontainertools/kaniko/pkg/config"
-	"github.com/osscontainertools/kaniko/pkg/metrics"
+	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/sirupsen/logrus"
 	"github.com/zeebo/blake3"
 	"golang.org/x/sys/unix"
@@ -68,7 +68,6 @@ func Hasher() func(string) (string, error) {
 		h.Write([]byte(","))
 		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
 
-		var read int64
 		if fi.Mode().IsRegular() {
 			capability, _ := Lgetxattr(p, "security.capability")
 			if capability != nil {
@@ -82,9 +81,11 @@ func Hasher() func(string) (string, error) {
 			buf := copyBufPool.Get().(*[]byte)
 			defer copyBufPool.Put(buf)
 			// hide f's WriterTo, otherwise CopyBuffer ignores buf
-			if read, err = io.CopyBuffer(h, struct{ io.Reader }{f}, *buf); err != nil {
+			n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf)
+			if err != nil {
 				return "", err
 			}
+			timing.BytesHashed.Add(n)
 		} else if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
 			linkPath, err := os.Readlink(p)
 			if err != nil {
@@ -93,7 +94,7 @@ func Hasher() func(string) (string, error) {
 			h.Write([]byte(linkPath))
 		}
 
-		metrics.SnapshotHash.Add(read, 1)
+		timing.FilesHashed.Add(1)
 		return hex.EncodeToString(h.Sum(nil)), nil
 	}
 	return hasher
@@ -122,7 +123,6 @@ func CacheHasher() func(string) (string, error) {
 		h.Write([]byte(","))
 		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
 
-		var read int64
 		if fi.Mode().IsRegular() {
 			f, err := FSys.Open(p)
 			if err != nil {
@@ -132,7 +132,7 @@ func CacheHasher() func(string) (string, error) {
 			buf := copyBufPool.Get().(*[]byte)
 			defer copyBufPool.Put(buf)
 			// hide f's WriterTo, otherwise CopyBuffer ignores buf
-			if read, err = io.CopyBuffer(h, struct{ io.Reader }{f}, *buf); err != nil {
+			if _, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf); err != nil {
 				return "", err
 			}
 		} else if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
@@ -143,7 +143,6 @@ func CacheHasher() func(string) (string, error) {
 			h.Write([]byte(linkPath))
 		}
 
-		metrics.CacheKeyHash.Add(read, 1)
 		return hex.EncodeToString(h.Sum(nil)), nil
 	}
 	return hasher
@@ -159,7 +158,7 @@ func MtimeHasher() func(string) (string, error) {
 			return "", err
 		}
 		h.Write([]byte(fi.ModTime().String()))
-		metrics.SnapshotHash.Add(0, 1)
+		timing.FilesHashed.Add(1)
 		return hex.EncodeToString(h.Sum(nil)), nil
 	}
 	return hasher
@@ -189,7 +188,7 @@ func RedoHasher() func(string) (string, error) {
 		h.Write([]byte(","))
 		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
 
-		metrics.SnapshotHash.Add(0, 1)
+		timing.FilesHashed.Add(1)
 		return hex.EncodeToString(h.Sum(nil)), nil
 	}
 	return hasher

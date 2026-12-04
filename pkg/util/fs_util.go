@@ -43,7 +43,6 @@ import (
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
-	"github.com/osscontainertools/kaniko/pkg/metrics"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	otiai10Cpy "github.com/otiai10/copy"
 	"github.com/sirupsen/logrus"
@@ -213,7 +212,6 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 		logrus.Tracef("Extracting layer %d", i)
 	}
 
-	start := metrics.Now()
 	r, err := l.Uncompressed()
 	if err != nil {
 		return nil, err
@@ -221,7 +219,6 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 	defer r.Close()
 
 	extractedFiles := []string{}
-	var extractedBytes int64
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -279,8 +276,9 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 		}
 
 		extractedFiles = append(extractedFiles, filepath.Join(root, cleanedName))
-		extractedBytes += hdr.Size
+		timing.ExtractedBytes.Add(hdr.Size)
 	}
+	timing.ExtractedEntries.Add(int64(len(extractedFiles)))
 	if config.FF.VerifyLayerDigest {
 		// the blob digest is only checked once the stream hits EOF, and tar stops at its end-of-archive marker
 		_, err = io.Copy(io.Discard, r)
@@ -288,7 +286,6 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 			return nil, fmt.Errorf("verifying layer %d: %w", i, err)
 		}
 	}
-	metrics.LayerExtract.Observe(start, extractedBytes, int64(len(extractedFiles)))
 	return extractedFiles, nil
 }
 
@@ -1796,8 +1793,6 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 	hashes := map[string]string{}
 	deletedFiles := existingPaths // Make a reference.
 	paths := make([]string, 0)
-	start := metrics.Now()
-	var visited int64
 
 	callback := func(path string, info fs.DirEntry, err error) error {
 		logrus.Tracef("Analyzing path '%s'", path)
@@ -1812,7 +1807,7 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 			}
 			return nil
 		}
-		visited++
+		timing.PathsWalked.Add(1)
 
 		// File is existing on disk, remove it from deleted files.
 		delete(deletedFiles, path)
@@ -1851,7 +1846,6 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 			}
 		}
 	}
-	metrics.SnapshotWalk.Observe(start, 0, visited)
 
 	return foundPaths, hashes, deletedFiles, nil
 }
@@ -1897,8 +1891,6 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo, withDeleted bool)
 		}
 	}
 	timer := timing.Start("Walking filesystem with Stat")
-	start := metrics.Now()
-	var visited int64
 	callback := func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -1910,7 +1902,7 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo, withDeleted bool)
 			}
 			return nil
 		}
-		visited++
+		timing.PathsWalked.Add(1)
 		if fi, err := os.Lstat(path); err == nil {
 			if fiPrevious, ok := existing[path]; ok {
 				// check if file changed
@@ -1932,7 +1924,6 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo, withDeleted bool)
 		return nil, nil, nil, err
 	}
 	timer.End()
-	metrics.SnapshotWalkStat.Observe(start, 0, visited)
 	return fileMap, foundPaths, deleted, nil
 }
 

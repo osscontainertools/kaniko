@@ -68,11 +68,7 @@ func WrapDial(dial DialFunc) DialFunc {
 				break
 			}
 		}
-		cc := &countedConn{Conn: conn}
-		if countBytes.Load() {
-			return &meteredConn{countedConn: cc}, nil
-		}
-		return cc, nil
+		return &countedConn{Conn: conn}, nil
 	}
 }
 
@@ -89,30 +85,16 @@ func (c *countedConn) Close() error {
 	return c.Conn.Close()
 }
 
-// meteredConn counts the bytes on the wire, TLS records and HTTP framing
-// included. Only used once CountBytes has been called.
-type meteredConn struct {
-	*countedConn
-}
-
-func (c *meteredConn) Read(b []byte) (int, error) {
+func (c *countedConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	bytesRead.Add(int64(n))
 	return n, err
 }
 
-func (c *meteredConn) Write(b []byte) (int, error) {
+func (c *countedConn) Write(b []byte) (int, error) {
 	n, err := c.Conn.Write(b)
 	bytesWritten.Add(int64(n))
 	return n, err
-}
-
-var countBytes atomic.Bool
-
-// CountBytes turns on the byte counters of Snapshot. It must run before the
-// first transport dials; telemetry turns it on.
-func CountBytes() {
-	countBytes.Store(true)
 }
 
 // Trace records whether a request reused its connection, how long that
