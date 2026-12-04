@@ -63,7 +63,7 @@ func hashFunc(newHash func() hash.Hash) function.Function {
 }
 
 var (
-	md5Func   = hashFunc(md5.New)
+	md5Func    = hashFunc(md5.New)
 	sha1Func   = hashFunc(sha1.New)
 	sha256Func = hashFunc(sha256.New)
 	sha512Func = hashFunc(sha512.New)
