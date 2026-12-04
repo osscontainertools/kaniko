@@ -1,0 +1,13 @@
+{
+  "target": {
+    "app": {
+      "target": "app",
+      "destination": [
+        "mirror.example.com/app:v1"
+      ],
+      "build_arg": {
+        "VERSION": "v1"
+      }
+    }
+  }
+}

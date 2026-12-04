@@ -29,6 +29,8 @@ import (
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/gohcl"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
+	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/convert"
 )
 
 type Target struct {
@@ -41,6 +43,12 @@ type Target struct {
 	CacheFrom      []string          `hcl:"cache_from,optional"`
 	CacheTo        []string          `hcl:"cache_to,optional"`
 	BuildArg       map[string]string `hcl:"build_arg,optional"`
+}
+
+type Variable struct {
+	Name      string         `hcl:"name,label"`
+	Default   hcl.Expression `hcl:"default,optional"`
+	DeclRange hcl.Range      `hcl:",def_range"`
 }
 
 type Bakefile struct {
@@ -59,7 +67,7 @@ type ResolvedTarget struct {
 	BuildArg       map[string]string `json:"build_arg,omitempty"`
 }
 
-func Parse(path string) (*Bakefile, error) {
+func Parse(path string, vars map[string]string) (*Bakefile, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading bakefile: %w", err)
@@ -76,10 +84,22 @@ func Parse(path string) (*Bakefile, error) {
 	if diags.HasErrors() {
 		return nil, diags
 	}
+	var declared struct {
+		Variables []Variable `hcl:"variable,block"`
+		Remain    hcl.Body   `hcl:",remain"`
+	}
+	diags = gohcl.DecodeBody(body, nil, &declared)
+	if diags.HasErrors() {
+		return nil, diags
+	}
+	values, err := resolveVariables(declared.Variables, vars)
+	if err != nil {
+		return nil, err
+	}
 	var decoded struct {
 		Targets []Target `hcl:"target,block"`
 	}
-	diags = gohcl.DecodeBody(body, nil, &decoded)
+	diags = gohcl.DecodeBody(declared.Remain, &hcl.EvalContext{Variables: values}, &decoded)
 	if diags.HasErrors() {
 		return nil, diags
 	}
@@ -91,6 +111,99 @@ func Parse(path string) (*Bakefile, error) {
 		b.Targets[t.Name] = t
 	}
 	return b, nil
+}
+
+// A variable is referenced by its bare name, as in docker-bake.hcl. An override takes
+// the type of the default.
+func resolveVariables(declared []Variable, overrides map[string]string) (map[string]cty.Value, error) {
+	var diags hcl.Diagnostics
+	byName := make(map[string]Variable, len(declared))
+	for _, v := range declared {
+		prev, dup := byName[v.Name]
+		if dup {
+			diags = append(diags, &hcl.Diagnostic{
+				Severity: hcl.DiagError,
+				Summary:  "Duplicate variable",
+				Detail:   fmt.Sprintf("Variable %q is already defined at %s.", v.Name, prev.DeclRange),
+				Subject:  v.DeclRange.Ptr(),
+			})
+		} else {
+			byName[v.Name] = v
+		}
+	}
+	if diags.HasErrors() {
+		return nil, diags
+	}
+	for _, name := range slices.Sorted(maps.Keys(overrides)) {
+		_, known := byName[name]
+		if !known {
+			return nil, fmt.Errorf("--var %q names no variable in the bakefile", name)
+		}
+	}
+
+	values := make(map[string]cty.Value, len(byName))
+	visiting := map[string]bool{}
+	var resolve func(name string) hcl.Diagnostics
+	resolve = func(name string) hcl.Diagnostics {
+		v, isVariable := byName[name]
+		_, done := values[name]
+		switch {
+		case !isVariable || done:
+			return nil
+		case visiting[name]:
+			return hcl.Diagnostics{{
+				Severity: hcl.DiagError,
+				Summary:  "Variable cycle",
+				Detail:   fmt.Sprintf("The default of variable %q depends on itself.", name),
+				Subject:  v.DeclRange.Ptr(),
+			}}
+		}
+		visiting[name] = true
+		for _, traversal := range v.Default.Variables() {
+			diags := resolve(traversal.RootName())
+			if diags.HasErrors() {
+				return diags
+			}
+		}
+		value, diags := v.Default.Value(&hcl.EvalContext{Variables: values})
+		if diags.HasErrors() {
+			return diags
+		}
+		override, overridden := overrides[name]
+		switch {
+		case overridden && (value.IsNull() || value.Type().Equals(cty.String)):
+			value = cty.StringVal(override)
+		case overridden && value.Type().IsPrimitiveType():
+			converted, err := convert.Convert(cty.StringVal(override), value.Type())
+			if err != nil {
+				return hcl.Diagnostics{{
+					Severity: hcl.DiagError,
+					Summary:  "Invalid variable override",
+					Detail:   fmt.Sprintf("--var %s=%q is not a %s like the default: %s.", name, override, value.Type().FriendlyName(), err),
+					Subject:  v.DeclRange.Ptr(),
+				}}
+			}
+			value = converted
+		case overridden:
+			return hcl.Diagnostics{{
+				Severity: hcl.DiagError,
+				Summary:  "Invalid variable override",
+				Detail:   fmt.Sprintf("--var cannot set %q, its default is a %s.", name, value.Type().FriendlyName()),
+				Subject:  v.DeclRange.Ptr(),
+			}}
+		case value.IsNull():
+			value = cty.StringVal("")
+		}
+		values[name] = value
+		return nil
+	}
+	for _, v := range declared {
+		diags := resolve(v.Name)
+		if diags.HasErrors() {
+			return nil, diags
+		}
+	}
+	return values, nil
 }
 
 // Keys a docker-bake.hcl would use. The bakefile keeps kaniko's own vocabulary, so
@@ -140,8 +253,16 @@ func checkTargets(body *hclsyntax.Body) hcl.Diagnostics {
 	return diags
 }
 
-func Load(path string, selection, set []string) ([]ResolvedTarget, error) {
-	bakefile, err := Parse(path)
+func Load(path string, selection, set, vars []string) ([]ResolvedTarget, error) {
+	values := make(map[string]string, len(vars))
+	for _, v := range vars {
+		name, value, ok := strings.Cut(v, "=")
+		if !ok || name == "" {
+			return nil, fmt.Errorf("invalid --var %q, want <name>=<value>", v)
+		}
+		values[name] = value
+	}
+	bakefile, err := Parse(path, values)
 	if err != nil {
 		return nil, err
 	}

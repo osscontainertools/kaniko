@@ -42,6 +42,7 @@ import (
 	warmercmd "github.com/osscontainertools/kaniko/cmd/warmer/cmd"
 	testbake "github.com/osscontainertools/kaniko/golden/testdata/test_bake"
 	testbakecontextdockerfile "github.com/osscontainertools/kaniko/golden/testdata/test_bake_context_dockerfile"
+	testbakevariables "github.com/osscontainertools/kaniko/golden/testdata/test_bake_variables"
 	testissuemz1126 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1126"
 	testissuemz1128 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1128"
 	testissuemz1133 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1133"
@@ -333,6 +334,7 @@ func TestRun(t *testing.T) {
 var bakeTests = map[string][]types.GoldenTests{
 	"test_bake":                    {testbake.Tests},
 	"test_bake_context_dockerfile": {testbakecontextdockerfile.Tests},
+	"test_bake_variables":          {testbakevariables.Tests},
 	"test_issue_mz1349":            {testissuemz1349.Tests},
 	"test_issue_mz1420":            {testissuemz1420.Tests},
 }
@@ -365,9 +367,9 @@ func TestBake(t *testing.T) {
 							kremote.ResetManifestCache()
 
 							opts := config.KanikoOptions{}
-							var set []string
+							var set, vars []string
 							exec := &cobra.Command{Use: "bake"}
-							cmd.AddBakeFlags(exec, &opts, &set)
+							cmd.AddBakeFlags(exec, &opts, &set, &vars)
 							args := []string{
 								filepath.Join(testDir, "kaniko-bake.hcl"),
 								"--dryrun",
@@ -380,7 +382,7 @@ func TestBake(t *testing.T) {
 							cmd.ValidateFlags(&opts)
 
 							rest := exec.Flags().Args()
-							targets, err := cmd.ConfigureFromBakefile(&opts, rest[0], rest[1:], set)
+							targets, err := cmd.ConfigureFromBakefile(&opts, rest[0], rest[1:], set, vars)
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -418,9 +420,9 @@ func TestBakePrint(t *testing.T) {
 					for _, test := range testSuite.Tests {
 						t.Run(renderCommand(test.Env, test.Args), func(t *testing.T) {
 							opts := config.KanikoOptions{}
-							var set []string
+							var set, vars []string
 							exec := &cobra.Command{Use: "bake"}
-							cmd.AddBakeFlags(exec, &opts, &set)
+							cmd.AddBakeFlags(exec, &opts, &set, &vars)
 							args := []string{
 								filepath.Join(testDir, "kaniko-bake.hcl"),
 								"--dockerfile=" + filepath.Join(testDir, testSuite.Dockerfile),
@@ -432,7 +434,7 @@ func TestBakePrint(t *testing.T) {
 							cmd.ValidateFlags(&opts)
 
 							rest := exec.Flags().Args()
-							targets, err := cmd.ConfigureFromBakefile(&opts, rest[0], rest[1:], set)
+							targets, err := cmd.ConfigureFromBakefile(&opts, rest[0], rest[1:], set, vars)
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -588,9 +590,9 @@ func TestWarmerBake(t *testing.T) {
 							fakeWarmerSources(t, test)
 
 							opts := config.WarmerOptions{}
-							var set []string
+							var set, vars []string
 							exec := &cobra.Command{Use: "bake"}
-							warmercmd.AddWarmerBakeFlags(exec, &opts, &set)
+							warmercmd.AddWarmerBakeFlags(exec, &opts, &set, &vars)
 							args := []string{"--dryrun", filepath.Join(testDir, "kaniko-bake.hcl")}
 							err := exec.ParseFlags(append(args, test.Args...))
 							if err != nil {
@@ -598,7 +600,7 @@ func TestWarmerBake(t *testing.T) {
 							}
 
 							rest := exec.Flags().Args()
-							targets, err := bake.Load(rest[0], rest[1:], set)
+							targets, err := bake.Load(rest[0], rest[1:], set, vars)
 							if err != nil {
 								t.Fatal(err)
 							}

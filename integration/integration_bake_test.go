@@ -65,7 +65,7 @@ func TestBake(t *testing.T) {
 			t.Parallel()
 
 			bakefileDir := bakefileDirs[name]
-			bakefile, err := bake.Parse(filepath.Join(ctxDir, bakefileDir, "kaniko-bake.hcl"))
+			bakefile, err := bake.Parse(filepath.Join(ctxDir, bakefileDir, "kaniko-bake.hcl"), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
