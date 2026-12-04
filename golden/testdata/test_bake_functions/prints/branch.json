@@ -6,7 +6,12 @@
         "registry.example.com/app:feature-signup"
       ],
       "build_arg": {
-        "BRANCH": "Signup"
+        "BRANCH": "Signup",
+        "DATE": "2023-11-14",
+        "DIGEST": "edb9e05af5e2",
+        "FALLBACK": "none",
+        "ID": "cfbff0d1-9375-5685-968c-48ce8b15ae17",
+        "SAFE": "Feature_Signup"
       }
     }
   }

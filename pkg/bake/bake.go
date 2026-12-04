@@ -27,6 +27,8 @@ import (
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/ext/tryfunc"
+	"github.com/hashicorp/hcl/v2/ext/typeexpr"
 	"github.com/hashicorp/hcl/v2/gohcl"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/zclconf/go-cty/cty"
@@ -191,13 +193,17 @@ func resolveVariables(declared []Variable, overrides map[string]string) (map[str
 	return values, nil
 }
 
-// The functions docker-bake.hcl takes from the cty standard library, under the same names.
+// The deterministic functions of a docker-bake.hcl, under the same names.
 var functions = map[string]function.Function{
 	"absolute":               stdlib.AbsoluteFunc,
 	"add":                    stdlib.AddFunc,
 	"and":                    stdlib.AndFunc,
+	"base64decode":           base64DecodeFunc,
+	"base64encode":           base64EncodeFunc,
+	"basename":               basenameFunc,
 	"byteslen":               stdlib.BytesLenFunc,
 	"bytesslice":             stdlib.BytesSliceFunc,
+	"can":                    tryfunc.CanFunc,
 	"ceil":                   stdlib.CeilFunc,
 	"chomp":                  stdlib.ChompFunc,
 	"chunklist":              stdlib.ChunklistFunc,
@@ -206,7 +212,9 @@ var functions = map[string]function.Function{
 	"compact":                stdlib.CompactFunc,
 	"concat":                 stdlib.ConcatFunc,
 	"contains":               stdlib.ContainsFunc,
+	"convert":                typeexpr.ConvertFunc,
 	"csvdecode":              stdlib.CSVDecodeFunc,
+	"dirname":                dirnameFunc,
 	"distinct":               stdlib.DistinctFunc,
 	"divide":                 stdlib.DivideFunc,
 	"element":                stdlib.ElementFunc,
@@ -214,12 +222,15 @@ var functions = map[string]function.Function{
 	"flatten":                stdlib.FlattenFunc,
 	"floor":                  stdlib.FloorFunc,
 	"format":                 stdlib.FormatFunc,
+	"formatdate":             stdlib.FormatDateFunc,
 	"formatlist":             stdlib.FormatListFunc,
+	"formattimestamp":        formatTimestampFunc,
 	"greaterthan":            stdlib.GreaterThanFunc,
 	"greaterthanorequalto":   stdlib.GreaterThanOrEqualToFunc,
 	"hasindex":               stdlib.HasIndexFunc,
 	"indent":                 stdlib.IndentFunc,
 	"index":                  stdlib.IndexFunc,
+	"indexof":                indexOfFunc,
 	"int":                    stdlib.IntFunc,
 	"join":                   stdlib.JoinFunc,
 	"jsondecode":             stdlib.JSONDecodeFunc,
@@ -232,6 +243,7 @@ var functions = map[string]function.Function{
 	"lookup":                 stdlib.LookupFunc,
 	"lower":                  stdlib.LowerFunc,
 	"max":                    stdlib.MaxFunc,
+	"md5":                    md5Func,
 	"merge":                  stdlib.MergeFunc,
 	"min":                    stdlib.MinFunc,
 	"modulo":                 stdlib.ModuloFunc,
@@ -249,12 +261,16 @@ var functions = map[string]function.Function{
 	"replace":                stdlib.ReplaceFunc,
 	"reverse":                stdlib.ReverseFunc,
 	"reverselist":            stdlib.ReverseListFunc,
+	"sanitize":               sanitizeFunc,
 	"sethaselement":          stdlib.SetHasElementFunc,
 	"setintersection":        stdlib.SetIntersectionFunc,
 	"setproduct":             stdlib.SetProductFunc,
 	"setsubtract":            stdlib.SetSubtractFunc,
 	"setsymmetricdifference": stdlib.SetSymmetricDifferenceFunc,
 	"setunion":               stdlib.SetUnionFunc,
+	"sha1":                   sha1Func,
+	"sha256":                 sha256Func,
+	"sha512":                 sha512Func,
 	"signum":                 stdlib.SignumFunc,
 	"slice":                  stdlib.SliceFunc,
 	"sort":                   stdlib.SortFunc,
@@ -268,7 +284,11 @@ var functions = map[string]function.Function{
 	"trimprefix":             stdlib.TrimPrefixFunc,
 	"trimspace":              stdlib.TrimSpaceFunc,
 	"trimsuffix":             stdlib.TrimSuffixFunc,
+	"try":                    tryfunc.TryFunc,
+	"unixtimestampparse":     unixTimestampParseFunc,
 	"upper":                  stdlib.UpperFunc,
+	"urlencode":              urlEncodeFunc,
+	"uuidv5":                 uuidV5Func,
 	"values":                 stdlib.ValuesFunc,
 	"zipmap":                 stdlib.ZipmapFunc,
 }

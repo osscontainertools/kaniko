@@ -105,7 +105,7 @@ target "app" {
 }
 ```
 
-Targets and variable defaults can call functions. The bakefile has the [cty standard library](https://pkg.go.dev/github.com/zclconf/go-cty/cty/function/stdlib) functions of a `docker-bake.hcl`, under the same names: `absolute`, `add`, `and`, `byteslen`, `bytesslice`, `ceil`, `chomp`, `chunklist`, `coalesce`, `coalescelist`, `compact`, `concat`, `contains`, `csvdecode`, `distinct`, `divide`, `element`, `equal`, `flatten`, `floor`, `format`, `formatlist`, `greaterthan`, `greaterthanorequalto`, `hasindex`, `indent`, `index`, `int`, `join`, `jsondecode`, `jsonencode`, `keys`, `length`, `lessthan`, `lessthanorequalto`, `log`, `lookup`, `lower`, `max`, `merge`, `min`, `modulo`, `multiply`, `negate`, `not`, `notequal`, `or`, `parseint`, `pow`, `range`, `regex`, `regex_replace`, `regexall`, `replace`, `reverse`, `reverselist`, `sethaselement`, `setintersection`, `setproduct`, `setsubtract`, `setsymmetricdifference`, `setunion`, `signum`, `slice`, `sort`, `split`, `strlen`, `substr`, `subtract`, `timeadd`, `title`, `trim`, `trimprefix`, `trimspace`, `trimsuffix`, `upper`, `values`, `zipmap`.
+Targets and variable defaults can call the functions of a `docker-bake.hcl`, under the same names, except `bcrypt`, `cidrhost`, `cidrnetmask`, `cidrsubnet`, `cidrsubnets`, `homedir`, `rsadecrypt`, `semvercmp`, `timestamp` and `uuidv4`.
 
 ## Choosing Targets
 
@@ -191,7 +191,7 @@ Name a single target to use them.
 
 ## Relationship to docker-bake.hcl
 
-kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables are overridden with `--var`, not environment variables. Functions outside the cty standard library, `function` blocks, `group`, `inherits`, `matrix` and attestations are not supported.
+kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables are overridden with `--var`, not environment variables. Some functions, `function` blocks, `group`, `inherits`, `matrix` and attestations are not supported.
 
 A buildx bakefile fails with the construct it does not understand named:
 
