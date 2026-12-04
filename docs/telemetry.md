@@ -141,12 +141,12 @@ Never put a tenant, customer or account identifier here. A multi-tenant collecto
 | `kaniko.registry.bytes.read` | bytes read from registry connections, TLS and HTTP framing included |
 | `kaniko.registry.bytes.written` | bytes written to registry connections |
 | `kaniko.num_cpu` | CPUs the machine has |
-| `kaniko.gomaxprocs` | CPUs kaniko may use, which follows the cgroup CPU limit |
+| `kaniko.gomaxprocs` | the `GOMAXPROCS` setting: the cgroup CPU limit by default, or the `GOMAXPROCS` environment variable |
 | `kaniko.process.cpu.user_ms`, `kaniko.process.cpu.sys_ms` | CPU time kaniko itself used |
 | `kaniko.process.maxrss_kb` | peak resident memory of kaniko |
 | `kaniko.children.cpu.user_ms`, `kaniko.children.cpu.sys_ms` | CPU time of all `RUN` processes together |
 | `kaniko.children.maxrss_kb` | peak resident memory of the largest `RUN` process, never below kaniko's own |
-| `kaniko.cgroup.memory.oom`, `kaniko.cgroup.memory.oom_kill` | times the container hit its memory limit, and processes the OOM killer took (cgroup v2) |
+| `kaniko.cgroup.memory.oom`, `kaniko.cgroup.memory.oom_kill` | allocations that failed at the memory limit, and processes the OOM killer took (cgroup v2) |
 | `kaniko.cgroup.cpu.nr_throttled`, `kaniko.cgroup.cpu.throttled_usec` | periods the container was held back by its CPU limit, and for how long (cgroup v2) |
 
 The build span also carries the totals of the [counters](#counters) for the whole run.
