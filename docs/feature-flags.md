@@ -1,10 +1,5 @@
 # Feature Flags
 
-## Lifecycle
-
-A flag that is on by default from the start is removed in the next minor release if it was introduced in patch release `.0` to `.2`, and in the minor release after that otherwise.
-For example, a flag introduced in `v1.29.2` is removed in `v1.30.0`, and one introduced in `v1.29.3` in `v1.31.0`.
-
 ## Profiles
 
 ### Preview
