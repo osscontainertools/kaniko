@@ -83,6 +83,7 @@ type snapShotter interface {
 	Init() error
 	TakeSnapshotFS() (string, []string, []string, error)
 	TakeSnapshot([]string, bool) (string, []string, []string, error)
+	TakeSnapshotDeleted([]string, map[string]struct{}) (string, []string, []string, error)
 	Reset()
 }
 
@@ -745,7 +746,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}()
 
-		if !initSnapshotTaken && !isCacheCommand && (!command.ProvidesFilesToSnapshot() || command.ShouldDetectDeletedFiles()) {
+		marker, isMarker := command.(*commands.RunMarkerCommand)
+		ownDeletes := isMarker && config.FF.NewRunDeletes
+		if !initSnapshotTaken && !isCacheCommand && (!command.ProvidesFilesToSnapshot() || (command.ShouldDetectDeletedFiles() && !ownDeletes)) {
 			// Take initial snapshot if command does not expect to return
 			// a list of files.
 			t := timing.Start("Initial FS snapshot")
@@ -921,7 +924,11 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				}
 			}
 		} else {
-			tarPath, added, whiteouts, err := takeSnapshot(files, command.ShouldDetectDeletedFiles(), opts, snapshotter)
+			var deleted map[string]struct{}
+			if ownDeletes {
+				deleted = marker.Deleted
+			}
+			tarPath, added, whiteouts, err := takeSnapshot(files, command.ShouldDetectDeletedFiles(), deleted, opts, snapshotter)
 			if err != nil {
 				return false, fmt.Errorf("failed to take snapshot: %w", err)
 			}
@@ -1001,7 +1008,7 @@ func WaitCachePushes() {
 	deferredCachePushes = errgroup.Group{}
 }
 
-func takeSnapshot(files []string, shdDelete bool, opts *config.KanikoOptions, snapshotter snapShotter) (string, []string, []string, error) {
+func takeSnapshot(files []string, shdDelete bool, deleted map[string]struct{}, opts *config.KanikoOptions, snapshotter snapShotter) (string, []string, []string, error) {
 	var snapshot string
 	var added, whiteouts []string
 	var err error
@@ -1009,6 +1016,8 @@ func takeSnapshot(files []string, shdDelete bool, opts *config.KanikoOptions, sn
 	t := timing.Start("Snapshotting FS")
 	if files == nil || opts.SingleSnapshot {
 		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotFS()
+	} else if deleted != nil {
+		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotDeleted(files, deleted)
 	} else {
 		snapshot, added, whiteouts, err = snapshotter.TakeSnapshot(files, shdDelete)
 	}

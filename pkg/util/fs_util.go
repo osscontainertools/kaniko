@@ -1877,9 +1877,16 @@ func runChangeFunc(paths []string, changeFunc func(string) (string, bool, error)
 }
 
 // GetFSInfoMap given a directory gets a map of FileInfo for all files
-func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.FileInfo, []string, error) {
+func GetFSInfoMap(dir string, existing map[string]os.FileInfo, withDeleted bool) (map[string]os.FileInfo, []string, map[string]struct{}, error) {
 	fileMap := map[string]os.FileInfo{}
 	foundPaths := []string{}
+	var deleted map[string]struct{}
+	if withDeleted {
+		deleted = make(map[string]struct{}, len(existing))
+		for path := range existing {
+			deleted[path] = struct{}{}
+		}
+	}
 	timer := timing.Start("Walking filesystem with Stat")
 	callback := func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
@@ -1899,6 +1906,7 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.Fi
 					fileMap[path] = fi
 					foundPaths = append(foundPaths, path)
 				}
+				delete(deleted, path)
 			} else {
 				// new path
 				fileMap[path] = fi
@@ -1909,10 +1917,10 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.Fi
 	}
 	err := fs.WalkDir(FSys, dir, callback)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	timer.End()
-	return fileMap, foundPaths, nil
+	return fileMap, foundPaths, deleted, nil
 }
 
 func isSame(fi1, fi2 os.FileInfo) bool {

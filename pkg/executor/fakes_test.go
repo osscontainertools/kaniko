@@ -50,6 +50,10 @@ func (f *fakeSnapShotter) TakeSnapshot(_ []string, _ bool) (string, []string, []
 	return f.tarPath, nil, nil, nil
 }
 
+func (f *fakeSnapShotter) TakeSnapshotDeleted(_ []string, _ map[string]struct{}) (string, []string, []string, error) {
+	return f.tarPath, nil, nil, nil
+}
+
 func (f *fakeSnapShotter) Reset() {}
 
 type MockDockerCommand struct {

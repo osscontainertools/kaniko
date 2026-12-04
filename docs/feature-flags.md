@@ -33,6 +33,7 @@ FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
 FF_KANIKO_NATIVE_INIT=true
+FF_KANIKO_NEW_RUN_DELETES=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PROBE_CREDENTIALS=true
@@ -385,6 +386,13 @@ Will be deprecated in `v1.30.0`.
 
 Kaniko usually runs as PID 1 but does not reap zombie processes or forward signals to `RUN` commands.
 Set this flag to `true` to have kaniko handle both itself, without `/kaniko/tini`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_NEW_RUN_DELETES`
+
+With `--use-new-run`, kaniko scans the whole filesystem before the first `RUN` of a stage, which takes seconds after large cached layers.
+Set this flag to `true` to skip that scan.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
