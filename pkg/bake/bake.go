@@ -18,12 +18,12 @@ package bake
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/hashicorp/hcl/v2"
@@ -59,6 +59,7 @@ type Variable struct {
 
 type Bakefile struct {
 	Targets map[string]Target
+	Groups  map[string][]string
 }
 
 type ResolvedTarget struct {
@@ -102,7 +103,13 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, diags := declared.Remain.Content(&hcl.BodySchema{
+	groups, rest, diags := declared.Remain.PartialContent(&hcl.BodySchema{
+		Blocks: []hcl.BlockHeaderSchema{{Type: "group", LabelNames: []string{"name"}}},
+	})
+	if diags.HasErrors() {
+		return nil, diags
+	}
+	content, diags := rest.Content(&hcl.BodySchema{
 		Blocks: []hcl.BlockHeaderSchema{{Type: "target", LabelNames: []string{"name"}}},
 	})
 	if diags.HasErrors() {
@@ -112,7 +119,17 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 		return nil, fmt.Errorf("%s: bakefile defines no targets", path)
 	}
 	ctx := &hcl.EvalContext{Variables: values, Functions: functions}
-	b := &Bakefile{Targets: map[string]Target{}}
+	b := &Bakefile{Targets: map[string]Target{}, Groups: map[string][]string{}}
+	for _, block := range groups.Blocks {
+		var group struct {
+			Targets []string `hcl:"targets"`
+		}
+		diags = gohcl.DecodeBody(block.Body, ctx, &group)
+		if diags.HasErrors() {
+			return nil, diags
+		}
+		b.Groups[block.Labels[0]] = group.Targets
+	}
 	for _, block := range content.Blocks {
 		label := block.Labels[0]
 		header, body, diags := block.Body.PartialContent(&hcl.BodySchema{
@@ -172,6 +189,19 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 				}}
 			}
 			b.Targets[t.Name] = t
+		}
+	}
+	for _, block := range groups.Blocks {
+		label := block.Labels[0]
+		for _, t := range b.Targets {
+			if t.Name == label || t.Block == label {
+				return nil, hcl.Diagnostics{{
+					Severity: hcl.DiagError,
+					Summary:  "Duplicate name",
+					Detail:   fmt.Sprintf("%q names both a group and a target.", label),
+					Subject:  block.DefRange.Ptr(),
+				}}
+			}
 		}
 	}
 	return b, nil
@@ -489,18 +519,28 @@ func Load(path string, selection, set, vars []string) ([]ResolvedTarget, error) 
 }
 
 func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
+	pending := slices.Sorted(maps.Keys(b.Targets))
+	_, hasDefault := b.Groups["default"]
+	switch {
+	case len(selected) > 0:
+		pending = slices.Clone(selected)
+	case hasDefault:
+		pending = []string{"default"}
+	}
 	var ids []string
-	if len(selected) == 0 {
-		ids = make([]string, 0, len(b.Targets))
-		for id := range b.Targets {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-	} else {
-		ids = make([]string, 0, len(selected))
-		for _, id := range selected {
+	expanded := map[string]bool{}
+	for len(pending) > 0 {
+		id := pending[0]
+		pending = pending[1:]
+		members, isGroup := b.Groups[id]
+		_, isTarget := b.Targets[id]
+		switch {
+		case isGroup && expanded[id]:
+		case isGroup:
+			expanded[id] = true
+			pending = append(slices.Clone(members), pending...)
+		default:
 			instances := []string{id}
-			_, isTarget := b.Targets[id]
 			if !isTarget {
 				var matched []string
 				for _, name := range slices.Sorted(maps.Keys(b.Targets)) {
@@ -518,6 +558,9 @@ func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
 				}
 			}
 		}
+	}
+	if len(ids) == 0 {
+		return nil, errors.New("no targets selected")
 	}
 
 	resolved := make([]ResolvedTarget, 0, len(ids))

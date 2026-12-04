@@ -114,7 +114,8 @@ var bakeCmd = &cobra.Command{
 	Use:   "bake <bakefile> [target...]",
 	Short: "Warm the base images of targets defined in a bakefile",
 	Long: `Warm the base images of targets defined in a bakefile into --cache-dir. Name
-the targets to warm, or omit them to warm all. Each target's dockerfile is parsed
+the targets or groups to warm, or omit them to warm the default group, or all
+targets without one. Each target's dockerfile is parsed
 as a whole, its stage is ignored unless FF_KANIKO_WARMER_EXECUTOR_PARITY is set,
 and so are destination, cache_from and cache_to.`,
 	Args: cobra.MinimumNArgs(1),

@@ -129,7 +129,7 @@ executor bake /workspace/kaniko-bake.hcl app-slim --context /workspace
 
 ## Choosing Targets
 
-With no target named on the command line, every target in the file is built:
+With no target named on the command line, the `default` group is built, or every target in the file if there is none:
 
 ```shell
 executor bake /workspace/kaniko-bake.hcl --context /workspace
@@ -139,6 +139,22 @@ Name targets to build only those:
 
 ```shell
 executor bake /workspace/kaniko-bake.hcl app tools --context /workspace
+```
+
+A group names targets, matrix targets and other groups to build together:
+
+```hcl
+group "default" {
+  targets = ["release"]
+}
+
+group "release" {
+  targets = ["app", "tools"]
+}
+```
+
+```shell
+executor bake /workspace/kaniko-bake.hcl release --context /workspace
 ```
 
 ## Overriding Target Attributes
@@ -211,7 +227,7 @@ Name a single target to use them.
 
 ## Relationship to docker-bake.hcl
 
-kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables are overridden with `--var`, not environment variables. Some functions, `function` blocks, `group`, `inherits` and attestations are not supported.
+kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables are overridden with `--var`, not environment variables. Some functions, `function` blocks, `inherits` and attestations are not supported.
 
 A buildx bakefile fails with the construct it does not understand named:
 
