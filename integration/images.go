@@ -57,6 +57,7 @@ const (
 	ExecutorImageMoved       = "executor-image-moved"
 	ExecutorImageTainted     = "executor-image-tainted"
 	ExecutorImageBakeContext = "executor-image-bake-context"
+	ExecutorImageWarmed      = "executor-image-warmed"
 	AlpineImage              = "alpine-image"
 )
 
@@ -234,6 +235,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_GLOB_CHAR_PATHS=1",
 	"FF_KANIKO_GLOBAL_BUILD_ARGS=1",
 	"FF_KANIKO_HASH_DIR_FRAMING=1",
+	"FF_KANIKO_IGNORE_CACHE_DIR=1",
 	"FF_KANIKO_IMAGE_STAGES=1",
 	"FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY=1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
@@ -342,9 +344,10 @@ var additionalDockerFlagsMap = map[string][]string{
 
 // Override which kaniko executor image to use for a specific test
 var executorImages = map[string]string{
-	"Dockerfile_test_issue_mz444": ExecutorImageMoved,
-	"Dockerfile_test_issue_mz455": ExecutorImageTainted,
-	"Dockerfile_test_issue_mz595": AlpineImage,
+	"Dockerfile_test_issue_mz444":  ExecutorImageMoved,
+	"Dockerfile_test_issue_mz455":  ExecutorImageTainted,
+	"Dockerfile_test_issue_mz595":  AlpineImage,
+	"Dockerfile_test_issue_mz1462": ExecutorImageWarmed,
 }
 
 // Arguments to build Dockerfiles with when building with kaniko
@@ -354,6 +357,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz1201":               {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz824":                {"--cache=true"},
+	"Dockerfile_test_issue_mz1462":               {"--cache=true", "--no-push-cache", "--cache-dir=/plain-cache", "--image-format=oci"},
 	"Dockerfile_test_issue_519":                  {"--target=final_stage,nosquash1,nosquash2"},
 	"Dockerfile_test_issue_mz849":                {"--image-format=docker"},
 	"Dockerfile_test_issue_mz849_dockerv2":       {"--image-format=docker"},
@@ -611,6 +615,17 @@ var diffArgsMap = map[string][]string{
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
 	"Dockerfile_test_arg_secret": checkArgsNotPrinted,
+	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
+		// TestRun has network access, so a wiped cache dir would fall back to the registry.
+		// Planning already hits the cache before any stage runs, so only a hit after the wipe counts.
+		wipe := "Deleting filesystem..."
+		s := "Found sha256:cb64bbe7fa613666c234e1090e91427314ee18ec6420e9426cf4e7f314056813 in local cache"
+		_, afterWipe, found := strings.Cut(string(out), wipe)
+		if !found || !strings.Contains(afterWipe, s) {
+			return fmt.Errorf("output must contain %s after %s", s, wipe)
+		}
+		return nil
+	},
 	"Dockerfile_test_reproducible_mounted_base": func(_ string, out []byte) error {
 		if strings.Contains(string(out), "shared-base: stored") {
 			return fmt.Errorf("output must not contain shared-base: stored")
