@@ -35,10 +35,11 @@ import (
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
-	"github.com/osscontainertools/kaniko/pkg/metrics"
+	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	otiai10Cpy "github.com/otiai10/copy"
 	"github.com/sirupsen/logrus"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 type RunCommand struct {
@@ -483,7 +484,6 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	cmd.Env = append(env, secretEnvs...)
 
 	logrus.Infof("Running: %s", cmd.Args)
-	childStart := metrics.Now()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("starting command: %w", err)
 	}
@@ -495,7 +495,23 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	}
 	err = cmd.Wait()
 	// a non-zero exit still has its process state, and is worth recording
-	metrics.ObserveChild(childStart, cmd.ProcessState)
+	ps := cmd.ProcessState
+	if ps != nil && timing.TracingEnabled() {
+		attrs := []attribute.KeyValue{
+			attribute.Int64("kaniko.run.cpu.user_ms", ps.UserTime().Milliseconds()),
+			attribute.Int64("kaniko.run.cpu.sys_ms", ps.SystemTime().Milliseconds()),
+			attribute.Int("kaniko.run.exit_code", ps.ExitCode()),
+		}
+		ru, ok := ps.SysUsage().(*syscall.Rusage)
+		if ok {
+			attrs = append(attrs,
+				attribute.Int64("kaniko.run.maxrss_kb", ru.Maxrss),
+				attribute.Int64("kaniko.run.io.inblock", ru.Inblock),
+				attribute.Int64("kaniko.run.io.oublock", ru.Oublock),
+			)
+		}
+		timing.SetAttributes(attrs...)
+	}
 	if err != nil {
 		return fmt.Errorf("waiting for process to exit: %w", err)
 	}

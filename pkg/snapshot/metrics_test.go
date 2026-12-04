@@ -20,7 +20,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -49,8 +48,6 @@ func TestSnapshotUnchangedByMetrics(t *testing.T) {
 	original := config.KanikoLayersDir
 	config.KanikoLayersDir = t.TempDir()
 	t.Cleanup(func() { config.KanikoLayersDir = original })
-	// made up front, a new temp dir would change the mtime of a parent in the tar
-	report := filepath.Join(t.TempDir(), "metrics.json")
 
 	take := func() ([]byte, []byte) {
 		// no initial snapshot, so the full scan finds every file changed
@@ -69,11 +66,7 @@ func TestSnapshotUnchangedByMetrics(t *testing.T) {
 	// the tars carry PAX atimes, so let the first reads settle them
 	take()
 	offFull, offListed := take()
-	t.Setenv(metrics.FileEnv, report)
-	metrics.Start()
-	if !metrics.Enabled() {
-		t.Fatal("metrics did not turn on")
-	}
+	metrics.Enable()
 	onFull, onListed := take()
 
 	if !bytes.Equal(offFull, onFull) {
@@ -83,20 +76,11 @@ func TestSnapshotUnchangedByMetrics(t *testing.T) {
 		t.Errorf("listed snapshot tar differs with metrics on:\n%s", diffTars(t, offListed, onListed))
 	}
 
-	metrics.Finish(nil, 0)
-	var out struct {
-		Phases map[string]metrics.Totals `json:"phases"`
-	}
-	if err := json.Unmarshal(readFile(t, report), &out); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"snapshot.scan_full", "snapshot.syncfs", "snapshot.walk", "snapshot.resolve", "snapshot.add", "snapshot.tar"} {
-		if out.Phases[name].Count == 0 {
-			t.Errorf("%s not recorded: %+v", name, out.Phases[name])
+	attrs := metrics.Totals(nil).Attributes()
+	for _, key := range []string{"snapshot.scan_full.count", "snapshot.syncfs.count", "snapshot.walk.count", "snapshot.resolve.count", "snapshot.add.count", "snapshot.tar.count", "snapshot.hash.files", "snapshot.hash.bytes"} {
+		if attrs[key] == 0 {
+			t.Errorf("%s not recorded: %v", key, attrs)
 		}
-	}
-	if hash := out.Phases["snapshot.hash"]; hash.Items == 0 || hash.Bytes == 0 {
-		t.Errorf("snapshot.hash not counted: %+v", hash)
 	}
 }
 

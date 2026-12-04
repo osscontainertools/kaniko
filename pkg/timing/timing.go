@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/osscontainertools/kaniko/pkg/assert"
+	"github.com/osscontainertools/kaniko/pkg/metrics"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
@@ -41,6 +42,10 @@ func Scope(category string) (trace.Span, func()) {
 	assert.Assert("timing.scope.container", containerCategories[category], "timing.Scope: %v is not a container category", category)
 	span := start(nil, category)
 	id := span.SpanContext().SpanID()
+	var base metrics.Totals
+	if span.IsRecording() && metrics.Enabled() {
+		base = metrics.Load()
+	}
 	tracerMu.Lock()
 	prev := parentCtx
 	parentCtx = trace.ContextWithSpan(parentCtx, span)
@@ -55,6 +60,9 @@ func Scope(category string) (trace.Span, func()) {
 		}
 		tracerMu.Unlock()
 		assert.Assert("timing.scope.nesting", !first || innermost == id, "timing.Scope: innermost scope is not the span being closed")
+		if first && base != nil {
+			span.SetAttributes(Int64Attributes(base.Attributes())...)
+		}
 		span.End()
 	}
 }
@@ -72,6 +80,23 @@ func AddEvent(name string, attrs ...attribute.KeyValue) {
 	ctx := parentCtx
 	tracerMu.Unlock()
 	trace.SpanFromContext(ctx).AddEvent(name, trace.WithAttributes(attrs...))
+}
+
+// SetAttributes sets attributes on the innermost Scope span.
+func SetAttributes(attrs ...attribute.KeyValue) {
+	tracerMu.Lock()
+	ctx := parentCtx
+	tracerMu.Unlock()
+	trace.SpanFromContext(ctx).SetAttributes(attrs...)
+}
+
+// Int64Attributes turns counters into attributes under the kaniko. namespace.
+func Int64Attributes(values map[string]int64) []attribute.KeyValue {
+	attrs := make([]attribute.KeyValue, 0, len(values))
+	for k, v := range values {
+		attrs = append(attrs, attribute.Int64("kaniko."+k, v))
+	}
+	return attrs
 }
 
 func TracingEnabled() bool {

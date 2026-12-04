@@ -296,7 +296,6 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 func DeleteFilesystem() error {
 	t := timing.Start("FS Cleaning")
 	defer t.End()
-	defer metrics.FSDelete.Since(metrics.Now())
 	logrus.Info("Deleting filesystem...")
 	return fs.WalkDir(FSys, config.RootDir, func(path string, info fs.DirEntry, err error) error {
 		if err != nil {

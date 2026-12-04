@@ -138,6 +138,19 @@ Never put a tenant, customer or account identifier here. A multi-tenant collecto
 | `kaniko.registry.tls.ms` | time those handshakes took |
 | `kaniko.registry.dial.ms` | time spent opening connections |
 | `kaniko.registry.idle.ms` | total time connections sat idle before being reused |
+| `kaniko.registry.bytes.read` | bytes read from registry connections, TLS and HTTP framing included |
+| `kaniko.registry.bytes.written` | bytes written to registry connections |
+| `kaniko.num_cpu` | CPUs the machine has |
+| `kaniko.gomaxprocs` | CPUs kaniko may use, which follows the cgroup CPU limit |
+| `kaniko.process.cpu.user_ms`, `kaniko.process.cpu.sys_ms` | CPU time kaniko itself used |
+| `kaniko.process.maxrss_kb` | peak resident memory of kaniko |
+| `kaniko.children.cpu.user_ms`, `kaniko.children.cpu.sys_ms` | CPU time of all `RUN` processes together |
+| `kaniko.children.maxrss_kb` | peak resident memory of the largest `RUN` process, never below kaniko's own |
+| `kaniko.cgroup.memory.peak_bytes` | peak memory of the container (cgroup v2 only) |
+| `kaniko.cgroup.memory.oom`, `kaniko.cgroup.memory.oom_kill` | times the container hit its memory limit, and processes the OOM killer took (cgroup v2 only) |
+| `kaniko.cgroup.cpu.nr_throttled`, `kaniko.cgroup.cpu.throttled_ms` | periods the container was held back by its CPU limit, and for how long (cgroup v2 only) |
+
+The build span also carries the totals of the [counters](#counters) for the whole run.
 
 ## Stage spans
 
@@ -160,9 +173,42 @@ Never put a tenant, customer or account identifier here. A multi-tenant collecto
 | `kaniko.cache.key` | cache key for the command (only with `--cache`) |
 | `kaniko.layer.size` | compressed size in bytes of the layer the command added |
 | `kaniko.layer.digest` | digest of that layer, as in the image manifest |
+| `kaniko.run.cpu.user_ms`, `kaniko.run.cpu.sys_ms` | CPU time of the `RUN` process and everything it waited for |
+| `kaniko.run.maxrss_kb` | peak resident memory of the largest process of the `RUN`. Never below kaniko's own, the process starts as a fork of kaniko |
+| `kaniko.run.io.inblock`, `kaniko.run.io.oublock` | blocks the `RUN` read from and wrote to disk |
+| `kaniko.run.exit_code` | exit code of the `RUN` process |
 
 Each [layer hint](layer-hints.md) is a `kaniko.hint` event on the command span, with `kaniko.hint.rule` and `kaniko.hint.message`.
 
 ## Phases
 
 `kaniko.phase` is `network`, `build` or `kaniko`, and follows the span name.
+
+`Snapshotting FS` and `Snapshotting context` spans carry what the snapshot found:
+
+| Attribute | Value |
+| --- | --- |
+| `kaniko.snapshot.files_added` | paths written to the layer |
+| `kaniko.snapshot.whiteouts` | deletions written to the layer (not on `Snapshotting context`) |
+| `kaniko.snapshot.tar_bytes` | size of the uncompressed layer tar |
+
+## Counters
+
+Work done per file is too fine for a span of its own. It is summed into counters instead. The `Stage`, `Command` and other container spans carry what each counter gained while the span was open, and the build span carries the totals. A counter that did not move is left out.
+
+| Counter | What it measures |
+| --- | --- |
+| `cache.key` | computing a command's cache key, hashing `COPY` sources included |
+| `cache.key_hash` | build context files hashed for cache keys |
+| `cache.lookup_hit`, `cache.lookup_miss` | cache lookups that found a layer, and that found none |
+| `snapshot.scan_full` | full filesystem scans; `paths`: changed paths found |
+| `snapshot.syncfs` | syncing the filesystem before a full scan |
+| `snapshot.walk` | filesystem walks; `paths`: paths visited. Includes hashing when the walk checks for changes |
+| `snapshot.walk_stat` | filesystem walks by stat only (`--use-new-run`); `paths`: paths visited |
+| `snapshot.hash` | files hashed to detect changes |
+| `snapshot.resolve` | resolving paths against the ignore list |
+| `snapshot.add` | adding the files a command names to the snapshot; `files`: files added |
+| `snapshot.tar` | writing the layer tar; `entries`: entries written, whiteouts excluded |
+| `layer.extract` | extracting layers; `entries`: tar entries |
+
+Each counter becomes up to four attributes under `kaniko.<counter>`: `.count` (runs), `.ms` (total time), `.bytes` (file content handled) and the item count named in the table (`.paths`, `.files` or `.entries`). `cache.key_hash` and `snapshot.hash` have no timing, only `.bytes` and `.files`.

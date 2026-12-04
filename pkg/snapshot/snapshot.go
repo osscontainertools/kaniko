@@ -63,7 +63,6 @@ func (s *Snapshotter) Init() error {
 	assert.Assert("snapshot.init.layeredmap-set", s.l != nil, "Snapshotter.Init: layered map must be set")
 	assert.Assert("snapshot.init.directory-set", s.directory != "", "Snapshotter.Init: directory must be non-empty")
 	logrus.Info("Initializing snapshotter ...")
-	defer metrics.BeginSnapshot("init").EndSnapshot("", 0, 0)
 	_, _, err := s.scanFullFilesystem()
 	if err != nil {
 		return err

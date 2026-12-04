@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,6 +42,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/connstats"
+	"github.com/osscontainertools/kaniko/pkg/metrics"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/pkg/version"
@@ -92,6 +94,9 @@ func Init(ctx context.Context, o *config.KanikoOptions) {
 	if strings.HasPrefix(endpoint, "http://") {
 		logrus.Warnf("%s uses plaintext http: spans (including Dockerfile content) are sent unencrypted", EndpointEnv)
 	}
+	// before any transport dials, so every connection is counted
+	connstats.CountBytes()
+	metrics.Enable()
 	dp := &deferredProcessor{}
 	// Deliberately NOT otel.SetTracerProvider: kaniko takes its tracer from
 	// the provider directly, and the global would silently switch on client
@@ -278,6 +283,8 @@ func registryAttrs(s connstats.Stats) []attribute.KeyValue {
 		attribute.Int64("kaniko.registry.tls.ms", s.TLSTime.Milliseconds()),
 		attribute.Int64("kaniko.registry.dial.ms", s.DialTime.Milliseconds()),
 		attribute.Int64("kaniko.registry.idle.ms", s.IdleTime.Milliseconds()),
+		attribute.Int64("kaniko.registry.bytes.read", s.BytesRead),
+		attribute.Int64("kaniko.registry.bytes.written", s.BytesWritten),
 	}
 }
 
@@ -310,6 +317,8 @@ func buildAttrs(opts *config.KanikoOptions, dockerfile []byte) []attribute.KeyVa
 		attribute.String("kaniko.dockerfile", opts.DockerfilePath),
 		attribute.String("kaniko.target", target),
 		attribute.String("kaniko.build_id", buildID(opts.DockerfilePath, target, dockerfile)),
+		attribute.Int("kaniko.num_cpu", runtime.NumCPU()),
+		attribute.Int("kaniko.gomaxprocs", runtime.GOMAXPROCS(0)),
 	}
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "FF_KANIKO_") {
@@ -361,6 +370,8 @@ func Shutdown(err error) {
 	}
 	if rootSpan != nil {
 		rootSpan.SetAttributes(registryAttrs(connstats.Snapshot())...)
+		rootSpan.SetAttributes(timing.Int64Attributes(metrics.Totals(nil).Attributes())...)
+		rootSpan.SetAttributes(timing.Int64Attributes(metrics.Resources())...)
 		if err != nil {
 			rootSpan.SetStatus(codes.Error, err.Error())
 		} else {
