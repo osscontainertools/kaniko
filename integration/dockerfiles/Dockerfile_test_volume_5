@@ -1,6 +1,7 @@
 # Files written below a VOLUME path are left out of the image. BuildKit keeps them.
 # Drops /vol/file since v0.4.0.
 # VOLUME puts its path on the ignore list, so the RUN snapshot skips everything below it.
-FROM busybox
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
 VOLUME /vol
 RUN mkdir /vol && echo hi > /vol/file
