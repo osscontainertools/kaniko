@@ -221,7 +221,11 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		srcFile := strings.NewReader(data)
-		err = util.CreateFile(destPath, srcFile, chmod.Apply(0o644), chmod.Apply(0o755), owner)
+		var dirPerm []os.FileMode
+		if kConfig.FF.CopyChmodOnImplicitDirs {
+			dirPerm = append(dirPerm, chmod.Apply(0o755))
+		}
+		err = util.CreateFile(destPath, srcFile, chmod.Apply(0o644), owner, dirPerm...)
 		if err != nil {
 			return fmt.Errorf("creating file: %w", err)
 		}
