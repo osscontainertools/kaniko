@@ -505,18 +505,14 @@ func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
 	} else {
 		ids = make([]string, 0, len(selected))
 		for _, id := range selected {
-			instances := []string{id}
-			_, isTarget := b.Targets[id]
-			if !isTarget {
-				var matched []string
-				for _, name := range slices.Sorted(maps.Keys(b.Targets)) {
-					if b.Targets[name].Block == id {
-						matched = append(matched, name)
-					}
+			var instances []string
+			for _, name := range slices.Sorted(maps.Keys(b.Targets)) {
+				if name == id || b.Targets[name].Block == id {
+					instances = append(instances, name)
 				}
-				if len(matched) > 0 {
-					instances = matched
-				}
+			}
+			if len(instances) == 0 {
+				instances = []string{id}
 			}
 			for _, instance := range instances {
 				if !slices.Contains(ids, instance) {
