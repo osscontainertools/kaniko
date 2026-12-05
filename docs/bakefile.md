@@ -118,7 +118,7 @@ target "app" {
 }
 ```
 
-`matrix` builds one instance of the target for every combination of its lists. Each key is a variable in the instance. `name` gives each instance its own name, which `--set` and `--print` use. An instance builds the stage named after the block unless it sets `target`.
+`matrix` builds one instance of the target for every combination of its lists. Each key is a variable in the instance. `name` gives each instance its own name, which `--set` and `--print` use. An instance name must not be the label of another block. An instance builds the stage named after the block unless it sets `target`.
 
 Naming the block builds all its instances, naming an instance builds only that one:
 
