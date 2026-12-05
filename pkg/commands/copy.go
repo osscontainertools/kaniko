@@ -530,66 +530,50 @@ func ParentsSources(patterns []string, root string) ([]string, []string, error) 
 			if err != nil {
 				return nil, nil, err
 			}
-			// nothing outside the include's leading literal directories can match, the walk starts there.
-			// a CalculateDependencies pattern pivots at the root, without this the walk spans the whole rootfs
 			dirs := strings.Split(include, "/")
 			literal := 0
 			for literal < len(dirs)-1 && !util.ContainsWildcards(dirs[literal:literal+1]) {
 				literal++
 			}
-			prefix := filepath.Join(dirs[:literal]...)
 			for _, b := range bases {
 				rel, err := filepath.Rel(root, b)
 				if err != nil {
 					return nil, nil, err
 				}
-				// a stage resolved on the live rootfs leaves out its mounts, as its snapshot does.
-				// a base that is ignored itself, such as a stage under /kaniko or a mounted context, keeps all
-				honorIgnoreList := !util.CheckIgnoreList(b)
-				var files []string
-				_, err = os.Lstat(filepath.Join(b, prefix))
-				switch {
-				case err == nil:
-					err = filepath.WalkDir(filepath.Join(b, prefix), func(path string, d fs.DirEntry, err error) error {
-						if err != nil {
-							return err
-						}
-						if honorIgnoreList && util.CheckIgnoreList(path) {
-							if d.IsDir() {
-								return filepath.SkipDir
-							}
-							return nil
-						}
-						file, err := filepath.Rel(b, path)
-						if err != nil {
-							return err
-						}
-						files = append(files, file)
+				start := filepath.Join(b, filepath.Join(dirs[:literal]...))
+				err = filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
+					switch {
+					case path == start && errors.Is(err, fs.ErrNotExist):
 						return nil
-					})
+					case err != nil:
+						return err
+					case path == b:
+						return nil
+					}
+					// the mounts on the live rootfs are not part of the stage
+					ignored := root == kConfig.RootDir && util.CheckIgnoreList(path)
+					matched := false
+					file, err := filepath.Rel(b, path)
 					if err != nil {
-						return nil, nil, err
+						return err
 					}
-				case !os.IsNotExist(err):
-					return nil, nil, err
-				}
-				if len(files) > 0 && files[0] == "." {
-					// the base itself
-					files = files[1:]
-				}
-				start := len(kept)
-				// the walk lists a directory's contents right after it, those are copied with it
-				for _, file := range files {
-					if len(kept) == start || !strings.HasPrefix(file, kept[len(kept)-1]+"/") {
-						ok, err := pm.MatchesOrParentMatches(file)
+					if !ignored {
+						matched, err = pm.MatchesOrParentMatches(file)
 						if err != nil {
-							return nil, nil, err
-						}
-						if ok {
-							srcs = append(srcs, filepath.Join(rel, file))
-							kept = append(kept, file)
+							return err
 						}
 					}
+					if matched {
+						srcs = append(srcs, filepath.Join(rel, file))
+						kept = append(kept, file)
+					}
+					if (ignored || matched) && d.IsDir() {
+						return filepath.SkipDir
+					}
+					return nil
+				})
+				if err != nil {
+					return nil, nil, err
 				}
 			}
 		} else {
