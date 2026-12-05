@@ -1706,7 +1706,7 @@ func createParentDirectory(path string, owner *Owner, dirPerm ...os.FileMode) er
 						return err
 					}
 				}
-				// mkdir applies the umask, buildkit applies chmod verbatim.
+				// mkdir applies the umask, chmod to get the mode we were actually asked for
 				if len(dirPerm) > 0 && config.FF.CopyChmodOnImplicitDirs {
 					err = os.Chmod(dir, perm)
 					if err != nil {
