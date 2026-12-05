@@ -985,7 +985,6 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 
 			perm := os.FileMode(0o755)
 			if !useDefaultChmod && config.FF.CopyChmodOnImplicitDirs {
-				// mz507: buildkit applies chmod to implicit dirs verbatim, without the umask.
 				perm = chmod.Apply(fi.Mode())
 			}
 
