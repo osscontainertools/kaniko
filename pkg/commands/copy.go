@@ -530,17 +530,18 @@ func ParentsSources(patterns []string, root string) ([]string, []string, error) 
 			if err != nil {
 				return nil, nil, err
 			}
-			dirs := strings.Split(include, "/")
-			literal := 0
-			for literal < len(dirs)-1 && !util.ContainsWildcards(dirs[literal:literal+1]) {
-				literal++
+			// the walk starts at the directory above the first wildcard
+			prefix := include
+			wildcard := strings.IndexAny(include, "*?[")
+			if wildcard >= 0 {
+				prefix = include[:wildcard]
 			}
 			for _, b := range bases {
 				rel, err := filepath.Rel(root, b)
 				if err != nil {
 					return nil, nil, err
 				}
-				start := filepath.Join(b, filepath.Join(dirs[:literal]...))
+				start := filepath.Join(b, filepath.Dir(prefix))
 				err = filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
 					switch {
 					case path == start && errors.Is(err, fs.ErrNotExist):
@@ -549,26 +550,28 @@ func ParentsSources(patterns []string, root string) ([]string, []string, error) 
 						return err
 					case path == b:
 						return nil
-					}
 					// the mounts on the live rootfs are not part of the stage
-					ignored := root == kConfig.RootDir && util.CheckIgnoreList(path)
-					matched := false
+					case root == kConfig.RootDir && util.CheckIgnoreList(path):
+						if d.IsDir() {
+							return filepath.SkipDir
+						}
+						return nil
+					}
 					file, err := filepath.Rel(b, path)
 					if err != nil {
 						return err
 					}
-					if !ignored {
-						matched, err = pm.MatchesOrParentMatches(file)
-						if err != nil {
-							return err
-						}
+					matched, err := pm.MatchesOrParentMatches(file)
+					if err != nil {
+						return err
 					}
 					if matched {
 						srcs = append(srcs, filepath.Join(rel, file))
 						kept = append(kept, file)
-					}
-					if (ignored || matched) && d.IsDir() {
-						return filepath.SkipDir
+						// a matched directory is copied with its contents
+						if d.IsDir() {
+							return filepath.SkipDir
+						}
 					}
 					return nil
 				})
