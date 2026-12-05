@@ -570,6 +570,9 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_pre_defined_build_args": {"--extra-ignore-file-content=false"},
 	// mz1548: the resolved ARG values are dumped to /out
 	"TestRun/test_Dockerfile_test_issue_mz1548": {"--extra-ignore-file-content=false"},
+	// each matrix instance writes its variant to /variant
+	"TestBake/test_bake_matrix/app-slim": {"--extra-ignore-file-content=false"},
+	"TestBake/test_bake_matrix/app-full": {"--extra-ignore-file-content=false"},
 	// mz511: We delete the builtin file /etc/nsswitch.conf to verify that secrets are persisted
 	// But we discovered a new issue with this. For builtins, buildkit will emit "whiteout" files,
 	// to remember that it was removed, we don't. So we end up with a diff in the resulting image.

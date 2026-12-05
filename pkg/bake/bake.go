@@ -224,12 +224,18 @@ func matrixContexts(ctx *hcl.EvalContext, expr hcl.Expression) ([]*hcl.EvalConte
 	if !value.Type().IsMapType() && !value.Type().IsObjectType() {
 		return nil, invalid("A matrix must be a map of lists.")
 	}
+	if value.IsNull() || !value.IsKnown() {
+		return nil, invalid("A matrix must not be null.")
+	}
 	matrix := value.AsValueMap()
 	combinations := []map[string]cty.Value{{}}
 	for _, key := range slices.Sorted(maps.Keys(matrix)) {
 		list := matrix[key]
 		if !list.Type().IsListType() && !list.Type().IsTupleType() && !list.Type().IsSetType() {
 			return nil, invalid(fmt.Sprintf("The matrix value %q must be a list.", key))
+		}
+		if list.IsNull() || !list.IsKnown() {
+			return nil, invalid(fmt.Sprintf("The matrix value %q must not be null.", key))
 		}
 		if list.LengthInt() == 0 {
 			return nil, invalid(fmt.Sprintf("The matrix value %q is empty.", key))
@@ -533,24 +539,20 @@ func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
 		id := pending[0]
 		pending = pending[1:]
 		members, isGroup := b.Groups[id]
-		_, isTarget := b.Targets[id]
 		switch {
 		case isGroup && expanded[id]:
 		case isGroup:
 			expanded[id] = true
 			pending = append(slices.Clone(members), pending...)
 		default:
-			instances := []string{id}
-			if !isTarget {
-				var matched []string
-				for _, name := range slices.Sorted(maps.Keys(b.Targets)) {
-					if b.Targets[name].Block == id {
-						matched = append(matched, name)
-					}
+			var instances []string
+			for _, name := range slices.Sorted(maps.Keys(b.Targets)) {
+				if name == id || b.Targets[name].Block == id {
+					instances = append(instances, name)
 				}
-				if len(matched) > 0 {
-					instances = matched
-				}
+			}
+			if len(instances) == 0 {
+				instances = []string{id}
 			}
 			for _, instance := range instances {
 				if !slices.Contains(ids, instance) {
