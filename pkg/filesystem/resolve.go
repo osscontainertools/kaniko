@@ -73,7 +73,7 @@ func ResolvePaths(paths []string, wl []util.IgnoreListEntry) ([]string, error) {
 			switch {
 			case os.IsNotExist(e):
 				logrus.Tracef("Symlink path %s, target does not exist", f)
-			case config.FF.SnapshotSymlinkLoops && errors.Is(statErr, syscall.ELOOP):
+			case errors.Is(statErr, syscall.ELOOP):
 				logrus.Tracef("Symlink path %s, target loops", f)
 			default:
 				logrus.Errorf("Couldn't eval %s with link %s", f, link)
