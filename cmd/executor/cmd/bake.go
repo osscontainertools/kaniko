@@ -32,23 +32,25 @@ import (
 
 var (
 	bakeSet   []string
+	bakeVar   []string
 	bakePrint bool
 )
 
 func init() {
-	AddBakeFlags(bakeCmd, opts, &bakeSet)
+	AddBakeFlags(bakeCmd, opts, &bakeSet, &bakeVar)
 	bakeCmd.Flags().BoolVar(&bakePrint, "print", false, "Print the resolved targets as JSON and exit without building")
 	addHiddenFlags(bakeCmd)
 	RootCmd.AddCommand(bakeCmd)
 }
 
-func AddBakeFlags(cmd *cobra.Command, opts *config.KanikoOptions, set *[]string) {
+func AddBakeFlags(cmd *cobra.Command, opts *config.KanikoOptions, set, vars *[]string) {
 	AddSharedBuildFlags(cmd, opts)
 	cmd.Flags().StringArrayVar(set, "set", nil, "Override a bakefile target field: <target>.<field>=<value>. Set it repeatedly for multiple overrides.")
+	cmd.Flags().StringArrayVar(vars, "var", nil, "Set a bakefile variable: <name>=<value>. Set it repeatedly for multiple variables.")
 }
 
-func ConfigureFromBakefile(opts *config.KanikoOptions, path string, selection, set []string) ([]bake.ResolvedTarget, error) {
-	return bake.Load(path, selection, set)
+func ConfigureFromBakefile(opts *config.KanikoOptions, path string, selection, set, vars []string) ([]bake.ResolvedTarget, error) {
+	return bake.Load(path, selection, set, vars)
 }
 
 func ValidateBakeBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget) error {
@@ -93,8 +95,8 @@ The bakefile is HCL and looks like this:
     }
 
 It is the analogue of a docker-bake.hcl, expressed in kaniko's commands rather
-than buildx's. A docker-bake.hcl will not parse. Variables, functions, groups
-and inherits are not supported.`,
+than buildx's. A docker-bake.hcl will not parse. Functions, groups and
+inherits are not supported.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := logging.Configure(logLevel, logFormat, logTimestamp); err != nil {
@@ -108,7 +110,7 @@ and inherits are not supported.`,
 				return err
 			}
 		}
-		targets, err := ConfigureFromBakefile(opts, args[0], args[1:], bakeSet)
+		targets, err := ConfigureFromBakefile(opts, args[0], args[1:], bakeSet, bakeVar)
 		if err != nil {
 			return err
 		}

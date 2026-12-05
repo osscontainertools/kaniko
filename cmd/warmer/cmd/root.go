@@ -42,6 +42,7 @@ var (
 	logFormat    string
 	logTimestamp bool
 	bakeSet      []string
+	bakeVar      []string
 	bakePrint    bool
 )
 
@@ -52,7 +53,7 @@ func init() {
 
 	AddWarmerFlags(RootCmd, opts)
 
-	AddWarmerBakeFlags(bakeCmd, opts, &bakeSet)
+	AddWarmerBakeFlags(bakeCmd, opts, &bakeSet, &bakeVar)
 	bakeCmd.Flags().BoolVar(&bakePrint, "print", false, "Print the resolved targets as JSON and exit without warming")
 	RootCmd.AddCommand(bakeCmd)
 }
@@ -121,7 +122,7 @@ and so are destination, cache_from and cache_to.`,
 		if len(opts.Images) > 0 {
 			return errors.New("--image cannot be used with bake, base images come from the targets' dockerfiles")
 		}
-		targets, err := bake.Load(args[0], args[1:], bakeSet)
+		targets, err := bake.Load(args[0], args[1:], bakeSet, bakeVar)
 		if err != nil {
 			return err
 		}
@@ -148,9 +149,10 @@ and so are destination, cache_from and cache_to.`,
 	},
 }
 
-func AddWarmerBakeFlags(cmd *cobra.Command, opts *config.WarmerOptions, set *[]string) {
+func AddWarmerBakeFlags(cmd *cobra.Command, opts *config.WarmerOptions, set, vars *[]string) {
 	AddSharedWarmerFlags(cmd, opts)
 	cmd.Flags().StringArrayVar(set, "set", nil, "Override a bakefile target field: <target>.<field>=<value>. Set it repeatedly for multiple overrides.")
+	cmd.Flags().StringArrayVar(vars, "var", nil, "Set a bakefile variable: <name>=<value>. Set it repeatedly for multiple variables.")
 }
 
 func WarmTargets(opts *config.WarmerOptions, targets []bake.ResolvedTarget) error {
