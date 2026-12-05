@@ -35,9 +35,11 @@ import (
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	otiai10Cpy "github.com/otiai10/copy"
 	"github.com/sirupsen/logrus"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 type RunCommand struct {
@@ -491,7 +493,25 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	if err != nil {
 		return fmt.Errorf("getting group id for process: %w", err)
 	}
-	if err := cmd.Wait(); err != nil {
+	err = cmd.Wait()
+	ps := cmd.ProcessState
+	if ps != nil && timing.TracingEnabled() {
+		attrs := []attribute.KeyValue{
+			attribute.Int64("kaniko.run.cpu.user_ms", ps.UserTime().Milliseconds()),
+			attribute.Int64("kaniko.run.cpu.sys_ms", ps.SystemTime().Milliseconds()),
+			attribute.Int("kaniko.run.exit_code", ps.ExitCode()),
+		}
+		ru, ok := ps.SysUsage().(*syscall.Rusage)
+		if ok {
+			attrs = append(attrs,
+				attribute.Int64("kaniko.run.maxrss_kb", ru.Maxrss),
+				attribute.Int64("kaniko.run.io.inblock", ru.Inblock),
+				attribute.Int64("kaniko.run.io.oublock", ru.Oublock),
+			)
+		}
+		timing.SetAttributes(attrs...)
+	}
+	if err != nil {
 		return fmt.Errorf("waiting for process to exit: %w", err)
 	}
 

@@ -676,7 +676,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	needsRootFS := unpacked
 
 	if shouldUnpack {
-		t := timing.Start("FS Unpacking")
+		t := timing.StartCounted("FS Unpacking")
 
 		retryFunc := func() error {
 			_, err := getFSFromImage(config.RootDir, s.image, util.ExtractFile)
@@ -695,7 +695,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 	initSnapshotTaken := false
 	if opts.SingleSnapshot {
-		t := timing.Start("Initial FS snapshot")
+		t := timing.StartCounted("Initial FS snapshot")
 		err := snapshotter.Init()
 		t.End()
 		if err != nil {
@@ -751,7 +751,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		if !initSnapshotTaken && !isCacheCommand && (!command.ProvidesFilesToSnapshot() || (command.ShouldDetectDeletedFiles() && !ownDeletes)) {
 			// Take initial snapshot if command does not expect to return
 			// a list of files.
-			t := timing.Start("Initial FS snapshot")
+			t := timing.StartCounted("Initial FS snapshot")
 			err := snapshotter.Init()
 			t.End()
 			if err != nil {
@@ -878,7 +878,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			if layer != nil && (!config.FF.ImageStages || unpacked) {
 				logrus.Infof("Extracting cached layer to filesystem")
-				t := timing.Start("Extracting cached layer")
+				t := timing.StartCounted("Extracting cached layer")
 				_, err = util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
 				t.End()
 				if err != nil {
@@ -1013,13 +1013,23 @@ func takeSnapshot(files []string, shdDelete bool, deleted map[string]struct{}, o
 	var added, whiteouts []string
 	var err error
 
-	t := timing.Start("Snapshotting FS")
+	t := timing.StartCounted("Snapshotting FS")
 	if files == nil || opts.SingleSnapshot {
 		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotFS()
 	} else if deleted != nil {
 		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotDeleted(files, deleted)
 	} else {
 		snapshot, added, whiteouts, err = snapshotter.TakeSnapshot(files, shdDelete)
+	}
+	if err == nil && t.IsRecording() {
+		t.SetAttributes(
+			attribute.Int("kaniko.snapshot.files_added", len(added)),
+			attribute.Int("kaniko.snapshot.whiteouts", len(whiteouts)),
+		)
+		fi, serr := os.Stat(snapshot)
+		if serr == nil {
+			t.SetAttributes(attribute.Int64("kaniko.snapshot.tar_bytes", fi.Size()))
+		}
 	}
 	t.End()
 	return snapshot, added, whiteouts, err
@@ -1943,8 +1953,16 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	if opts.PreserveContext {
 		if len(kanikoStages) > 1 || opts.PreCleanup || opts.Cleanup {
 			logrus.Info("Creating snapshot of build context")
-			t := timing.Start("Snapshotting context")
-			tarball, _, _, err = snapshotter.TakeSnapshotFS()
+			t := timing.StartCounted("Snapshotting context")
+			var added []string
+			tarball, added, _, err = snapshotter.TakeSnapshotFS()
+			if err == nil && t.IsRecording() {
+				t.SetAttributes(attribute.Int("kaniko.snapshot.files_added", len(added)))
+				fi, serr := os.Stat(tarball)
+				if serr == nil {
+					t.SetAttributes(attribute.Int64("kaniko.snapshot.tar_bytes", fi.Size()))
+				}
+			}
 			t.End()
 			if err != nil {
 				return nil, err

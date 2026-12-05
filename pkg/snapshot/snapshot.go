@@ -216,7 +216,9 @@ func (s *Snapshotter) scanFullFilesystem() ([]string, []string, error) {
 			return nil, nil, fmt.Errorf("unexpected file type: %T", dir)
 		}
 
+		t := timing.Start("Syncing filesystem")
 		_, _, errno := syscall.Syscall(unix.SYS_SYNCFS, f.Fd(), 0, 0)
+		t.End()
 		if errno != 0 {
 			return nil, nil, errno
 		}
