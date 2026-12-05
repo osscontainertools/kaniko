@@ -113,6 +113,10 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 	}
 	ctx := &hcl.EvalContext{Variables: values, Functions: functions}
 	b := &Bakefile{Targets: map[string]Target{}}
+	labels := map[string]bool{}
+	for _, block := range content.Blocks {
+		labels[block.Labels[0]] = true
+	}
 	for _, block := range content.Blocks {
 		label := block.Labels[0]
 		header, body, diags := block.Body.PartialContent(&hcl.BodySchema{
@@ -163,7 +167,7 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 				}
 			}
 			_, dup := b.Targets[t.Name]
-			if dup {
+			if dup || (t.Name != label && labels[t.Name]) {
 				return nil, hcl.Diagnostics{{
 					Severity: hcl.DiagError,
 					Summary:  "Duplicate target",
