@@ -19,10 +19,12 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
@@ -533,28 +535,53 @@ func ParentsSources(patterns []string, root string) ([]string, []string, error) 
 			if err != nil {
 				return nil, nil, err
 			}
+			// the walk starts at the directory above the first wildcard or escape
+			prefix := include
+			wildcard := strings.IndexAny(include, "*?[\\")
+			if wildcard >= 0 {
+				prefix = include[:wildcard]
+			}
 			for _, b := range bases {
 				rel, err := filepath.Rel(root, b)
 				if err != nil {
 					return nil, nil, err
 				}
-				files, err := util.RelativeFiles("", b)
-				if err != nil {
-					return nil, nil, err
-				}
-				start := len(kept)
-				// the walk lists a directory's contents right after it, those are copied with it
-				for _, file := range files[1:] {
-					if len(kept) == start || !strings.HasPrefix(file, kept[len(kept)-1]+"/") {
-						ok, err := pm.MatchesOrParentMatches(file)
-						if err != nil {
-							return nil, nil, err
+				start := filepath.Join(b, filepath.Dir(prefix))
+				err = filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
+					switch {
+					case path == start && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)):
+						return nil
+					case err != nil:
+						return err
+					case path == b:
+						return nil
+					// the mounts on the live rootfs are not part of the stage
+					case root == kConfig.RootDir && util.CheckIgnoreList(path):
+						if d.IsDir() {
+							return filepath.SkipDir
 						}
-						if ok {
-							srcs = append(srcs, filepath.Join(rel, file))
-							kept = append(kept, file)
+						return nil
+					}
+					file, err := filepath.Rel(b, path)
+					if err != nil {
+						return err
+					}
+					matched, err := pm.MatchesOrParentMatches(file)
+					if err != nil {
+						return err
+					}
+					if matched {
+						srcs = append(srcs, filepath.Join(rel, file))
+						kept = append(kept, file)
+						// a matched directory is copied with its contents
+						if d.IsDir() {
+							return filepath.SkipDir
 						}
 					}
+					return nil
+				})
+				if err != nil {
+					return nil, nil, err
 				}
 			}
 		} else {

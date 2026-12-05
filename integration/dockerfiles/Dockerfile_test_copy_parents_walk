@@ -1,0 +1,13 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS tree
+RUN mkdir -p /foo.bar /keep && \
+    echo a > /foo.bar/a.txt && \
+    echo node > /node && \
+    echo keep > /keep/keep.txt
+
+# The --parents walk starts at the literal prefix of a wildcard source.
+# A prefix that runs through a regular file matches nothing, so only /keep is copied.
+# An escaped character belongs to the pattern, so foo\.bar matches /foo.bar.
+FROM ${IMAGE_REPO}busybox
+COPY --from=tree --parents /node/cache/*.txt /keep/*.txt /dest1/
+COPY --from=tree --parents /foo\.bar/*.txt /dest2/
