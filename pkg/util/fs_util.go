@@ -831,9 +831,9 @@ func resetFileOwnershipIfNotMatching(path string, newUID, newGID uint32) error {
 }
 
 // CreateFile creates a file at path and copies over contents from the reader
-func CreateFile(path string, reader io.Reader, perm os.FileMode, dirPerm os.FileMode, owner *Owner) error {
+func CreateFile(path string, reader io.Reader, perm os.FileMode, owner *Owner, dirPerm ...os.FileMode) error {
 	// Create directory path if it doesn't exist
-	if err := createParentDirectory(path, owner, dirPerm); err != nil {
+	if err := createParentDirectory(path, owner, dirPerm...); err != nil {
 		return fmt.Errorf("creating parent dir: %w", err)
 	}
 
@@ -879,7 +879,7 @@ func AddVolumePathToIgnoreList(path string) {
 //  1. If <src> is a remote file URL:
 //     - destination will have permissions of 0600 by default if not specified with chmod
 //     - If remote file has HTTP Last-Modified header, we set the mtime of the file to that timestamp
-func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, dirChmod fs.FileMode, checksum digest.Digest) error {
+func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, checksum digest.Digest, dirChmod ...fs.FileMode) error {
 	resp, err := http.Get(rawurl) //nolint:noctx
 	if err != nil {
 		return err
@@ -898,7 +898,7 @@ func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, di
 		body = io.TeeReader(resp.Body, digester.Hash())
 	}
 
-	if err := CreateFile(dest, body, chmod, dirChmod, owner); err != nil {
+	if err := CreateFile(dest, body, chmod, owner, dirChmod...); err != nil {
 		return err
 	}
 
@@ -1018,7 +1018,11 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			// #2594: inode already copied — create a hardlink instead of duplicating content.
 			logrus.Tracef("Creating hardlink %s -> %s", destPath, linkDst)
 			linkOwner := DetermineTargetFileOwnership(fi, owner)
-			if err := createParentDirectory(destPath, &linkOwner, chmod.Apply(0o755)); err != nil {
+			var dirPerm []os.FileMode
+			if config.FF.CopyChmodOnImplicitDirs {
+				dirPerm = append(dirPerm, chmod.Apply(0o755))
+			}
+			if err := createParentDirectory(destPath, &linkOwner, dirPerm...); err != nil {
 				return nil, err
 			}
 			if err := os.Link(linkDst, destPath); err != nil {
@@ -1077,7 +1081,11 @@ func CreateFifo(src, dest string, fi os.FileInfo, context FileContext, owner *Ow
 		return false, nil
 	}
 	fifoOwner := DetermineTargetFileOwnership(fi, owner)
-	if err := createParentDirectory(dest, &fifoOwner, chmod.Apply(0o755)); err != nil {
+	var dirPerm []os.FileMode
+	if config.FF.CopyChmodOnImplicitDirs {
+		dirPerm = append(dirPerm, chmod.Apply(0o755))
+	}
+	if err := createParentDirectory(dest, &fifoOwner, dirPerm...); err != nil {
 		return false, err
 	}
 	if FilepathExists(dest) {
@@ -1247,7 +1255,11 @@ func copyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owne
 		perm = chmod.Apply(fi.Mode())
 	}
 
-	err = CreateFile(dest, srcFile, perm, chmod.Apply(0o755), &fileOwner)
+	var dirPerm []os.FileMode
+	if config.FF.CopyChmodOnImplicitDirs {
+		dirPerm = append(dirPerm, chmod.Apply(0o755))
+	}
+	err = CreateFile(dest, srcFile, perm, &fileOwner, dirPerm...)
 	if err != nil {
 		return false, err
 	}
@@ -1274,7 +1286,7 @@ func CopyFileInternal(src, dest string, _ FileContext) error {
 	stat := fi.Sys().(*syscall.Stat_t)
 	mode := fi.Mode()
 
-	err = CreateFile(dest, srcFile, mode, 0o755, &Owner{UID: stat.Uid, GID: stat.Gid})
+	err = CreateFile(dest, srcFile, mode, &Owner{UID: stat.Uid, GID: stat.Gid})
 	if err != nil {
 		return err
 	}
@@ -1680,7 +1692,7 @@ func CopyTimestamps(src os.FileInfo, dest string) error {
 
 func createParentDirectory(path string, owner *Owner, dirPerm ...os.FileMode) error {
 	perm := os.FileMode(0o755)
-	if len(dirPerm) > 0 && config.FF.CopyChmodOnImplicitDirs {
+	if len(dirPerm) > 0 {
 		perm = dirPerm[0]
 	}
 	baseDir := filepath.Dir(path)
@@ -1707,7 +1719,7 @@ func createParentDirectory(path string, owner *Owner, dirPerm ...os.FileMode) er
 					}
 				}
 				// mkdir applies the umask, chmod to get the mode we were actually asked for
-				if len(dirPerm) > 0 && config.FF.CopyChmodOnImplicitDirs {
+				if len(dirPerm) > 0 {
 					err = os.Chmod(dir, perm)
 					if err != nil {
 						return err
