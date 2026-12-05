@@ -879,7 +879,7 @@ func AddVolumePathToIgnoreList(path string) {
 //  1. If <src> is a remote file URL:
 //     - destination will have permissions of 0600 by default if not specified with chmod
 //     - If remote file has HTTP Last-Modified header, we set the mtime of the file to that timestamp
-func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, checksum digest.Digest) error {
+func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, dirChmod fs.FileMode, checksum digest.Digest) error {
 	resp, err := http.Get(rawurl) //nolint:noctx
 	if err != nil {
 		return err
@@ -898,7 +898,7 @@ func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, ch
 		body = io.TeeReader(resp.Body, digester.Hash())
 	}
 
-	if err := CreateFile(dest, body, chmod, 0o755, owner); err != nil {
+	if err := CreateFile(dest, body, chmod, dirChmod, owner); err != nil {
 		return err
 	}
 
@@ -985,13 +985,8 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 
 			perm := os.FileMode(0o755)
 			if !useDefaultChmod && config.FF.CopyChmodOnImplicitDirs {
-				// mz507: Here we want to implement chmod on implicit dirs to be
-				// compatible with buildkit. buildkit's mkdir does not whiteout the umask.
-				// As ours does we have to apply the umask here beforehand.
-				old := syscall.Umask(0)
-				syscall.Umask(old)
-				umask := os.FileMode(old)
-				perm = chmod.Apply(fi.Mode()) & ^umask
+				// mz507: buildkit applies chmod to implicit dirs verbatim, without the umask.
+				perm = chmod.Apply(fi.Mode())
 			}
 
 			if err := MkdirAllWithPermissions(destPath, perm, DetermineTargetFileOwnership(fi, owner), keepDestOwner); err != nil {
@@ -1708,6 +1703,13 @@ func createParentDirectory(path string, owner *Owner, dirPerm ...os.FileMode) er
 				}
 				if owner != nil {
 					err = os.Chown(dir, int(owner.UID), int(owner.GID))
+					if err != nil {
+						return err
+					}
+				}
+				// mkdir applies the umask, buildkit applies chmod verbatim.
+				if len(dirPerm) > 0 && config.FF.CopyChmodOnImplicitDirs {
+					err = os.Chmod(dir, perm)
 					if err != nil {
 						return err
 					}

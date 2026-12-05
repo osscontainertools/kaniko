@@ -150,7 +150,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			cached := false
 			if kConfig.FF.CacheAddSources && a.addCacheDir != "" && checksum != "" && checksum.Algorithm() == digest.SHA256 {
 				cachePath := addcache.Path(a.addCacheDir, checksum)
-				err = copyCachedSource(cachePath, download, owner, chmod.Apply(0o600), checksum)
+				err = copyCachedSource(cachePath, download, owner, chmod.Apply(0o600), chmod.Apply(0o755), checksum)
 				if errors.Is(err, fs.ErrNotExist) {
 					logrus.Debugf("No cached ADD source for %s", src)
 				} else if err != nil {
@@ -161,7 +161,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				}
 			}
 			if !cached {
-				err = util.DownloadFileToDest(src, download, owner, chmod.Apply(0o600), checksum)
+				err = util.DownloadFileToDest(src, download, owner, chmod.Apply(0o600), chmod.Apply(0o755), checksum)
 				if err != nil {
 					return fmt.Errorf("downloading remote source file: %w", err)
 				}
@@ -294,14 +294,14 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	return nil
 }
 
-func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, checksum digest.Digest) error {
+func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, dirPerm os.FileMode, checksum digest.Digest) error {
 	f, err := util.FSys.Open(src)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	digester := digest.Canonical.Digester()
-	if err := util.CreateFile(dest, io.TeeReader(f, digester.Hash()), perm, 0o755, owner); err != nil {
+	if err := util.CreateFile(dest, io.TeeReader(f, digester.Hash()), perm, dirPerm, owner); err != nil {
 		return err
 	}
 	got := digester.Digest()
