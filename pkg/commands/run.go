@@ -35,6 +35,7 @@ import (
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	otiai10Cpy "github.com/otiai10/copy"
@@ -110,6 +111,19 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 				defer assignIfNil(&reterr, func() error {
 					return swapDir(m.Target, cacheDir)
 				})
+				if kConfig.FF.LayerHints && filepath.Clean(m.Target) == "/var/cache/apk" {
+					mount, err := filepath.EvalSymlinks(m.Target)
+					if err != nil {
+						return err
+					}
+					apkCache, err := filepath.EvalSymlinks(filepath.Join(kConfig.RootDir, "etc/apk/cache"))
+					switch {
+					case err != nil && !errors.Is(err, os.ErrNotExist):
+						logrus.Warnf("checking apk cache location: %v", err)
+					case apkCache != mount:
+						hint.Report(hint.RunApkCacheMount, "cache mount at /var/cache/apk only keeps the package index, use RUN --mount=type=cache,target=/etc/apk/cache")
+					}
+				}
 				if m.Mode != nil {
 					err = os.Chmod(m.Target, os.FileMode(*m.Mode))
 					if err != nil {
