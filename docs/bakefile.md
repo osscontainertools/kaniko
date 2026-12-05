@@ -93,6 +93,40 @@ executor bake /workspace/kaniko-bake.hcl \
 
 The value takes the type of the default, so a variable with `default = 3` only accepts numbers. A variable whose default is a list or map cannot be set. Environment variables are not read.
 
+## Functions
+
+```hcl
+variable "BRANCH" {
+  default = "main"
+}
+
+target "app" {
+  destination = [format("registry.example.com/app:%s", lower(replace(BRANCH, "/", "-")))]
+}
+```
+
+Targets and variable defaults can call the functions of a `docker-bake.hcl`, under the same names, except `bcrypt`, `cidrhost`, `cidrnetmask`, `cidrsubnet`, `cidrsubnets`, `homedir`, `rsadecrypt`, `semvercmp`, `timestamp` and `uuidv4`.
+
+## Matrix
+
+```hcl
+target "app" {
+  name   = "app-${variant}"
+  matrix = { variant = ["slim", "full"] }
+  destination = ["registry.example.com/app:${variant}"]
+  build_arg   = { VARIANT = variant }
+}
+```
+
+`matrix` builds one instance of the target for every combination of its lists. Each key is a variable in the instance. `name` gives each instance its own name, which `--set` and `--print` use. An instance builds the stage named after the block unless it sets `target`.
+
+Naming the block builds all its instances, naming an instance builds only that one:
+
+```shell
+executor bake /workspace/kaniko-bake.hcl app --context /workspace
+executor bake /workspace/kaniko-bake.hcl app-slim --context /workspace
+```
+
 ## Choosing Targets
 
 With no target named on the command line, every target in the file is built:
@@ -177,7 +211,7 @@ Name a single target to use them.
 
 ## Relationship to docker-bake.hcl
 
-kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables are overridden with `--var`, not environment variables. Functions, `group`, `inherits`, `matrix` and attestations are not supported.
+kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables are overridden with `--var`, not environment variables. Some functions, `function` blocks, `group`, `inherits` and attestations are not supported.
 
 A buildx bakefile fails with the construct it does not understand named:
 
