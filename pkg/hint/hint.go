@@ -31,6 +31,8 @@ type Rule string
 const (
 	SnapshotCacheDir Rule = "SnapshotCacheDir"
 	SnapshotVCSDir   Rule = "SnapshotVCSDir"
+	RunApkCacheMount Rule = "RunApkCacheMount"
+	WorkdirIgnored   Rule = "WorkdirIgnored"
 )
 
 var ignoredHints map[Rule]struct{}

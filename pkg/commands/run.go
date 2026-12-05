@@ -35,6 +35,7 @@ import (
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	otiai10Cpy "github.com/otiai10/copy"
 	"github.com/sirupsen/logrus"
@@ -81,6 +82,12 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 			switch {
 			// https://docs.docker.com/reference/dockerfile/#run---mounttypecache
 			case m.Type == instructions.MountTypeCache:
+				if kConfig.FF.LayerHints && filepath.Clean(m.Target) == "/var/cache/apk" {
+					_, err := os.Stat(filepath.Join(kConfig.RootDir, "etc/apk/cache"))
+					if errors.Is(err, os.ErrNotExist) {
+						hint.Report(hint.RunApkCacheMount, "cache mount at /var/cache/apk only keeps the package index, use RUN --mount=type=cache,target=/etc/apk/cache")
+					}
+				}
 				cacheId := m.CacheID
 				if cacheId == "" {
 					cacheId = filepath.Clean(m.Target)
