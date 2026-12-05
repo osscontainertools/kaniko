@@ -2,6 +2,7 @@
 # Fails with EvalSymlinks: too many links on v1.28.5.
 # The second ln follows /rl/p into the directory and creates /rl/target/target -> target.
 # ResolvePaths evaluates every changed path to add its target, and the loop aborts the snapshot.
-FROM busybox
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
 RUN mkdir -p /rl/target && ln -s target /rl/p
 RUN ln -s target /rl/p
