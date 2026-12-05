@@ -554,6 +554,8 @@ var diffArgsMap = map[string][]string{
 	// mz922: buildkit gives the implicitly created destination directory the mode that was
 	// requested, we subtract the umask from it, so /dir777 ends up 0755 instead of 0777.
 	"TestRun/test_Dockerfile_test_copyadd_chmod": {"--extra-ignore-files=dir777/"},
+	// buildkit leaves files copied over identical ones out of the layer, we write them again.
+	"TestRun/test_Dockerfile_test_issue_mz1121": {"--extra-ignore-files=root/.pyenv/lib/python,root/.pyenv/lib/os.py", "--extra-ignore-layer-length-mismatch"},
 	// `COPY --from` touches the atime of copied files, so two builds differ in it.
 	// diffoci only honors --ignore-file-atime together with --ignore-file-ctime.
 	"TestWarmer/test_warmer_Dockerfile_test_issue_mz1212":        {"--ignore-file-atime", "--ignore-file-ctime"},
