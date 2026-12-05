@@ -19,6 +19,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -542,11 +543,30 @@ func ParentsSources(patterns []string, root string) ([]string, []string, error) 
 				if err != nil {
 					return nil, nil, err
 				}
+				// a stage resolved on the live rootfs leaves out its mounts, as its snapshot does.
+				// a base that is ignored itself, such as a stage under /kaniko or a mounted context, keeps all
+				honorIgnoreList := !util.CheckIgnoreList(b)
 				var files []string
 				_, err = os.Lstat(filepath.Join(b, prefix))
 				switch {
 				case err == nil:
-					files, err = util.RelativeFiles(prefix, b)
+					err = filepath.WalkDir(filepath.Join(b, prefix), func(path string, d fs.DirEntry, err error) error {
+						if err != nil {
+							return err
+						}
+						if honorIgnoreList && util.CheckIgnoreList(path) {
+							if d.IsDir() {
+								return filepath.SkipDir
+							}
+							return nil
+						}
+						file, err := filepath.Rel(b, path)
+						if err != nil {
+							return err
+						}
+						files = append(files, file)
+						return nil
+					})
 					if err != nil {
 						return nil, nil, err
 					}
