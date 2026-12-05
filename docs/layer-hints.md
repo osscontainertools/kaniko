@@ -4,6 +4,7 @@
 | --- | --- |
 | `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists` |
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
+| `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 
 | Hint | Reported when |
 | --- | --- |

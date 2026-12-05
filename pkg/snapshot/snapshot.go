@@ -160,6 +160,10 @@ func (s *Snapshotter) takeSnapshot(files []string, shdCheckDelete bool, deletedF
 	return f.Name(), filesToAdd, filesToWhiteout, nil
 }
 
+func (s *Snapshotter) Unchanged(files []string) []string {
+	return s.l.Unchanged(files)
+}
+
 // TakeSnapshotFS takes a snapshot of the filesystem, avoiding directories in the ignorelist, and creates
 // a tarball of the changed files. Returns the tarball path and the files added and whited out.
 func (s *Snapshotter) TakeSnapshotFS() (string, []string, []string, error) {
@@ -216,7 +220,9 @@ func (s *Snapshotter) scanFullFilesystem() ([]string, []string, error) {
 			return nil, nil, fmt.Errorf("unexpected file type: %T", dir)
 		}
 
+		t := timing.Start("Syncing filesystem")
 		_, _, errno := syscall.Syscall(unix.SYS_SYNCFS, f.Fd(), 0, 0)
+		t.End()
 		if errno != 0 {
 			return nil, nil, errno
 		}

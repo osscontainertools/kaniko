@@ -108,6 +108,20 @@ func (l *LayeredMap) GetCurrentPaths() map[string]struct{} {
 	return paths
 }
 
+// currentImage holds the hashes from before the current layer until the next Snapshot().
+func (l *LayeredMap) Unchanged(files []string) []string {
+	assert.Assert("layeredmap.unchanged-after-snapshot", len(l.adds) > 0, "LayeredMap.Unchanged called before Snapshot()")
+	added := l.adds[len(l.adds)-1]
+	var unchanged []string
+	for _, f := range files {
+		oldV, ok := l.currentImage[f]
+		if ok && oldV == added[f] {
+			unchanged = append(unchanged, f)
+		}
+	}
+	return unchanged
+}
+
 // AddDelete will delete the specific files in the current layer.
 func (l *LayeredMap) AddDelete(s string) error {
 	// A layer must exist before files can be deleted.
