@@ -359,7 +359,8 @@ Will be deprecated in `v1.30.0`.
 ## Flag `FF_KANIKO_LITERAL_PATH_PREFIX`
 
 A build context at `/`, or at a path with glob characters such as `/ctx[1]`, ignores the `.dockerignore` when `COPY` copies a directory.
-Set this flag to `true` to apply the `.dockerignore`. Glob characters in `--ignore-path` then match only themselves.
+A `VOLUME` with glob characters, such as `/data[1]`, leaves files under `/data1` out of the image.
+Set this flag to `true` to apply the `.dockerignore`. Glob characters in `VOLUME` and `--ignore-path` then match only themselves.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
