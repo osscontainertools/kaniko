@@ -24,6 +24,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
@@ -530,9 +531,9 @@ func ParentsSources(patterns []string, root string) ([]string, []string, error) 
 			if err != nil {
 				return nil, nil, err
 			}
-			// the walk starts at the directory above the first wildcard
+			// the walk starts at the directory above the first wildcard or escape
 			prefix := include
-			wildcard := strings.IndexAny(include, "*?[")
+			wildcard := strings.IndexAny(include, "*?[\\")
 			if wildcard >= 0 {
 				prefix = include[:wildcard]
 			}
@@ -544,7 +545,7 @@ func ParentsSources(patterns []string, root string) ([]string, []string, error) 
 				start := filepath.Join(b, filepath.Dir(prefix))
 				err = filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
 					switch {
-					case path == start && errors.Is(err, fs.ErrNotExist):
+					case path == start && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)):
 						return nil
 					case err != nil:
 						return err
