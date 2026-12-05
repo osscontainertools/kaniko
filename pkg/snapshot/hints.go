@@ -49,6 +49,13 @@ var (
 		SourceImage:   "copy a narrower path",
 		SourceRun:     "use RUN --mount=type=cache or remove it in the same RUN",
 	}
+	apkAdvice = advice{
+		SourceUnknown: "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceContext: "exclude it in .dockerignore",
+		SourceStage:   "remove it in that stage or copy a narrower path",
+		SourceImage:   "copy a narrower path",
+		SourceRun:     "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+	}
 	gitAdvice = advice{
 		SourceUnknown: "exclude it in .dockerignore for COPY, use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
 		SourceContext: "exclude it in .dockerignore",
@@ -84,7 +91,8 @@ var pathRules = []pathRule{
 	{hint.SnapshotCacheDir, "/usr/local/cargo/registry/", true, cacheAdvice},
 	{hint.SnapshotCacheDir, "/var/cache/apt/archives/", true, cacheAdvice},
 	{hint.SnapshotCacheDir, "/var/lib/apt/lists/", true, cacheAdvice},
-	{hint.SnapshotCacheDir, "/var/cache/apk/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/cache/apk/", true, apkAdvice},
+	{hint.SnapshotCacheDir, "/etc/apk/cache/", true, apkAdvice},
 	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
 	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice},
 	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
