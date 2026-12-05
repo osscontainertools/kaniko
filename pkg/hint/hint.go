@@ -29,8 +29,9 @@ import (
 type Rule string
 
 const (
-	SnapshotCacheDir Rule = "SnapshotCacheDir"
-	SnapshotVCSDir   Rule = "SnapshotVCSDir"
+	SnapshotCacheDir  Rule = "SnapshotCacheDir"
+	SnapshotVCSDir    Rule = "SnapshotVCSDir"
+	SnapshotUnchanged Rule = "SnapshotUnchanged"
 )
 
 var ignoredHints map[Rule]struct{}
