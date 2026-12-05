@@ -1,9 +1,16 @@
 FROM debian:13.7 AS vcs
 RUN mkdir -p /src/.svn && echo db > /src/.svn/wc.db
 
-FROM debian:13.7
+FROM debian:13.7 AS common
+RUN mkdir -p /root/.pyenv/lib && echo python > /root/.pyenv/lib/python && echo stdlib > /root/.pyenv/lib/os.py
+
+FROM common AS build
+RUN echo pkg > /root/.pyenv/lib/pkg.py
+
+FROM common
 RUN mkdir -p /var/lib/apt/lists && echo packages > /var/lib/apt/lists/deb.debian.org_debian_dists_trixie_InRelease
 RUN mkdir -p /root/.cache/pip/http && echo wheel > /root/.cache/pip/http/wheel
 RUN mkdir -p /src/.git && echo ref > /src/.git/HEAD
 RUN mkdir -p /src/.hg && echo store > /src/.hg/requires
 COPY --from=vcs /src /copied
+COPY --from=build /root/.pyenv /root/.pyenv
