@@ -50,6 +50,7 @@ FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
+FF_KANIKO_UNPACK_XZ=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
 FF_KANIKO_WARMER_EXECUTOR_PARITY=true
 FF_KANIKO_WARMER_FAIL_ON_ERROR=true
@@ -65,7 +66,6 @@ FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
-FF_KANIKO_UNPACK_XZ=true
 ```
 
 ## Flag `FF_KANIKO_ADD_CHECKSUM`
@@ -661,7 +661,7 @@ Becomes default in `v1.30.0`.
 `ADD` extracts a local tar archive, and docker recognises xz among the compression formats it accepts. kaniko detects xz but does not decompress it, so `ADD archive.tar.xz` fails with `unsupported compression algorithm`.
 Set this flag to `true` to extract xz archives.
 Defaults to `false`.
-Currently no plans to activate.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_UNPACK_ZSTD`
 
