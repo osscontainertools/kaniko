@@ -1,0 +1,9 @@
+# mz922: COPY and ADD --chmod lose the umask bits on implicit parent directories.
+# /c and /c/d end up 0755 instead of 0777 on main@5cd944afe with FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS.
+# The file copy creates parents with mkdir, which applies the umask, and the directory copy subtracts it on purpose.
+# ADD from a URL creates its parents with a fixed 0755.
+FROM busybox
+COPY --chmod=0777 context/foo /c/d/foo
+COPY --chmod=0666 context/foo /e/foo
+COPY --chmod=0777 context/qux /a/b/
+ADD --chmod=0644 https://raw.githubusercontent.com/osscontainertools/kaniko/main/README.md /ad/x/readme
