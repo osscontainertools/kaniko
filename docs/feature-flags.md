@@ -66,7 +66,7 @@ FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
-FF_KANIKO_VOLUME_KEEP_CONTENTS=true
+FF_KANIKO_SNAPSHOT_VOLUMES=true
 ```
 
 ## Flag `FF_KANIKO_ADD_CHECKSUM`
@@ -651,6 +651,13 @@ With `--cache`, a `COPY` served from the cache after an uncached `RUN` has its f
 Set this flag to `true` to store them once. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_SNAPSHOT_VOLUMES`
+
+Files that a build step writes below a `VOLUME` path are left out of the image, as with the legacy docker builder.
+Set this flag to `true` to keep these files, as [BuildKit does](https://docs.docker.com/reference/dockerfile/#notes-about-specifying-volumes).
+Defaults to `false`.
+Currently no plans to activate.
+
 ## Flag `FF_KANIKO_STRICT_WHITEOUTS`
 
 `COPY --from=<image>` and `RUN --mount=from=<image>` ignore the whiteouts in the image's layers, so files deleted in a later layer are still there. A layer entry named `.wh.`, `.wh..` or `.wh...` removes the directory that holds it or that directory's parent.
@@ -685,13 +692,6 @@ Layer extraction stops at the tar end-of-archive marker and never reads the blob
 Set this flag to `true` to read every layer to its end and fail the build on a digest mismatch.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
-
-## Flag `FF_KANIKO_VOLUME_KEEP_CONTENTS`
-
-Files that a build step writes below a `VOLUME` path are left out of the image, as with the legacy docker builder.
-Set this flag to `true` to keep these files, as [BuildKit does](https://docs.docker.com/reference/dockerfile/#notes-about-specifying-volumes).
-Defaults to `false`.
-Currently no plans to activate.
 
 ## Flag `FF_KANIKO_WARMER_BUILD_ARGS`
 

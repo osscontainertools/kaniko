@@ -108,12 +108,12 @@ type FeatureFlags struct {
 	SkipUnsetBuildArgs             bool
 	SkipWriteWhiteouts             bool
 	SnapshotTrackCachedLayers      bool
+	SnapshotVolumes                bool
 	StrictWhiteouts                bool
 	UnpackXz                       bool
 	UnpackZstd                     bool
 	UntarSkipRoot                  bool
 	VerifyLayerDigest              bool
-	VolumeKeepContents             bool
 	WarmerBuildArgs                bool
 	WarmerExecutorParity           bool
 	WarmerFailOnError              bool
@@ -234,12 +234,12 @@ func InitFeatureFlags() {
 		SkipUnsetBuildArgs:             featureFlag("FF_KANIKO_SKIP_UNSET_BUILD_ARGS", false),
 		SkipWriteWhiteouts:             featureFlag("FF_KANIKO_SKIP_WRITE_WHITEOUTS", true),
 		SnapshotTrackCachedLayers:      featureFlag("FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS", false),
+		SnapshotVolumes:                featureFlag("FF_KANIKO_SNAPSHOT_VOLUMES", false),
 		StrictWhiteouts:                featureFlag("FF_KANIKO_STRICT_WHITEOUTS", false),
 		UnpackXz:                       featureFlag("FF_KANIKO_UNPACK_XZ", false),
 		UnpackZstd:                     featureFlag("FF_KANIKO_UNPACK_ZSTD", true),
 		UntarSkipRoot:                  featureFlag("FF_KANIKO_UNTAR_SKIP_ROOT", true),
 		VerifyLayerDigest:              featureFlag("FF_KANIKO_VERIFY_LAYER_DIGEST", true),
-		VolumeKeepContents:             featureFlag("FF_KANIKO_VOLUME_KEEP_CONTENTS", false),
 		WarmerBuildArgs:                featureFlag("FF_KANIKO_WARMER_BUILD_ARGS", false),
 		WarmerExecutorParity:           featureFlag("FF_KANIKO_WARMER_EXECUTOR_PARITY", false),
 		WarmerFailOnError:              featureFlag("FF_KANIKO_WARMER_FAIL_ON_ERROR", false),

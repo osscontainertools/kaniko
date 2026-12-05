@@ -47,7 +47,7 @@ func (v *VolumeCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.
 	for _, volume := range resolvedVolumes {
 		var x struct{}
 		existingVolumes[volume] = x
-		if !kConfig.FF.VolumeKeepContents {
+		if !kConfig.FF.SnapshotVolumes {
 			util.AddVolumePathToIgnoreList(volume)
 		}
 	}
