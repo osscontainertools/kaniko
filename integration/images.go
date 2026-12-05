@@ -640,6 +640,7 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotVCSDir: 4B in 1 files under /src/.git, use ADD <git url>",
 			"HINT SnapshotVCSDir: 6B in 1 files under /src/.hg, remove it in the same RUN",
 			"HINT SnapshotVCSDir: 3B in 1 files under /copied/.svn, copied from stage vcs, remove it in that stage or copy a narrower path",
+			"HINT SnapshotUnchanged: 14B in 2 files under /root/.pyenv/lib copied from stage build are identical to the files already there, copy only what that stage changed",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)

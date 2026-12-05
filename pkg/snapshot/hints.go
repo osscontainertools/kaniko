@@ -19,6 +19,7 @@ package snapshot
 import (
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -127,6 +128,42 @@ func ReportHints(files []string, source HintSource, from string) {
 		if u.bytes > 0 {
 			hint.Report(u.rule.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, dir, origin, u.rule.advice[source])
 		}
+	}
+}
+
+var unchangedAdvice = advice{
+	SourceContext: "exclude them in .dockerignore or copy a narrower path",
+	SourceStage:   "copy only what that stage changed",
+	SourceImage:   "copy a narrower path",
+}
+
+func ReportUnchanged(files []string, source HintSource, from string) {
+	origin := ""
+	switch source {
+	case SourceStage:
+		origin = "copied from stage " + from + " "
+	case SourceImage:
+		origin = "copied from image " + from + " "
+	}
+	var bytes int64
+	count := 0
+	common := ""
+	for _, file := range files {
+		fi, err := os.Lstat(file)
+		if err == nil && fi.Mode().IsRegular() {
+			bytes += fi.Size()
+			count++
+			if count == 1 {
+				common = filepath.Dir(file)
+			} else {
+				for common != "/" && !strings.HasPrefix(file, common+"/") {
+					common = filepath.Dir(common)
+				}
+			}
+		}
+	}
+	if bytes > 0 {
+		hint.Report(hint.SnapshotUnchanged, "%s in %d files under %s %sare identical to the files already there, %s", units.HumanSize(float64(bytes)), count, common, origin, unchangedAdvice[source])
 	}
 }
 
