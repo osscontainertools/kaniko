@@ -46,6 +46,7 @@ FF_KANIKO_RUN_HEREDOC_SCRIPT=true
 FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=true
 FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
+FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
@@ -600,6 +601,13 @@ A CA passed with `--registry-certificate` is trusted for every registry that has
 Set this flag to `true` to trust each CA only for its own registry. A certificate file without a valid certificate then fails the build.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_SHALLOW_SUBMODULES`
+
+A git build context with `--git=depth=N` and `--git=recurse-submodules=true` still clones every submodule with its full history.
+Set this flag to `true` to clone submodules shallow as well.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SHARED_BASE_CACHE`
 

@@ -101,6 +101,7 @@ type FeatureFlags struct {
 	RunViaTini                     bool
 	ScopedDockerignore             bool
 	ScopedRegistryCertificates     bool
+	ShallowSubmodules              bool
 	SharedBaseCache                bool
 	SkipCachedStages               bool
 	SkipRelabelRecompress          bool
@@ -225,6 +226,7 @@ func InitFeatureFlags() {
 		RunViaTini:                     featureFlag("FF_KANIKO_RUN_VIA_TINI", false),
 		ScopedDockerignore:             featureFlag("FF_KANIKO_SCOPED_DOCKERIGNORE", false),
 		ScopedRegistryCertificates:     featureFlag("FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES", true),
+		ShallowSubmodules:              featureFlag("FF_KANIKO_SHALLOW_SUBMODULES", false),
 		SharedBaseCache:                featureFlag("FF_KANIKO_SHARED_BASE_CACHE", true),
 		SkipCachedStages:               featureFlag("FF_KANIKO_SKIP_CACHED_STAGES", true),
 		SkipRelabelRecompress:          featureFlag("FF_KANIKO_SKIP_RELABEL_RECOMPRESS", true),
