@@ -84,6 +84,7 @@ type snapShotter interface {
 	TakeSnapshotFS() (string, []string, []string, error)
 	TakeSnapshot([]string, bool) (string, []string, []string, error)
 	TakeSnapshotDeleted([]string, map[string]struct{}) (string, []string, []string, error)
+	Unchanged([]string) []string
 	Reset()
 }
 
@@ -934,6 +935,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from)
+			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage) {
+				snapshot.ReportUnchanged(snapshotter.Unchanged(added), source, from)
+			}
 			snapshotted := len(added) + len(whiteouts)
 
 			if !unpacked {
