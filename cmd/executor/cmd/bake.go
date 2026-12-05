@@ -82,8 +82,8 @@ func ValidateBakeBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget
 var bakeCmd = &cobra.Command{
 	Use:   "bake <bakefile> [target...]",
 	Short: "Build targets defined in a bakefile",
-	Long: `Build targets defined in a bakefile. Name the targets to build, or omit
-them to build all. Each target's stage and push destination come from the bakefile. Context and
+	Long: `Build targets defined in a bakefile. Name the targets or groups to build, or
+omit them to build the default group, or all targets without one. Each target's stage and push destination come from the bakefile. Context and
 dockerfile come from the usual flags unless the target sets its own. Build args
 and other settings come from the usual flags.
 
@@ -95,8 +95,7 @@ The bakefile is HCL and looks like this:
     }
 
 It is the analogue of a docker-bake.hcl, expressed in kaniko's commands rather
-than buildx's. A docker-bake.hcl will not parse. Functions, groups and
-inherits are not supported.`,
+than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := logging.Configure(logLevel, logFormat, logTimestamp); err != nil {
