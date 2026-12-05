@@ -25,9 +25,13 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -278,7 +282,42 @@ func registryAttrs(s connstats.Stats) []attribute.KeyValue {
 		attribute.Int64("kaniko.registry.tls.ms", s.TLSTime.Milliseconds()),
 		attribute.Int64("kaniko.registry.dial.ms", s.DialTime.Milliseconds()),
 		attribute.Int64("kaniko.registry.idle.ms", s.IdleTime.Milliseconds()),
+		attribute.Int64("kaniko.registry.bytes.read", s.BytesRead),
+		attribute.Int64("kaniko.registry.bytes.written", s.BytesWritten),
 	}
+}
+
+func resourceAttrs() []attribute.KeyValue {
+	var attrs []attribute.KeyValue
+	for prefix, who := range map[string]int{"kaniko.process": syscall.RUSAGE_SELF, "kaniko.children": syscall.RUSAGE_CHILDREN} {
+		var ru syscall.Rusage
+		if syscall.Getrusage(who, &ru) != nil {
+			continue
+		}
+		attrs = append(attrs,
+			attribute.Int64(prefix+".cpu.user_ms", time.Duration(ru.Utime.Nano()).Milliseconds()),
+			attribute.Int64(prefix+".cpu.sys_ms", time.Duration(ru.Stime.Nano()).Milliseconds()),
+			attribute.Int64(prefix+".maxrss_kb", ru.Maxrss),
+		)
+	}
+	// the container's own cgroup under a cgroup namespace
+	for file, keys := range map[string][]string{"memory.events": {"oom", "oom_kill"}, "cpu.stat": {"nr_throttled", "throttled_usec"}} {
+		data, err := os.ReadFile(filepath.Join("/sys/fs/cgroup", file))
+		if err != nil {
+			continue
+		}
+		for line := range strings.SplitSeq(string(data), "\n") {
+			key, value, ok := strings.Cut(line, " ")
+			if !ok || !slices.Contains(keys, key) {
+				continue
+			}
+			n, err := strconv.ParseInt(value, 10, 64)
+			if err == nil {
+				attrs = append(attrs, attribute.Int64("kaniko.cgroup."+strings.TrimSuffix(file, filepath.Ext(file))+"."+key, n))
+			}
+		}
+	}
+	return attrs
 }
 
 func SetPlan(plan string) {
@@ -310,6 +349,8 @@ func buildAttrs(opts *config.KanikoOptions, dockerfile []byte) []attribute.KeyVa
 		attribute.String("kaniko.dockerfile", opts.DockerfilePath),
 		attribute.String("kaniko.target", target),
 		attribute.String("kaniko.build_id", buildID(opts.DockerfilePath, target, dockerfile)),
+		attribute.Int("kaniko.num_cpu", runtime.NumCPU()),
+		attribute.Int("kaniko.gomaxprocs", runtime.GOMAXPROCS(0)),
 	}
 	for _, e := range os.Environ() {
 		if !strings.HasPrefix(e, "FF_KANIKO_") {
@@ -361,6 +402,8 @@ func Shutdown(err error) {
 	}
 	if rootSpan != nil {
 		rootSpan.SetAttributes(registryAttrs(connstats.Snapshot())...)
+		rootSpan.SetAttributes(timing.CounterTotals()...)
+		rootSpan.SetAttributes(resourceAttrs()...)
 		if err != nil {
 			rootSpan.SetStatus(codes.Error, err.Error())
 		} else {
