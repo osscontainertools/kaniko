@@ -529,18 +529,37 @@ func ParentsSources(patterns []string, root string) ([]string, []string, error) 
 			if err != nil {
 				return nil, nil, err
 			}
+			// nothing outside the include's leading literal directories can match, the walk starts there.
+			// a CalculateDependencies pattern pivots at the root, without this the walk spans the whole rootfs
+			dirs := strings.Split(include, "/")
+			literal := 0
+			for literal < len(dirs)-1 && !util.ContainsWildcards(dirs[literal:literal+1]) {
+				literal++
+			}
+			prefix := filepath.Join(dirs[:literal]...)
 			for _, b := range bases {
 				rel, err := filepath.Rel(root, b)
 				if err != nil {
 					return nil, nil, err
 				}
-				files, err := util.RelativeFiles("", b)
-				if err != nil {
+				var files []string
+				_, err = os.Lstat(filepath.Join(b, prefix))
+				switch {
+				case err == nil:
+					files, err = util.RelativeFiles(prefix, b)
+					if err != nil {
+						return nil, nil, err
+					}
+				case !os.IsNotExist(err):
 					return nil, nil, err
+				}
+				if len(files) > 0 && files[0] == "." {
+					// the base itself
+					files = files[1:]
 				}
 				start := len(kept)
 				// the walk lists a directory's contents right after it, those are copied with it
-				for _, file := range files[1:] {
+				for _, file := range files {
 					if len(kept) == start || !strings.HasPrefix(file, kept[len(kept)-1]+"/") {
 						ok, err := pm.MatchesOrParentMatches(file)
 						if err != nil {
