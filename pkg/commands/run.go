@@ -82,12 +82,6 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 			switch {
 			// https://docs.docker.com/reference/dockerfile/#run---mounttypecache
 			case m.Type == instructions.MountTypeCache:
-				if kConfig.FF.LayerHints && filepath.Clean(m.Target) == "/var/cache/apk" {
-					_, err := os.Stat(filepath.Join(kConfig.RootDir, "etc/apk/cache"))
-					if errors.Is(err, os.ErrNotExist) {
-						hint.Report(hint.RunApkCacheMount, "cache mount at /var/cache/apk only keeps the package index, use RUN --mount=type=cache,target=/etc/apk/cache")
-					}
-				}
 				cacheId := m.CacheID
 				if cacheId == "" {
 					cacheId = filepath.Clean(m.Target)
@@ -115,6 +109,15 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 				defer assignIfNil(&reterr, func() error {
 					return swapDir(m.Target, cacheDir)
 				})
+				if kConfig.FF.LayerHints && filepath.Clean(m.Target) == "/var/cache/apk" {
+					apkCache, err := filepath.EvalSymlinks(filepath.Join(kConfig.RootDir, "etc/apk/cache"))
+					switch {
+					case err != nil && !errors.Is(err, os.ErrNotExist):
+						logrus.Warnf("checking apk cache location: %v", err)
+					case apkCache != filepath.Clean(m.Target):
+						hint.Report(hint.RunApkCacheMount, "cache mount at /var/cache/apk only keeps the package index, use RUN --mount=type=cache,target=/etc/apk/cache")
+					}
+				}
 				if m.Mode != nil {
 					err = os.Chmod(m.Target, os.FileMode(*m.Mode))
 					if err != nil {
