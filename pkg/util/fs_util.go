@@ -276,7 +276,9 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 		}
 
 		extractedFiles = append(extractedFiles, filepath.Join(root, cleanedName))
+		timing.ExtractedBytes.Add(hdr.Size)
 	}
+	timing.ExtractedEntries.Add(int64(len(extractedFiles)))
 	if config.FF.VerifyLayerDigest {
 		// the blob digest is only checked once the stream hits EOF, and tar stops at its end-of-archive marker
 		_, err = io.Copy(io.Discard, r)
@@ -1805,6 +1807,7 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 			}
 			return nil
 		}
+		timing.PathsWalked.Add(1)
 
 		// File is existing on disk, remove it from deleted files.
 		delete(deletedFiles, path)
@@ -1899,6 +1902,7 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo, withDeleted bool)
 			}
 			return nil
 		}
+		timing.PathsWalked.Add(1)
 		if fi, err := os.Lstat(path); err == nil {
 			if fiPrevious, ok := existing[path]; ok {
 				// check if file changed

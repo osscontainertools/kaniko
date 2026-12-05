@@ -33,6 +33,7 @@ import (
 
 	"github.com/minio/highwayhash"
 	"github.com/osscontainertools/kaniko/pkg/config"
+	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/sirupsen/logrus"
 	"github.com/zeebo/blake3"
 	"golang.org/x/sys/unix"
@@ -80,9 +81,11 @@ func Hasher() func(string) (string, error) {
 			buf := copyBufPool.Get().(*[]byte)
 			defer copyBufPool.Put(buf)
 			// hide f's WriterTo, otherwise CopyBuffer ignores buf
-			if _, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf); err != nil {
+			n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf)
+			if err != nil {
 				return "", err
 			}
+			timing.BytesHashed.Add(n)
 		} else if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
 			linkPath, err := os.Readlink(p)
 			if err != nil {
@@ -91,6 +94,7 @@ func Hasher() func(string) (string, error) {
 			h.Write([]byte(linkPath))
 		}
 
+		timing.FilesHashed.Add(1)
 		return hex.EncodeToString(h.Sum(nil)), nil
 	}
 	return hasher
@@ -154,6 +158,7 @@ func MtimeHasher() func(string) (string, error) {
 			return "", err
 		}
 		h.Write([]byte(fi.ModTime().String()))
+		timing.FilesHashed.Add(1)
 		return hex.EncodeToString(h.Sum(nil)), nil
 	}
 	return hasher
@@ -183,6 +188,7 @@ func RedoHasher() func(string) (string, error) {
 		h.Write([]byte(","))
 		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
 
+		timing.FilesHashed.Add(1)
 		return hex.EncodeToString(h.Sum(nil)), nil
 	}
 	return hasher
