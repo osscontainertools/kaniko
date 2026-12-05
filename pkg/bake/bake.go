@@ -194,12 +194,18 @@ func matrixContexts(ctx *hcl.EvalContext, expr hcl.Expression) ([]*hcl.EvalConte
 	if !value.Type().IsMapType() && !value.Type().IsObjectType() {
 		return nil, invalid("A matrix must be a map of lists.")
 	}
+	if value.IsNull() || !value.IsKnown() {
+		return nil, invalid("A matrix must not be null.")
+	}
 	matrix := value.AsValueMap()
 	combinations := []map[string]cty.Value{{}}
 	for _, key := range slices.Sorted(maps.Keys(matrix)) {
 		list := matrix[key]
 		if !list.Type().IsListType() && !list.Type().IsTupleType() && !list.Type().IsSetType() {
 			return nil, invalid(fmt.Sprintf("The matrix value %q must be a list.", key))
+		}
+		if list.IsNull() || !list.IsKnown() {
+			return nil, invalid(fmt.Sprintf("The matrix value %q must not be null.", key))
 		}
 		if list.LengthInt() == 0 {
 			return nil, invalid(fmt.Sprintf("The matrix value %q is empty.", key))
