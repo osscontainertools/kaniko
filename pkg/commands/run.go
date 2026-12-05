@@ -518,9 +518,9 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 		ru, ok := ps.SysUsage().(*syscall.Rusage)
 		if ok {
 			attrs = append(attrs,
-				attribute.Int64("kaniko.run.maxrss_kb", ru.Maxrss),
-				attribute.Int64("kaniko.run.io.inblock", ru.Inblock),
-				attribute.Int64("kaniko.run.io.oublock", ru.Oublock),
+				attribute.Int("kaniko.run.maxrss_kb", int(ru.Maxrss)),
+				attribute.Int("kaniko.run.io.inblock", int(ru.Inblock)),
+				attribute.Int("kaniko.run.io.oublock", int(ru.Oublock)),
 			)
 		}
 		timing.SetAttributes(attrs...)

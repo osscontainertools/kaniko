@@ -297,7 +297,7 @@ func resourceAttrs() []attribute.KeyValue {
 		attrs = append(attrs,
 			attribute.Int64(prefix+".cpu.user_ms", time.Duration(ru.Utime.Nano()).Milliseconds()),
 			attribute.Int64(prefix+".cpu.sys_ms", time.Duration(ru.Stime.Nano()).Milliseconds()),
-			attribute.Int64(prefix+".maxrss_kb", ru.Maxrss),
+			attribute.Int(prefix+".maxrss_kb", int(ru.Maxrss)),
 		)
 	}
 	// the container's own cgroup under a cgroup namespace
