@@ -361,7 +361,7 @@ Will be deprecated in `v1.30.0`.
 
 A build context at `/`, or at a path with glob characters such as `/ctx[1]`, ignores the `.dockerignore` when `COPY` copies a directory.
 A `VOLUME` with glob characters, such as `/data[1]`, leaves files under `/data1` out of the image.
-Set this flag to `true` to match the build context, `VOLUME` and `--ignore-path` literally.
+Set this flag to `true` to match these paths literally, in `.dockerignore`, `VOLUME` and `--ignore-path`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
