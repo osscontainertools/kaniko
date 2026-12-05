@@ -41,6 +41,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/partial"
 	ggcrremote "github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
@@ -66,7 +67,7 @@ import (
 
 // for testing
 var (
-	initializeConfig             = image_util.InitializeConfig
+	initializeConfig             = initConfig
 	getFSFromImage               = util.GetFSFromImage
 	mkdirPermissions os.FileMode = 0o755
 	pushCache                    = pushLayerToCache
@@ -251,6 +252,40 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 	}
 	s.args.AddMetaArgs(stage.MetaArgs)
 	return s, nil
+}
+
+func initConfig(img partial.WithConfigFile, opts *config.KanikoOptions) (*v1.ConfigFile, error) {
+	imageConfig, err := img.ConfigFile()
+	if err != nil {
+		return nil, err
+	}
+
+	if imageConfig.Config.Env == nil {
+		imageConfig.Config.Env = constants.ScratchEnvVars
+	}
+	// Blank out the Onbuild command list for this image
+	imageConfig.Config.OnBuild = nil
+
+	if opts == nil {
+		return imageConfig, nil
+	}
+
+	if l := len(opts.Labels); l > 0 {
+		if imageConfig.Config.Labels == nil {
+			imageConfig.Config.Labels = make(map[string]string)
+		}
+		for _, label := range opts.Labels {
+			parts := strings.SplitN(label, "=", 2)
+			if len(parts) != 2 {
+				return nil, fmt.Errorf("labels must be of the form key=value, got %s", label)
+			}
+
+			imageConfig.Config.Labels[parts[0]] = parts[1]
+		}
+	}
+
+	assert.Assert("executor.initconfig.env-nonnull", imageConfig.Config.Env != nil, "initConfig: Env must be non-nil on return")
+	return imageConfig, nil
 }
 
 func newLayerCacheImpl(opts *config.KanikoOptions) cache.LayerCache {

@@ -78,7 +78,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 
 	var checksum digest.Digest
 	if kConfig.FF.AddChecksum && a.cmd.Checksum != "" {
-		checksum, err = ResolveChecksum(a.cmd.Checksum, srcs, replacementEnvs)
+		checksum, err = dockerfile.ResolveChecksum(a.cmd.Checksum, srcs, replacementEnvs)
 		if err != nil {
 			return err
 		}
@@ -312,14 +312,6 @@ func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, che
 		return err
 	}
 	return os.Chtimes(dest, fi.ModTime(), fi.ModTime())
-}
-
-func RequireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {
-	return dockerfile.RequireAddChecksum(cmd, fileContext, replacementEnvs)
-}
-
-func ResolveChecksum(raw string, srcs []string, replacementEnvs []string) (digest.Digest, error) {
-	return dockerfile.ResolveChecksum(raw, srcs, replacementEnvs)
 }
 
 // FilesToSnapshot should return an empty array if still nil; no files were changed

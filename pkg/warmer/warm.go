@@ -99,10 +99,10 @@ func WarmCache(opts *config.WarmerOptions) error {
 	if opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN") {
 		err := RenderPlan(Out, images, addSources, opts)
 		if err != nil {
-			return err
+			return errors.Join(dockerfileErr, err)
 		}
 		if opts.Dryrun {
-			return nil
+			return dockerfileErr
 		}
 	}
 
@@ -407,13 +407,11 @@ func DockerfileImages(opts *config.WarmerOptions) ([]string, []addcache.Source, 
 	}
 
 	var addSources []addcache.Source
-	if config.FF.CacheAddSources && config.FF.AddChecksum && opts.AddCache {
-		for _, source := range deps.AddSources {
-			if source.Checksum == "" || source.Checksum.Algorithm() != digest.SHA256 {
-				logrus.Infof("Not caching ADD source %s without a sha256 --checksum", source.URL)
-			} else if !slices.ContainsFunc(addSources, func(s addcache.Source) bool { return s.Checksum == source.Checksum }) {
-				addSources = append(addSources, source)
-			}
+	for _, source := range deps.AddSources {
+		if source.Checksum == "" || source.Checksum.Algorithm() != digest.SHA256 {
+			logrus.Infof("Not caching ADD source %s without a sha256 --checksum", source.URL)
+		} else if !slices.ContainsFunc(addSources, func(s addcache.Source) bool { return s.Checksum == source.Checksum }) {
+			addSources = append(addSources, source)
 		}
 	}
 	return images, addSources, nil

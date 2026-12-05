@@ -30,7 +30,7 @@ type ArgCommand struct {
 // ExecuteCommand only needs to add this ARG key/value as seen
 func (r *ArgCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
 	for _, arg := range r.cmd.Args {
-		key, val, err := ParseArg(arg.Key, arg.Value, config.Env, buildArgs)
+		key, val, err := dockerfile.ParseArg(arg.Key, arg.Value, config.Env, buildArgs)
 		if err != nil {
 			return err
 		}
@@ -38,10 +38,6 @@ func (r *ArgCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 		buildArgs.AddArg(key, val)
 	}
 	return nil
-}
-
-func ParseArg(key string, val *string, env []string, ba *dockerfile.BuildArgs) (string, *string, error) {
-	return dockerfile.ParseArg(key, val, env, ba)
 }
 
 // String returns some information about the command for the image config history

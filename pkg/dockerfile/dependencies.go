@@ -23,7 +23,6 @@ import (
 	"strconv"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/addcache"
@@ -68,8 +67,9 @@ func ParseArg(key string, val *string, env []string, ba *BuildArgs) (string, *st
 	return resolvedKey, resolvedValue, nil
 }
 
-// ExpandRunCommand expands a RUN command while preserving the stage index
-// resolved into a cross-stage mount's from=.
+// ExpandRunCommand expands a RUN command and preserves cross-stage mount sources;
+// buildkit reparses the mounts from the raw flag, so the stage index
+// resolved into from= is put back.
 func ExpandRunCommand(cmd *instructions.RunCommand, expand instructions.SingleWordExpander) error {
 	mounts := instructions.GetMounts(cmd)
 	if err := cmd.Expand(expand); err != nil {
@@ -81,8 +81,8 @@ func ExpandRunCommand(cmd *instructions.RunCommand, expand instructions.SingleWo
 	return nil
 }
 
-// RequireAddChecksum verifies that every remote ADD source has a checksum.
-func RequireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {
+// requireAddChecksum verifies that every remote ADD source has a checksum.
+func requireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {
 	srcs, _, err := util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
 	if err != nil {
 		return err
@@ -121,21 +121,21 @@ type dependencyResolver struct {
 	opts        *config.KanikoOptions
 	fileContext util.FileContext
 	baseArgs    *BuildArgs
-	images      map[int]v1.Image
+	stageEnvs   map[int][]string
 	stageArgs   map[int]*BuildArgs
 	deps        Dependencies
 }
 
-func newDependencyResolver(opts *config.KanikoOptions, stages []instructions.Stage, fileContext util.FileContext) (*dependencyResolver, error) {
+func newDependencyResolver(opts *config.KanikoOptions, finalStageName string, fileContext util.FileContext) (*dependencyResolver, error) {
 	baseArgs := NewBuildArgs(opts.BuildArgs)
-	if err := baseArgs.InitPredefinedArgs(opts.CustomPlatform, stages[len(stages)-1].Name); err != nil {
+	if err := baseArgs.InitPredefinedArgs(opts.CustomPlatform, finalStageName); err != nil {
 		return nil, err
 	}
 	return &dependencyResolver{
 		opts:        opts,
 		fileContext: fileContext,
 		baseArgs:    baseArgs,
-		images:      make(map[int]v1.Image),
+		stageEnvs:   make(map[int][]string),
 		stageArgs:   make(map[int]*BuildArgs),
 		deps: Dependencies{
 			CrossStage:  map[int][]string{},
@@ -145,51 +145,53 @@ func newDependencyResolver(opts *config.KanikoOptions, stages []instructions.Sta
 	}, nil
 }
 
+func (r *dependencyResolver) stageEnv(s config.KanikoStage) ([]string, error) {
+	if s.BaseImageStoredLocally {
+		env, ok := r.stageEnvs[s.BaseImageIndex]
+		assert.Assert("executor.build.local-stage-built", ok, "stage %d references local stage %d which has not been built yet", s.Index, s.BaseImageIndex)
+		return slices.Clone(env), nil
+	}
+	image, err := image_util.RetrieveSourceImage(s, r.opts)
+	if err == nil {
+		var cf *v1.ConfigFile
+		cf, err = image.ConfigFile()
+		if err == nil {
+			if cf.Config.Env == nil {
+				return slices.Clone(constants.ScratchEnvVars), nil
+			}
+			return slices.Clone(cf.Config.Env), nil
+		}
+	}
+	if r.opts.WarmerMode {
+		logrus.Warnf("Ignoring config of %s: %v", s.BaseName, err)
+		return slices.Clone(constants.ScratchEnvVars), nil
+	}
+	return nil, err
+}
+
 func (r *dependencyResolver) resolve(s config.KanikoStage) error {
 	ba := r.baseArgs.Clone()
 	if s.BaseImageStoredLocally {
 		ba = r.stageArgs[s.BaseImageIndex].Clone()
 	}
 	ba.AddMetaArgs(s.MetaArgs)
-	var image v1.Image
-	var err error
-	if s.BaseImageStoredLocally {
-		image = r.images[s.BaseImageIndex]
-		assert.Assert("executor.build.local-stage-built", image != nil, "stage %d references local stage %d which has not been built yet", s.Index, s.BaseImageIndex)
-	} else if s.Name == constants.NoBaseImage {
-		image = image_util.EmptyBaseImage
-	} else {
-		image, err = image_util.RetrieveSourceImage(s, r.opts)
-		if err != nil && r.opts.WarmerMode {
-			logrus.Warnf("Ignoring config of %s: %v", s.BaseName, err)
-			image = image_util.EmptyBaseImage
-		} else if err != nil {
-			return err
-		}
-	}
-	cfg, err := image_util.InitializeConfig(image, r.opts)
-	if err != nil && r.opts.WarmerMode {
-		logrus.Warnf("Ignoring image config of %s: %v", s.BaseName, err)
-		image = image_util.EmptyBaseImage
-		cfg = &v1.ConfigFile{
-			Config: v1.Config{
-				Env: constants.ScratchEnvVars,
-			},
-		}
-	} else if err != nil {
+
+	env, err := r.stageEnv(s)
+	if err != nil {
 		return err
 	}
+	cfg := v1.Config{Env: env}
 
 	for _, c := range s.Commands {
 		switch cmd := c.(type) {
 		case *instructions.AddCommand:
 			if r.opts.RequireAddChecksum {
-				if err := RequireAddChecksum(cmd, r.fileContext, ba.ReplacementEnvs(cfg.Config.Env)); err != nil {
+				if err := requireAddChecksum(cmd, r.fileContext, ba.ReplacementEnvs(cfg.Env)); err != nil {
 					return err
 				}
 			}
 			if r.opts.WarmerMode && config.FF.CacheAddSources && config.FF.AddChecksum && r.opts.AddCache {
-				replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
+				replacementEnvs := ba.ReplacementEnvs(cfg.Env)
 				srcs, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, replacementEnvs, true)
 				if err != nil {
 					return err
@@ -208,8 +210,8 @@ func (r *dependencyResolver) resolve(s config.KanikoStage) error {
 				}
 			}
 		case *instructions.CopyCommand:
-			if cmd.From != "" {
-				resolved, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, ba.ReplacementEnvs(cfg.Config.Env), true)
+			if !r.opts.WarmerMode && cmd.From != "" {
+				resolved, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, ba.ReplacementEnvs(cfg.Env), true)
 				if err != nil {
 					return err
 				}
@@ -221,8 +223,8 @@ func (r *dependencyResolver) resolve(s config.KanikoStage) error {
 				r.deps.CrossStage[i] = append(r.deps.CrossStage[i], resolved...)
 			}
 		case *instructions.RunCommand:
-			if config.FF.RunCrossStageBindMount {
-				replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
+			if !r.opts.WarmerMode && config.FF.RunCrossStageBindMount {
+				replacementEnvs := ba.ReplacementEnvs(cfg.Env)
 				err := ExpandRunCommand(cmd, func(word string) (string, error) {
 					return util.ResolveEnvironmentReplacement(word, replacementEnvs, false)
 				})
@@ -241,20 +243,16 @@ func (r *dependencyResolver) resolve(s config.KanikoStage) error {
 				}
 			}
 		case *instructions.EnvCommand:
-			if err := util.UpdateConfigEnv(cmd.Env, &cfg.Config, ba.ReplacementEnvs(cfg.Config.Env)); err != nil {
+			if err := util.UpdateConfigEnv(cmd.Env, &cfg, ba.ReplacementEnvs(cfg.Env)); err != nil {
 				return err
 			}
 			// Match EnvCommand: later ENV values override arguments of the same name.
 			for _, keyVal := range cmd.Env {
 				ba.RemoveArg(keyVal.Key)
 			}
-			image, err = mutate.Config(image, cfg.Config)
-			if err != nil {
-				return err
-			}
 		case *instructions.ArgCommand:
 			for _, arg := range cmd.Args {
-				k, v, err := ParseArg(arg.Key, arg.Value, cfg.Config.Env, ba)
+				k, v, err := ParseArg(arg.Key, arg.Value, cfg.Env, ba)
 				if err != nil {
 					return err
 				}
@@ -262,7 +260,7 @@ func (r *dependencyResolver) resolve(s config.KanikoStage) error {
 			}
 		}
 	}
-	r.images[s.Index] = image
+	r.stageEnvs[s.Index] = cfg.Env
 	r.stageArgs[s.Index] = ba
 	return nil
 }

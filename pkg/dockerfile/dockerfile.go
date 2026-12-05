@@ -33,7 +33,6 @@ import (
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/linter"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
-	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	image_util "github.com/osscontainertools/kaniko/pkg/image"
@@ -479,23 +478,27 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			}
 		}
 	}
-	resolver, err := newDependencyResolver(opts, stages, fileContext)
-	if err != nil {
-		return nil, nil, Dependencies{}, err
+	var resolver *dependencyResolver
+	if !opts.WarmerMode || (config.FF.CacheAddSources && config.FF.AddChecksum && opts.AddCache) {
+		resolver, err = newDependencyResolver(opts, stages[finalStage].Name, fileContext)
+		if err != nil {
+			return nil, nil, Dependencies{}, err
+		}
 	}
 	var onlyUsedStages []config.KanikoStage
-	lastResolvedIndex := -1
 	for i, s := range kanikoStages {
 		if allStages || buildTargets[i] || stagesDependencies[i] > 0 || copyDependencies[i] > 0 {
-			assert.Assert("dockerfile.stages.ascending-order", i > lastResolvedIndex,
-				"stages must be processed in ascending index order: last=%d, current=%d", lastResolvedIndex, i)
-			lastResolvedIndex = i
 			s.SaveStage = stagesDependencies[i] > 0
-			if err := resolver.resolve(s); err != nil {
-				return nil, nil, Dependencies{}, err
+			if resolver != nil {
+				if err := resolver.resolve(s); err != nil {
+					return nil, nil, Dependencies{}, err
+				}
 			}
 			onlyUsedStages = append(onlyUsedStages, s)
 		}
+	}
+	if resolver == nil {
+		return onlyUsedStages, externalImages, Dependencies{}, nil
 	}
 	return onlyUsedStages, externalImages, resolver.finish(), nil
 }
