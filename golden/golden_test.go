@@ -42,6 +42,7 @@ import (
 	warmercmd "github.com/osscontainertools/kaniko/cmd/warmer/cmd"
 	testbake "github.com/osscontainertools/kaniko/golden/testdata/test_bake"
 	testbakecontextdockerfile "github.com/osscontainertools/kaniko/golden/testdata/test_bake_context_dockerfile"
+	testbakefunctions "github.com/osscontainertools/kaniko/golden/testdata/test_bake_functions"
 	testbakevariables "github.com/osscontainertools/kaniko/golden/testdata/test_bake_variables"
 	testissuemz1126 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1126"
 	testissuemz1128 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1128"
@@ -334,6 +335,7 @@ func TestRun(t *testing.T) {
 var bakeTests = map[string][]types.GoldenTests{
 	"test_bake":                    {testbake.Tests},
 	"test_bake_context_dockerfile": {testbakecontextdockerfile.Tests},
+	"test_bake_functions":          {testbakefunctions.Tests},
 	"test_bake_variables":          {testbakevariables.Tests},
 	"test_issue_mz1349":            {testissuemz1349.Tests},
 	"test_issue_mz1420":            {testissuemz1420.Tests},
