@@ -360,7 +360,8 @@ Will be deprecated in `v1.30.0`.
 ## Flag `FF_KANIKO_LITERAL_PATH_PREFIX`
 
 A build context at `/`, or at a path with glob characters such as `/ctx[1]`, ignores the `.dockerignore` when `COPY` copies a directory.
-Set this flag to `true` to apply the `.dockerignore`. Glob characters in `--ignore-path` then match only themselves.
+A `VOLUME` with glob characters, such as `/data[1]`, leaves files under `/data1` out of the image.
+Set this flag to `true` to apply the `.dockerignore`. Glob characters in `VOLUME` and `--ignore-path` then match only themselves.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -687,7 +688,7 @@ Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_VOLUME_KEEP_CONTENTS`
 
-Files that a build step writes below a `VOLUME` path are left out of the image, as with the legacy docker builder. A `VOLUME` with glob characters, such as `/data[1]`, also leaves out files under `/data1`.
+Files that a build step writes below a `VOLUME` path are left out of the image, as with the legacy docker builder.
 Set this flag to `true` to keep these files, as [BuildKit does](https://docs.docker.com/reference/dockerfile/#notes-about-specifying-volumes).
 Defaults to `false`.
 Currently no plans to activate.
