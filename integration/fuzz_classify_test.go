@@ -37,7 +37,8 @@ type knownDivergence struct {
 // matched by shape. That keeps the suppression narrow: an unrelated bug touching some other
 // path still reports, even in a case that also used one of these instructions.
 var (
-	copyLinkIntoDir = regexp.MustCompile(`\blkdir[0-9]+/`)
+	// the existing directory, or the symlink p to the directory t
+	copyLinkIntoDir = regexp.MustCompile(`\blkdir[0-9]+/|\blk[0-9]+/[pt]\b`)
 	// a directory the --link shape writes under, its owner rows only
 	copyLinkParentOwner = regexp.MustCompile(`\blk(s|[0-9]+)/(\S*/)?\s+(Uid|Gid) `)
 )
@@ -47,7 +48,7 @@ var (
 var dockerKnownDivergences = []knownDivergence{
 	{
 		name: "copy-link-into-existing-dir",
-		why:  "mz1178: COPY --link to a destination without a trailing slash copies into a directory an earlier layer made, where buildkit replaces the directory with the file",
+		why:  "mz1178: COPY --link to a destination without a trailing slash copies into a directory an earlier layer made, also through a symlink to it, where buildkit replaces the directory with the file. With --chmod buildkit writes through the symlink instead",
 		flag: "FF_KANIKO_COPY_LINK",
 		match: func(row string) bool {
 			return copyLinkIntoDir.MatchString(row)
