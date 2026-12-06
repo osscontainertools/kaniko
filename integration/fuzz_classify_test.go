@@ -43,6 +43,10 @@ var (
 	copyLinkParentOwner = regexp.MustCompile(`\blk(s|[0-9]+)/(\S*/)?\s+(Uid|Gid) `)
 	// a directory under the --parents shape, its mode row only
 	copyParentsDirMode = regexp.MustCompile(`^File\s+parents[0-9]+/\S*/\s+Mode `)
+	// the file the uid-only USER shape writes, its group row only
+	userUIDWithoutGroup = regexp.MustCompile(`^File\s+tmp/u[0-9]+\s+Gid `)
+	// a context file under the ARG-name shape's destination
+	argNameExpanded = regexp.MustCompile(`^File\s+argname[0-9]+/\S* only appears in input 0`)
 	// a runtime path of the executor under a copied stage root
 	stageRootRuntimePath = regexp.MustCompile(`^File\s+ex[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
 )
@@ -72,6 +76,22 @@ var dockerKnownDivergences = []knownDivergence{
 		flag: "",
 		match: func(row string) bool {
 			return copyParentsDirMode.MatchString(row)
+		},
+	},
+	{
+		name: "user-uid-without-group",
+		why:  "mz1641: USER with a uid without passwd entry runs with the uid as gid, docker with gid 0",
+		flag: "",
+		match: func(row string) bool {
+			return userUIDWithoutGroup.MatchString(row)
+		},
+	},
+	{
+		name: "arg-name-expanded",
+		why:  "mz1642: ARG expands variables in its name, docker keeps it and the COPY takes the whole context",
+		flag: "",
+		match: func(row string) bool {
+			return argNameExpanded.MatchString(row)
 		},
 	},
 	{
