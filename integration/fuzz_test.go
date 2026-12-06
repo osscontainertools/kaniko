@@ -31,6 +31,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -1087,7 +1088,7 @@ func determinismOracle(label, dir, fresh string, flags, envFlags []string, fail 
 // pre-fetches base layers, so the output must be invariant to it. Returns a finding on
 // any divergence, else nil. It removes the extra images and cache dirs it creates.
 func warmerOracle(label, dir, dockerfile string, buildArgs, flags, envFlags []string, covDir string, fail func(severity, string, string) *finding, crashOr func(string) *finding) *finding {
-	if len(basesInDockerfile(dockerfile)) == 0 && !strings.Contains(dockerfile, "FROM $") {
+	if len(basesInDockerfile(dockerfile)) == 0 && !fromArgBase.MatchString(dockerfile) {
 		// Every FROM resolves to an earlier stage, so there is no external base to warm.
 		return nil
 	}
@@ -1184,6 +1185,19 @@ func warmerOracle(label, dir, dockerfile string, buildArgs, flags, envFlags []st
 // basesInDockerfile returns the distinct external base images the Dockerfile pulls,
 // skipping FROM lines that reference an earlier stage. Only the mirrored fuzz bases
 // are cacheable, so the set is intersected with them.
+// fromArgBase matches a FROM whose base is a build arg.
+var fromArgBase = regexp.MustCompile(`FROM (--platform=\S+ )?\$`)
+
+// fromFields splits a Dockerfile line into fields without the --platform= flag of a FROM,
+// so a FROM line always reads FROM <ref> [AS <name>].
+func fromFields(line string) []string {
+	f := strings.Fields(line)
+	if len(f) >= 2 && f[0] == "FROM" && strings.HasPrefix(f[1], "--platform=") {
+		return slices.Delete(f, 1, 2)
+	}
+	return f
+}
+
 func basesInDockerfile(dockerfile string) []string {
 	known := map[string]bool{fuzzArchBaseRef(): true}
 	for _, ref := range fuzzBaseRefs() {
@@ -1192,7 +1206,7 @@ func basesInDockerfile(dockerfile string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for line := range strings.SplitSeq(dockerfile, "\n") {
-		f := strings.Fields(line)
+		f := fromFields(line)
 		if len(f) < 2 || f[0] != "FROM" {
 			continue
 		}
@@ -1267,11 +1281,15 @@ func warmerPlanOracle(label, dir string, gen genResult, covDir string, known map
 
 	warmed := map[string]bool{}
 	for line := range strings.SplitSeq(wOut, "\n") {
-		if ref, ok := strings.CutPrefix(line, "FROM "); ok {
-			warmed[ref] = true
+		if rest, ok := strings.CutPrefix(line, "FROM "); ok {
+			// the ref follows an optional --platform=
+			f := strings.Fields(rest)
+			if len(f) > 0 {
+				warmed[f[len(f)-1]] = true
+			}
 		}
 	}
-	buildArgBase := len(gen.buildArgs) > 0 && strings.Contains(gen.dockerfile, "FROM $")
+	buildArgBase := len(gen.buildArgs) > 0 && fromArgBase.MatchString(gen.dockerfile)
 	var rows []string
 	for line := range strings.SplitSeq(eOut, "\n") {
 		f := strings.Fields(line)
@@ -1747,7 +1765,7 @@ func finalBaseRef(dockerfile, target string, buildArgs []string) string {
 	alias := map[string]string{} // stage name -> the raw ref it was built FROM
 	ref := ""
 	for line := range strings.SplitSeq(dockerfile, "\n") {
-		f := strings.Fields(line)
+		f := fromFields(line)
 		if len(f) >= 2 && f[0] == "ARG" {
 			if k, v, ok := strings.Cut(f[1], "="); ok {
 				args[k] = v
@@ -2360,7 +2378,7 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 	var stages []string
 	last := -1
 	for i, line := range lines {
-		f := strings.Fields(line)
+		f := fromFields(line)
 		if len(f) >= 2 && f[0] == "FROM" {
 			last = i
 			if len(f) >= 4 && strings.EqualFold(f[2], "AS") {
@@ -2368,7 +2386,7 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 			}
 		}
 	}
-	if last < 0 || len(strings.Fields(lines[last])) > 2 {
+	if last < 0 || len(fromFields(lines[last])) > 2 {
 		return nil
 	}
 	lines[last] += " AS " + bakeFinalStage
