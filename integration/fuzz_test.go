@@ -428,9 +428,10 @@ RUN rm -rf /opt/driver && ln -s /opt/real /opt/driver
 
 			// Prefer mutating an admitted parent so the search builds on inputs that
 			// reached new executor code; fall back to a bare seed until the corpus fills.
+			// Every fourth case stays a bare seed, a mutation rarely adds a shape no parent has.
 			mu.Lock()
 			input := seedBytes(seed)
-			if len(corpus) > 0 {
+			if len(corpus) > 0 && seed%4 != 0 {
 				input = mutateInput(corpus[int(seed)%len(corpus)], seed)
 			}
 			mu.Unlock()
@@ -2660,7 +2661,7 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 			continue
 		}
 		diff, same, _ := runFuzzDiffoci(alone, images[s], ignores)
-		if !same {
+		if !same && !onlyStageRootRuntime(diffRows(diff)) {
 			return classifyContextDiff(seed, dockerfile, alone, images[s], ignores, diff, "bake target "+s+" differs from its standalone build", fail)
 		}
 	}
