@@ -1463,16 +1463,18 @@ func generate(s *source, bases []string) genResult {
 	for i, kv := range buildArgs {
 		name, value, _ := strings.Cut(kv, "=")
 		if !strings.Contains(strings.ToLower(name), "proxy") {
-			switch s.intn(8) {
-			case 0:
+			// an empty base name only reaches docker rejecting unused stages kaniko skips
+			d := s.intn(8)
+			switch {
+			case d == 0:
 				envFlags = append(envFlags, name+"="+value)
 				buildArgs[i] = name
-			case 1:
+			case d == 1 && name != baseArg:
 				envFlags = append(envFlags, name+"=")
 				buildArgs[i] = name
-			case 2:
+			case d == 2:
 				buildArgs[i] = name
-			case 3:
+			case d == 3 && name != baseArg:
 				buildArgs[i] = name + "="
 			}
 		}
