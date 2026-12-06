@@ -338,6 +338,8 @@ func generate(s *source, bases []string) genResult {
 	var argNames []string
 	var namedStages []int // earlier non-final stages, candidates for FROM inheritance
 	globStages := map[int]bool{}
+	// Stages that hold /stage/ignoreme, a name the context's .dockerignore excludes.
+	ignoreStages := map[int]bool{}
 	// Optionally declare a global base ARG so a stage can use a build-arg base
 	// (FROM $SBASE). It must precede the first FROM; docker only allows pre-FROM ARGs in
 	// FROM. Its default is a real base so finalBaseRef can resolve the media type.
@@ -453,6 +455,10 @@ func generate(s *source, bases []string) genResult {
 				fmt.Fprintf(&b, "RUN mkdir '/stage/[g]' && echo glob%d > '/stage/[g]/value'\n", stage)
 				globStages[stage] = true
 			}
+			if s.chance(4) {
+				fmt.Fprintf(&b, "RUN echo ign%d > /stage/ignoreme\n", stage)
+				ignoreStages[stage] = true
+			}
 			// Register an ONBUILD trigger that fires when a later stage does FROM this one
 			// (pkg/commands/onbuild.go). Cover exec triggers (RUN/COPY) and metadata
 			// triggers (LABEL/ENV), which take different handling paths.
@@ -502,6 +508,10 @@ func generate(s *source, bases []string) genResult {
 			// the escaped pattern matches the directory literally named [g] (mz1373)
 			if globStages[j] && s.chance(2) {
 				fmt.Fprintf(&b, "COPY --from=%s%s /stage/[[]g] /dest/glob-%d\n", ref, opt, j)
+			}
+			// the .dockerignore applies to the context only, not to a stage's files
+			if ignoreStages[j] && s.chance(2) {
+				fmt.Fprintf(&b, "COPY --from=%s%s /stage/ignoreme /dest/ignoreme-%d\n", ref, opt, j)
 			}
 			// the source names /stage/artifact only once the base image's ENV is applied
 			if strings.Contains(base, richConfigBaseTag) && s.chance(2) {
