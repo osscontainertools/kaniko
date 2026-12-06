@@ -13,7 +13,7 @@ We maintain kaniko integrations for GitLab CI and GitHub Actions.
 * `build` and `build-multiarch`, with one native runner per architecture
 * `bake` and `bake-multiarch` for several images from one bakefile
 * cosign signatures, keyless on gitlab.com, and signed SBOMs
-* SLSA provenance and the layer cache
+* SLSA provenance
 * build traces to [Firn](https://firnlayers.com)
 
 [GitHub action](https://github.com/marketplace/actions/kaniko-oss-container-tools):
