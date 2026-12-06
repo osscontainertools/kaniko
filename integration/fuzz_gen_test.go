@@ -775,31 +775,27 @@ func generate(s *source, bases []string) genResult {
 					fmt.Fprintf(&b, "RUN --mount=type=secret,id=absent%d,required=false test ! -e /run/secrets/absent%d && echo none > /secabsent%d\n", i, i, i)
 				}
 			case 35:
-				// COPY/ADD modifiers the vendored buildkit parser accepts but kaniko never
-				// reads (ExcludePatterns, Parents, Checksum are all unreferenced in the tree).
-				// A Dockerfile using them builds clean and silently produces different content
-				// than docker, so the parity oracle is the only thing that can see it. Tracked
-				// upstream: GoogleContainerTools/kaniko#3373 (checksum), #3165 (parents).
+				// COPY/ADD modifiers that change which content lands, so a wrong reading builds
+				// clean and only the parity oracle can see it.
 				switch s.intn(4) {
 				case 0:
 					if dirName != "" {
-						// docker puts the source's parent dirs under the dest, kaniko flattens.
-						fmt.Fprintf(&b, "COPY --parents %s/f0 /parents%d/\n", dirName, i)
+						// the source's parent dirs land under the dest, from the /./ marker on
+						src := srcPick(s, []string{dirName + "/f0", dirName + "/./sub/f2", dirName + "/./sub", "./" + dirName + "/sub"})
+						fmt.Fprintf(&b, "COPY --parents %s /parents%d/\n", src, i)
 					} else {
 						fmt.Fprintf(&b, "COPY %s /dest/%s\n", regulars[0], regulars[0])
 					}
 				case 1:
 					if dirName != "" {
-						// docker drops the excluded entry, kaniko copies it anyway.
 						fmt.Fprintf(&b, "COPY --exclude=f1 %s /excl%d/\n", dirName, i)
 					} else {
 						fmt.Fprintf(&b, "COPY %s /dest/%s\n", regulars[0], regulars[0])
 					}
 				case 2:
-					// A correct checksum, so both tools succeed and the images match. This
-					// covers the modifier's parse path and becomes the regression guard once
-					// verification is implemented; asserting that a wrong checksum fails the
-					// build needs an oracle that tolerates docker failing, which is separate.
+					// A correct checksum, so both tools succeed and the images match. Asserting
+					// that a wrong checksum fails the build needs an oracle that tolerates
+					// docker failing.
 					fmt.Fprintf(&b, "ADD --checksum=sha256:%s %s /ck%d/addfile\n", addURLSha256, addURL, i)
 				case 3:
 					fmt.Fprintf(&b, "COPY --link %s /linked%d/\n", regulars[0], i)
