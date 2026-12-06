@@ -523,7 +523,7 @@ func generate(s *source, bases []string) genResult {
 
 		ninstr := 2 + s.intn(6)
 		for i := 0; i < ninstr; i++ {
-			c := s.intn(57)
+			c := s.intn(58)
 			// An empty base has no shell, so RUN-based instructions cannot execute at build
 			// time; remap them to a context COPY, which scratch supports. Metadata and other
 			// file instructions are already scratch-safe (ADD url downloads into the empty fs).
@@ -1266,6 +1266,9 @@ func generate(s *source, bases []string) genResult {
 				} else {
 					fmt.Fprintf(&b, "RUN --mount=type=bind,from=%s,source=/wo,target=/wm%d ls -AR /wm%d > /wmout%d\n", ref, i, i, i)
 				}
+			case 57:
+				// An ARG whose name is a variable, read back as the COPY source.
+				fmt.Fprintf(&b, "ENV AN%d=an%d\nARG ${AN%d}=%s\nCOPY $an%d /argname%d/\n", i, i, i, srcPick(s, regulars), i, i)
 			}
 		}
 	}
