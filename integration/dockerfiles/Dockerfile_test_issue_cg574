@@ -1,0 +1,10 @@
+# cg574: glob characters in the context path and in a VOLUME path are read as paths.
+# kaniko builds with -c /vol[1]/ctx\x, a bracket in a parent and a backslash in the leaf.
+# The docker side builds from the plain path.
+# Dockerfile_test_issue_cg574.dockerignore excludes context/bar/baz.
+# /data[1]x/file shares the string prefix /data[1] but is not below it, so the RUN snapshot keeps it.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+COPY context/bar /bar
+VOLUME ["/data[1]"]
+RUN mkdir '/data[1]x' && echo hi > '/data[1]x/file'
