@@ -626,6 +626,11 @@ func generate(s *source, bases []string) genResult {
 					fmt.Fprintf(&b, "CMD /bin/echo cmd%d\n", i)
 				}
 			case 16:
+				if s.chance(4) && !scratch {
+					// cg574: a volume path with glob characters, next to a path the glob matches
+					fmt.Fprintf(&b, "VOLUME [\"/data[%d]\"]\nRUN mkdir '/data[%d]x' && echo hi > '/data[%d]x/file'\n", i, i, i)
+					break
+				}
 				fmt.Fprintf(&b, "VOLUME /vol%d\n", i)
 				// later writes below the volume stay in the image
 				switch s.intn(3) {

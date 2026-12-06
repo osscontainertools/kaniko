@@ -185,6 +185,10 @@ func TestFuzz(t *testing.T) {
 		}
 		seedBase = v
 	}
+	// cg574: glob characters in the context path, for every case of the campaign
+	if seedBase%2 != 0 {
+		fuzzContextPath = `/vol[1]/ctx\x`
+	}
 	workers := 4
 	if w := os.Getenv("FUZZ_WORKERS"); w != "" {
 		if v, err := strconv.Atoi(w); err == nil && v > 0 {
@@ -1248,7 +1252,7 @@ func warmFuzzCache(cacheDir, contextDir string, buildArgs []string, covDir strin
 //
 // The warmer gets the executor's env, KanikoEnv plus the case's envFlags.
 func runFuzzWarmer(contextDir, cacheDir string, extra, buildArgs []string, covDir string, envFlags []string) (string, error) {
-	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":/workspace:ro"}
+	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":" + fuzzContextPath + ":ro"}
 	if cacheDir != "" {
 		flags = append(flags, "-v", cacheDir+":/cache")
 	}
@@ -1261,7 +1265,7 @@ func runFuzzWarmer(contextDir, cacheDir string, extra, buildArgs []string, covDi
 	if covDir != "" {
 		flags = append(flags, "-v", covDir+":/covdata", "-e", "GOCOVERDIR=/covdata")
 	}
-	flags = append(flags, WarmerImage, "--cache-dir=/cache", "--dockerfile="+path.Join(buildContextPath, "Dockerfile"))
+	flags = append(flags, WarmerImage, "--cache-dir=/cache", "--dockerfile="+path.Join(fuzzContextPath, "Dockerfile"))
 	for _, a := range buildArgs {
 		flags = append(flags, "--build-arg", a)
 	}
@@ -1691,9 +1695,12 @@ func mintBase(t *testing.T, ref, dockerfile string, oci bool) {
 	}
 }
 
+// fuzzContextPath is where the executor sees the context.
+var fuzzContextPath = buildContextPath
+
 func fuzzBaseRefs() []string {
 	repo := config.imageRepo
-	// Aim a whole campaign at the swap. Drawn from a pool of nine, the symlink base is a
+	// Aim a whole campaign at the swap. Drawn from a pool of eleven, the symlink base is a
 	// third of the cases at best, which is too thin to say much about a mechanism whose
 	// defects came one per fixture.
 	if os.Getenv("FUZZ_SYMLINK_BASE_ONLY") == "1" {
@@ -1709,6 +1716,9 @@ func fuzzBaseRefs() []string {
 		strings.ToLower(repo + richConfigBaseTag),
 		strings.ToLower(repo + symlinkBaseTag),
 		strings.ToLower(repo + relWorkdirBaseTag),
+		// mz1469: history without entries, and with one entry more than layers
+		strings.ToLower(config.mz1469BaseImage),
+		strings.ToLower(config.mz1469SurplusBaseImage),
 	}
 }
 
@@ -1927,7 +1937,7 @@ func fuzzMountFlags(mounts []string) []string {
 // the base-image cache. The caller passes --cache-dir=/cache in extra. Used by the
 // warmer oracle so the executor reads the base layers the warmer wrote there.
 func runFuzzKanikoCache(contextDir, image string, extra []string, covDir, cacheDir string, envOverride []string, mounts ...string) (string, error) {
-	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":/workspace:ro", "-v", cacheDir + ":/cache"}
+	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":" + fuzzContextPath + ":ro", "-v", cacheDir + ":/cache"}
 	flags = append(flags, fuzzMountFlags(mounts)...)
 	for _, e := range KanikoEnv {
 		flags = append(flags, "-e", e)
@@ -1939,9 +1949,9 @@ func runFuzzKanikoCache(contextDir, image string, extra []string, covDir, cacheD
 		flags = append(flags, "-v", covDir+":/covdata", "-e", "GOCOVERDIR=/covdata")
 	}
 	flags = append(flags, ExecutorImage,
-		"-f", path.Join(buildContextPath, "Dockerfile"),
+		"-f", path.Join(fuzzContextPath, "Dockerfile"),
 		"-d", image,
-		"-c", buildContextPath,
+		"-c", fuzzContextPath,
 		"--cache-dir=/cache",
 	)
 	flags = append(flags, extra...)
@@ -1954,7 +1964,7 @@ func runFuzzKanikoCache(contextDir, image string, extra []string, covDir, cacheD
 // KanikoEnv default (used to flip FF_KANIKO_* flags off for the invariance oracle).
 // mounts are the case's pinned container paths, bind-mounted read-only into the build.
 func runFuzzKanikoEnv(contextDir, image string, extra []string, covDir string, envOverride []string, mounts ...string) (string, error) {
-	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":/workspace:ro"}
+	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":" + fuzzContextPath + ":ro"}
 	flags = append(flags, fuzzMountFlags(mounts)...)
 	for _, e := range KanikoEnv {
 		flags = append(flags, "-e", e)
@@ -1966,9 +1976,9 @@ func runFuzzKanikoEnv(contextDir, image string, extra []string, covDir string, e
 		flags = append(flags, "-v", covDir+":/covdata", "-e", "GOCOVERDIR=/covdata")
 	}
 	flags = append(flags, ExecutorImage,
-		"-f", path.Join(buildContextPath, "Dockerfile"),
+		"-f", path.Join(fuzzContextPath, "Dockerfile"),
 		"-d", image,
-		"-c", buildContextPath,
+		"-c", fuzzContextPath,
 	)
 	flags = append(flags, extra...)
 	out, err := runFuzzBounded(exec.Command("docker", flags...))
@@ -2071,7 +2081,7 @@ func stdinContextOracle(seed int64, label, dir, dirImage, dockerfile string, fla
 // (cmd/executor/cmd/root.go). The Dockerfile lives inside the sub directory too, so every
 // relative source in it has to resolve against the joined root rather than the mount point.
 func runFuzzKanikoSubPath(contextDir, image, sub string, extra []string, covDir string, envOverride []string) (string, error) {
-	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":/workspace:ro"}
+	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":" + fuzzContextPath + ":ro"}
 	for _, e := range KanikoEnv {
 		flags = append(flags, "-e", e)
 	}
@@ -2082,9 +2092,9 @@ func runFuzzKanikoSubPath(contextDir, image, sub string, extra []string, covDir 
 		flags = append(flags, "-v", covDir+":/covdata", "-e", "GOCOVERDIR=/covdata")
 	}
 	flags = append(flags, ExecutorImage,
-		"-f", path.Join(buildContextPath, sub, "Dockerfile"),
+		"-f", path.Join(fuzzContextPath, sub, "Dockerfile"),
 		"-d", image,
-		"-c", buildContextPath,
+		"-c", fuzzContextPath,
 		"--context-sub-path="+sub,
 	)
 	flags = append(flags, extra...)
@@ -2125,7 +2135,7 @@ func subPathContextOracle(seed int64, label, dir, dirImage, dockerfile string, f
 		// skip to re-arm the oracle against a regression.
 		// Returns nil rather than a clean finding so the oracles after this one still run;
 		// a finding of any severity short-circuits the rest of the case.
-		if strings.Contains(out, "failed to get files used from context") && strings.Contains(out, buildContextPath+"/") {
+		if strings.Contains(out, "failed to get files used from context") && strings.Contains(out, fuzzContextPath+"/") {
 			return nil
 		}
 		return fail(sevInvarianceDiff, "context-sub-path build failed while the flat-context build succeeded", out)
@@ -2142,7 +2152,7 @@ func subPathContextOracle(seed int64, label, dir, dirImage, dockerfile string, f
 // local dir, exercising pkg/buildcontext's Tar handler. .buildctx.tar.gz must already
 // be in contextDir; the Dockerfile is resolved relative to the unpacked tar.
 func runFuzzKanikoTar(contextDir, image string, extra []string, covDir string, envOverride []string) (string, error) {
-	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":/workspace:ro"}
+	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":" + fuzzContextPath + ":ro"}
 	for _, e := range KanikoEnv {
 		flags = append(flags, "-e", e)
 	}
@@ -2155,7 +2165,7 @@ func runFuzzKanikoTar(contextDir, image string, extra []string, covDir string, e
 	flags = append(flags, ExecutorImage,
 		"-f", "Dockerfile",
 		"-d", image,
-		"-c", "tar://"+path.Join(buildContextPath, ".buildctx.tar.gz"),
+		"-c", "tar://"+path.Join(fuzzContextPath, ".buildctx.tar.gz"),
 	)
 	flags = append(flags, extra...)
 	out, err := runFuzzBounded(exec.Command("docker", flags...))
@@ -2194,7 +2204,7 @@ func tarContextOracle(seed int64, label, dir, dirImage, dockerfile string, flags
 // image's media type (a docker-save --tar-path would force docker v2), so a later push can
 // reproduce the direct build exactly. The caller pushes the layout separately.
 func runFuzzKanikoTarPath(contextDir, image, hostDir string, extra []string, covDir string, envOverride []string) (string, error) {
-	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":/workspace:ro", "-v", hostDir + ":/tarout"}
+	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":" + fuzzContextPath + ":ro", "-v", hostDir + ":/tarout"}
 	for _, e := range KanikoEnv {
 		flags = append(flags, "-e", e)
 	}
@@ -2205,7 +2215,7 @@ func runFuzzKanikoTarPath(contextDir, image, hostDir string, extra []string, cov
 		flags = append(flags, "-v", covDir+":/covdata", "-e", "GOCOVERDIR=/covdata")
 	}
 	flags = append(flags, ExecutorImage,
-		"-f", path.Join(buildContextPath, "Dockerfile"), "-c", buildContextPath, "-d", image,
+		"-f", path.Join(fuzzContextPath, "Dockerfile"), "-c", fuzzContextPath, "-d", image,
 		"--no-push", "--oci-layout-path=/tarout/layout",
 	)
 	flags = append(flags, extra...)
@@ -2266,7 +2276,7 @@ func twoStepPushOracle(seed int64, label, dir, dirImage, dockerfile string, flag
 // runFuzzKanikoDfURL builds with the Dockerfile fetched from an http URL (-f <url>) while
 // the context stays a local dir, exercising resolveDockerfilePath's URL branch.
 func runFuzzKanikoDfURL(contextDir, image, dfURL string, extra []string, covDir string, envOverride []string) (string, error) {
-	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":/workspace:ro"}
+	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":" + fuzzContextPath + ":ro"}
 	for _, e := range KanikoEnv {
 		flags = append(flags, "-e", e)
 	}
@@ -2276,7 +2286,7 @@ func runFuzzKanikoDfURL(contextDir, image, dfURL string, extra []string, covDir 
 	if covDir != "" {
 		flags = append(flags, "-v", covDir+":/covdata", "-e", "GOCOVERDIR=/covdata")
 	}
-	flags = append(flags, ExecutorImage, "-f", dfURL, "-c", buildContextPath, "-d", image)
+	flags = append(flags, ExecutorImage, "-f", dfURL, "-c", fuzzContextPath, "-d", image)
 	flags = append(flags, extra...)
 	out, err := runFuzzBounded(exec.Command("docker", flags...))
 	return string(out), err
@@ -2621,7 +2631,7 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 		}
 	}()
 
-	args := []string{"run", "--rm", "--net=host", "-v", bakeCtx + ":/workspace:ro", "-v", bakeDir + ":/bake:ro"}
+	args := []string{"run", "--rm", "--net=host", "-v", bakeCtx + ":" + fuzzContextPath + ":ro", "-v", bakeDir + ":/bake:ro"}
 	args = append(args, fuzzMountFlags(gen.mounts)...)
 	for _, e := range append(append([]string{}, KanikoEnv...), gen.envFlags...) {
 		args = append(args, "-e", e)
@@ -2631,7 +2641,7 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 	}
 	args = append(args, ExecutorImage, "bake", "/bake/kaniko-bake.hcl")
 	args = append(args, selection...)
-	args = append(args, "-f", path.Join(buildContextPath, "Dockerfile"), "-c", buildContextPath)
+	args = append(args, "-f", path.Join(fuzzContextPath, "Dockerfile"), "-c", fuzzContextPath)
 	args = append(args, cliArgs...)
 	out, berr := runFuzzBounded(exec.Command("docker", append(args, flags...)...))
 	if f := crashOr(string(out)); f != nil {
@@ -3262,9 +3272,10 @@ func reproScript(f finding) string {
 	for _, m := range f.mounts {
 		fmt.Fprintf(&mounts, " -v \"$CTX\"/Dockerfile:%s:ro", m)
 	}
+	fmt.Fprintf(&b, "CTXPATH=%q\n", fuzzContextPath)
 	fmt.Fprintf(&b, "CTX=\"$(cd \"$(dirname \"$0\")/context\" && pwd)\"\nENV=\"%s\"\nFLAGS=\"%s\"\nMOUNTS=\"%s\"\nREPO=%q\n\n", strings.TrimSpace(env.String()), flagStr, strings.TrimSpace(mounts.String()), repo)
 	b.WriteString("# fresh build (docker-parity / determinism baseline)\n")
-	fmt.Fprintf(&b, "docker run --rm --net=host -v \"$CTX\":/workspace:ro $MOUNTS $ENV %s -f /workspace/Dockerfile -c /workspace -d ${REPO}%s-fresh $FLAGS\n\n", ExecutorImage, tag)
+	fmt.Fprintf(&b, "docker run --rm --net=host -v \"$CTX\":\"$CTXPATH\":ro $MOUNTS $ENV %s -f \"$CTXPATH/Dockerfile\" -c \"$CTXPATH\" -d ${REPO}%s-fresh $FLAGS\n\n", ExecutorImage, tag)
 	b.WriteString("# cache populate then consume, compared byte-strict (cache oracle)\n")
 	// The case's cache backend: an on-disk OCI layout shared across the two builds, or a
 	// registry repo. The built image must not depend on which.
@@ -3280,11 +3291,11 @@ func reproScript(f finding) string {
 		name string
 		args []string
 	}{{"v0", populate}, {"v1", consume}} {
-		fmt.Fprintf(&b, "docker run --rm --net=host -v \"$CTX\":/workspace:ro%s $MOUNTS $ENV %s -f /workspace/Dockerfile -c /workspace -d ${REPO}%s-%s --cache=true --cache-copy-layers=true%s %s %s $FLAGS\n", cacheMount, ExecutorImage, tag, v.name, cacheDir, strings.Join(v.args, " "), comp)
+		fmt.Fprintf(&b, "docker run --rm --net=host -v \"$CTX\":\"$CTXPATH\":ro%s $MOUNTS $ENV %s -f \"$CTXPATH/Dockerfile\" -c \"$CTXPATH\" -d ${REPO}%s-%s --cache=true --cache-copy-layers=true%s %s %s $FLAGS\n", cacheMount, ExecutorImage, tag, v.name, cacheDir, strings.Join(v.args, " "), comp)
 	}
 	fmt.Fprintf(&b, "diffoci diff --pull=always --ignore-image-name --ignore-image-timestamps%s ${REPO}%s-v0 ${REPO}%s-v1\n\n", cacheIgnore, tag, tag)
 	b.WriteString("# determinism (reproducible, byte-strict) - relevant for DETERMINISM_DIFF\n")
-	fmt.Fprintf(&b, "for r in r0 r1; do docker run --rm --net=host -v \"$CTX\":/workspace:ro $MOUNTS $ENV %s -f /workspace/Dockerfile -c /workspace -d ${REPO}%s-$r --reproducible $FLAGS; done\n", ExecutorImage, tag)
+	fmt.Fprintf(&b, "for r in r0 r1; do docker run --rm --net=host -v \"$CTX\":\"$CTXPATH\":ro $MOUNTS $ENV %s -f \"$CTXPATH/Dockerfile\" -c \"$CTXPATH\" -d ${REPO}%s-$r --reproducible $FLAGS; done\n", ExecutorImage, tag)
 	fmt.Fprintf(&b, "diffoci diff --pull=always --ignore-image-name ${REPO}%s-r0 ${REPO}%s-r1\n", tag, tag)
 	return b.String()
 }
