@@ -1,8 +1,10 @@
 module github.com/osscontainertools/kaniko
 
-go 1.27.0
+go 1.26.8
 
 toolchain go1.27.4
+
+godebug default=go1.27
 
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.4
