@@ -18,7 +18,6 @@ package integration
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -33,39 +32,11 @@ type knownDivergence struct {
 	match func(row string) bool
 }
 
-// implicitDirChmodDivergence recognizes the mz922 implicit-parent-dir chmod class on a
-// diffoci row. diffoci prints the docker mode first and the kaniko mode second. It matches
-// a directory row (path ends with "/") that is a pure mode diff where the kaniko mode is
-// either the docker mode with the launcher umask cleared (the COPY masking, 0777 to 0755)
-// or the plain default 0755 (the ADD-from-URL path never applying the mode).
-func implicitDirChmodDivergence(row string) bool {
-	fields := strings.Fields(row)
-	if len(fields) < 2 || fields[0] != "File" || !strings.HasSuffix(fields[1], "/") {
-		return false
-	}
-	var modes []int64
-	for _, f := range fields {
-		if strings.HasPrefix(f, "0x") {
-			v, err := strconv.ParseInt(f[2:], 16, 32)
-			if err == nil {
-				modes = append(modes, v&0o7777)
-			}
-		}
-	}
-	if len(modes) != 2 {
-		return false
-	}
-	docker, kaniko := modes[0], modes[1]
-	return docker != kaniko && (kaniko == docker&^0o22 || kaniko == 0o755)
-}
-
 // Generated instructions whose divergence is already filed write to a distinctive path
 // prefix, so a diff row can be attributed to the instruction that produced it rather than
 // matched by shape. That keeps the suppression narrow: an unrelated bug touching some other
 // path still reports, even in a case that also used one of these instructions.
 var (
-	copyParentsPath = regexp.MustCompile(`\bparents[0-9]+/`)
-	copyExcludePath = regexp.MustCompile(`\bexcl[0-9]+/`)
 	copyLinkIntoDir = regexp.MustCompile(`\blkdir[0-9]+/`)
 	// a directory the --link shape writes under, its owner rows only
 	copyLinkParentOwner = regexp.MustCompile(`\blk(s|[0-9]+)/(\S*/)?\s+(Uid|Gid) `)
@@ -74,14 +45,6 @@ var (
 // dockerKnownDivergences are the classes observed on the docker oracle. The cache
 // oracle passes no allowlist, so any cache diff is treated as novel.
 var dockerKnownDivergences = []knownDivergence{
-	{
-		name: "copy-parents-not-implemented",
-		why:  "COPY --parents is accepted by the vendored parser and never read by kaniko (Parents has no references in the tree), so docker preserves the source's parent directories under the destination and kaniko flattens them. Tracked upstream as GoogleContainerTools/kaniko#3165",
-		flag: "",
-		match: func(row string) bool {
-			return copyParentsPath.MatchString(row)
-		},
-	},
 	{
 		name: "copy-link-into-existing-dir",
 		why:  "mz1178: COPY --link to a destination without a trailing slash copies into a directory an earlier layer made, where buildkit replaces the directory with the file",
@@ -96,22 +59,6 @@ var dockerKnownDivergences = []knownDivergence{
 		flag: "",
 		match: func(row string) bool {
 			return copyLinkParentOwner.MatchString(row)
-		},
-	},
-	{
-		name: "copy-exclude-not-implemented",
-		why:  "COPY --exclude is accepted by the vendored parser and never read by kaniko (ExcludePatterns has no references in the tree), so docker drops the excluded entry and kaniko copies it anyway",
-		flag: "",
-		match: func(row string) bool {
-			return copyExcludePath.MatchString(row)
-		},
-	},
-	{
-		name: "chmod-implicit-parent-dir",
-		why:  "mz922: COPY/ADD --chmod is not applied verbatim to implicitly created parent dirs. The COPY path masks the explicit mode with the launcher umask (kaniko == docker &^ 022, so 0777 becomes 0755), and the ADD-from-URL path never applies it (kaniko stays 0755). Pre-existing, only partially closed by the mz863 fix",
-		flag: "FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS",
-		match: func(row string) bool {
-			return implicitDirChmodDivergence(row)
 		},
 	},
 	{
@@ -177,14 +124,6 @@ var knownBuildFailures = []knownDivergence{
 		match: func(out string) bool {
 			// busybox and coreutils word EBUSY differently
 			return strings.Contains(out, "can't remove '/opt/") && strings.Contains(out, "esource busy")
-		},
-	},
-	{
-		name: "run-self-referential-symlink",
-		why:  "mz1174: a RUN that leaves a symlink pointing at itself fails the snapshot, ResolvePaths follows every changed link and aborts on the loop",
-		flag: "",
-		match: func(out string) bool {
-			return strings.Contains(out, "failed to take snapshot: EvalSymlinks: too many links")
 		},
 	},
 }
