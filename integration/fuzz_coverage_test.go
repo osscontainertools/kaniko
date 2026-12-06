@@ -84,7 +84,8 @@ func (c *coverageTracker) total() int {
 
 // seedBytes produces the deterministic byte stream for a bare seed.
 func seedBytes(seed int64) []byte {
-	buf := make([]byte, 256)
+	// longer than a case's draws, so the stream does not wrap
+	buf := make([]byte, 1024)
 	rand.New(rand.NewSource(seed)).Read(buf)
 	return buf
 }
