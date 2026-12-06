@@ -588,6 +588,21 @@ func generate(s *source, bases []string) genResult {
 				}
 			case 16:
 				fmt.Fprintf(&b, "VOLUME /vol%d\n", i)
+				// later writes below the volume stay in the image
+				switch s.intn(3) {
+				case 0:
+					f := srcPick(s, regulars)
+					fmt.Fprintf(&b, "COPY %s /vol%d/%s\n", f, i, f)
+				case 1:
+					if !scratch {
+						fmt.Fprintf(&b, "RUN mkdir -p /vol%d/sub && echo v > /vol%d/sub/f\n", i, i)
+					}
+				default:
+					// the volume the base image declares
+					if strings.Contains(base, richConfigBaseTag) {
+						fmt.Fprintf(&b, "RUN echo b > /basevol/f%d\n", i)
+					}
+				}
 			case 17:
 				fmt.Fprintf(&b, "STOPSIGNAL %s\n", srcPick(s, stopsignals))
 			case 18:
