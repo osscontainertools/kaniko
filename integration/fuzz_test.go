@@ -1533,6 +1533,25 @@ func writeTarFixture(path string, kind fileKind) error {
 	if _, err := tw.Write(body); err != nil {
 		return err
 	}
+	// cap_net_bind_service=ep as a version 2 file capability, which extraction sets with
+	// an xattr of its own
+	capHdr := &tar.Header{
+		Name:     "inside/capbin",
+		Mode:     0o755,
+		Size:     int64(len(body)),
+		ModTime:  time.Unix(fixedFuzzEpoch, 0),
+		Typeflag: tar.TypeReg,
+		Format:   tar.FormatPAX,
+		PAXRecords: map[string]string{
+			"SCHILY.xattr.security.capability": string([]byte{0x01, 0, 0, 0x02, 0, 0x04, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}),
+		},
+	}
+	if err := tw.WriteHeader(capHdr); err != nil {
+		return err
+	}
+	if _, err := tw.Write(body); err != nil {
+		return err
+	}
 	return tw.Close()
 }
 
