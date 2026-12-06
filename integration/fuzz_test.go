@@ -186,7 +186,7 @@ func TestFuzz(t *testing.T) {
 		seedBase = v
 	}
 	// cg574: glob characters in the context path, for every case of the campaign. No
-	// backslash: mountinfo escapes it, and the unescaped mount is wiped between stages.
+	// backslash: mz1644 wipes such a mount between stages.
 	if seedBase%2 != 0 {
 		fuzzContextPath = `/vol[1]/ctx`
 	}
