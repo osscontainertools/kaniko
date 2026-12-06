@@ -2479,9 +2479,22 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 	// them resolving to the builds the standalone runs do.
 	r := rand.New(rand.NewPCG(uint64(seed), 0xba4e))
 	var hcl strings.Builder
+	// a standalone --build-arg=K takes K from the environment, a bakefile has no such form
+	var resolvedArgs []string
+	for _, kv := range gen.buildArgs {
+		if strings.Contains(kv, "=") {
+			resolvedArgs = append(resolvedArgs, kv)
+		} else {
+			for _, e := range gen.envFlags {
+				if strings.HasPrefix(e, kv+"=") {
+					resolvedArgs = append(resolvedArgs, e)
+				}
+			}
+		}
+	}
 	var buildArgs, cliArgs []string
 	argForm := r.IntN(4)
-	for i, kv := range gen.buildArgs {
+	for i, kv := range resolvedArgs {
 		k, v, _ := strings.Cut(kv, "=")
 		switch argForm {
 		case 0:
@@ -2577,9 +2590,8 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 			cliArgs = append(cliArgs, "--set", s+".destination="+images[s])
 		}
 		if argForm == 3 {
-			for _, kv := range gen.buildArgs {
-				k, v, _ := strings.Cut(kv, "=")
-				cliArgs = append(cliArgs, "--set", s+".build_arg."+k+"="+v)
+			for _, kv := range resolvedArgs {
+				cliArgs = append(cliArgs, "--set", s+".build_arg."+kv)
 			}
 		}
 	}
