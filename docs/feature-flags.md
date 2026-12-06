@@ -197,8 +197,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE`
 
-With `--cache=true`, a `COPY --from` keeps serving old files when the `.dockerignore` matches them, such as with `*` then `!keep`.
-Set this flag to `true` to apply the `.dockerignore` to the build context only. Defaults to `false`.
+The cross-stage copy cache key erroneously considers exclusions from the `.dockerignore`, causing potential spurious cache collisions.
+Set this flag to `true` to leave them out of the key. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_KEEP_DEST_OWNER`
