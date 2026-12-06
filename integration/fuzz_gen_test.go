@@ -503,6 +503,10 @@ func generate(s *source, bases []string) genResult {
 			if globStages[j] && s.chance(2) {
 				fmt.Fprintf(&b, "COPY --from=%s%s /stage/[[]g] /dest/glob-%d\n", ref, opt, j)
 			}
+			// the source names /stage/artifact only once the base image's ENV is applied
+			if strings.Contains(base, richConfigBaseTag) && s.chance(2) {
+				fmt.Fprintf(&b, "COPY --from=%s /stage/arti${FUZZ_BASE_ENV:+fact} /dest/${FUZZ_BASE_ENV}-%d\n", ref, j)
+			}
 		}
 
 		ninstr := 2 + s.intn(6)
