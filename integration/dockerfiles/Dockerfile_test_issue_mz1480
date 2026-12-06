@@ -1,0 +1,7 @@
+ARG IMAGE_REPO
+
+# mz1480: the base without history entries built with --reproducible.
+# mutate.Canonical indexes the base history by layer and panics with
+# index out of range, on main@67ee008fa.
+FROM ${IMAGE_REPO}test-issue-mz1469-base:latest
+RUN echo aligned > /aligned

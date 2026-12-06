@@ -1,0 +1,2 @@
+# cg574: excludes context/bar/baz, which kaniko still copies when the context path has glob characters
+context/bar/baz
