@@ -218,6 +218,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_COPY_AS_ROOT=1",
 	"FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=1",
 	"FF_KANIKO_COPY_EXCLUDE=1",
+	"FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=1",
 	"FF_KANIKO_COPY_KEEP_DEST_OWNER=1",
 	"FF_KANIKO_COPY_LINK=1",
 	"FF_KANIKO_COPY_PARENTS=1",
@@ -1259,13 +1260,16 @@ func (d *DockerFileBuilder) buildCachedImage(t *testing.T, config *integrationTe
 	return nil
 }
 
-func (d *DockerFileBuilder) buildCachedImageInContext(t *testing.T, config *integrationTestConfig, cacheRepo, dockerfile, contextDir string, version int) error {
+func (d *DockerFileBuilder) buildCachedImageInContext(t *testing.T, config *integrationTestConfig, cacheRepo, dockerfile, contextDir string, version int, envs ...string) error {
 	cwd := config.dir
 
 	kanikoImage := GetVersionedKanikoImage(config.imageRepo, filepath.Base(contextDir), version)
 
 	dockerRunFlags := []string{"run", "--net=host", "-v", cwd + ":/workspace"}
 	dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
+	for _, envVariable := range envs {
+		dockerRunFlags = append(dockerRunFlags, "-e", envVariable)
+	}
 	dockerRunFlags = addAuthFlags(dockerRunFlags)
 	dockerRunFlags = addCoverageFlags(dockerRunFlags)
 	dockerRunFlags = append(dockerRunFlags, ExecutorImage,
