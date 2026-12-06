@@ -274,6 +274,14 @@ RUN mkdir -p /wo/keep /wo/gone /wo/opq && echo k > /wo/keep/f && echo g > /wo/go
 RUN rm -rf /wo/gone /wo/x /wo/opq && mkdir /wo/opq && echo new > /wo/opq/new
 `, false)
 
+	// A relative WorkingDir, which no Dockerfile can produce. See relWorkdirBaseTag.
+	relwdRef := strings.ToLower(config.imageRepo + relWorkdirBaseTag)
+	if _, err := runFuzzBounded(exec.Command("crane", "manifest", relwdRef)); err != nil {
+		if out, err := runFuzzBounded(exec.Command("crane", "mutate", alpineRef, "--workdir", "relwd", "-t", relwdRef)); err != nil {
+			t.Fatalf("mint %s: %v\n%s", relwdRef, err, out)
+		}
+	}
+
 	// Inheritable config fields. WORKDIR makes the child's relative WORKDIR draws resolve
 	// against an inherited directory; ENTRYPOINT plus CMD exercises docker's rule that a
 	// child ENTRYPOINT resets an inherited CMD. USER is set explicitly to root so the field
@@ -1551,6 +1559,11 @@ const (
 	// filesystem, only COPY --from and bind mounts from= extract its layers themselves.
 	whiteoutBaseTag = "fuzz-whiteout-base:latest"
 
+	// A base whose config WorkingDir is relative, as images built by other tools carry. A
+	// child's relative WORKDIR and every instruction that resolves against the working
+	// directory then start from a path that is not absolute (mz725).
+	relWorkdirBaseTag = "fuzz-relwd-base:latest"
+
 	// A base whose config carries the inheritable fields, so a child Dockerfile exercises
 	// config inheritance and the override-versus-merge rules rather than only the fields it
 	// sets itself. Deliberately no non-root USER: every generated stage writes to absolute
@@ -1653,7 +1666,7 @@ func mintBase(t *testing.T, ref, dockerfile string, oci bool) {
 
 func fuzzBaseRefs() []string {
 	repo := config.imageRepo
-	// Aim a whole campaign at the swap. Drawn from a pool of eight, the symlink base is a
+	// Aim a whole campaign at the swap. Drawn from a pool of nine, the symlink base is a
 	// third of the cases at best, which is too thin to say much about a mechanism whose
 	// defects came one per fixture.
 	if os.Getenv("FUZZ_SYMLINK_BASE_ONLY") == "1" {
@@ -1668,6 +1681,7 @@ func fuzzBaseRefs() []string {
 		strings.ToLower(repo + multiLayerBaseTag),
 		strings.ToLower(repo + richConfigBaseTag),
 		strings.ToLower(repo + symlinkBaseTag),
+		strings.ToLower(repo + relWorkdirBaseTag),
 	}
 }
 
