@@ -767,7 +767,10 @@ func generate(s *source, bases []string) genResult {
 					opt += srcPick(s, []string{"", " --unpack=true", " --unpack=false"})
 					fmt.Fprintf(&b, "ADD%s %s /urlget%d/\n", opt, addArcURL, i)
 				} else {
-					fmt.Fprintf(&b, "ADD%s %s /urlget%d/addfile\n", opt, addURL, i)
+					// into a directory the file takes its name from the URL path, not the query
+					url := srcPick(s, []string{addURL, addURL + "?v=1"})
+					dest := srcPick(s, []string{fmt.Sprintf("/urlget%d/addfile", i), fmt.Sprintf("/urlget%d/", i), fmt.Sprintf("urlrel%d/", i)})
+					fmt.Fprintf(&b, "ADD%s %s %s\n", opt, url, dest)
 				}
 			case 32:
 				// RUN --mount=type=cache: an ephemeral cache mount (swapDir), whose content
