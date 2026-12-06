@@ -118,6 +118,14 @@ var knownBuildFailures = []knownDivergence{
 		},
 	},
 	{
+		name: "save-stage-root-proc",
+		why:  "mz1387: RUN --mount=type=bind,from=<stage> without source saves the stage root, and the copy walks into /proc",
+		flag: "",
+		match: func(out string) bool {
+			return strings.Contains(out, "could not save file") && strings.Contains(out, "/proc")
+		},
+	},
+	{
 		name: "rm-symlink-behind-symlink-busy",
 		why:  "mz1369: removing a base image symlink that a runtime mount reaches through a second symlink hits the busy mount",
 		flag: "FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS",
