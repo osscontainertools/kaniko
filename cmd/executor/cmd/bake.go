@@ -32,23 +32,25 @@ import (
 
 var (
 	bakeSet   []string
+	bakeVar   []string
 	bakePrint bool
 )
 
 func init() {
-	AddBakeFlags(bakeCmd, opts, &bakeSet)
+	AddBakeFlags(bakeCmd, opts, &bakeSet, &bakeVar)
 	bakeCmd.Flags().BoolVar(&bakePrint, "print", false, "Print the resolved targets as JSON and exit without building")
 	addHiddenFlags(bakeCmd)
 	RootCmd.AddCommand(bakeCmd)
 }
 
-func AddBakeFlags(cmd *cobra.Command, opts *config.KanikoOptions, set *[]string) {
+func AddBakeFlags(cmd *cobra.Command, opts *config.KanikoOptions, set, vars *[]string) {
 	AddSharedBuildFlags(cmd, opts)
 	cmd.Flags().StringArrayVar(set, "set", nil, "Override a bakefile target field: <target>.<field>=<value>. Set it repeatedly for multiple overrides.")
+	cmd.Flags().StringArrayVar(vars, "var", nil, "Set a bakefile variable: <name>=<value>. Set it repeatedly for multiple variables.")
 }
 
-func ConfigureFromBakefile(opts *config.KanikoOptions, path string, selection, set []string) ([]bake.ResolvedTarget, error) {
-	return bake.Load(path, selection, set)
+func ConfigureFromBakefile(opts *config.KanikoOptions, path string, selection, set, vars []string) ([]bake.ResolvedTarget, error) {
+	return bake.Load(path, selection, set, vars)
 }
 
 func ValidateBakeBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget) error {
@@ -80,8 +82,8 @@ func ValidateBakeBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget
 var bakeCmd = &cobra.Command{
 	Use:   "bake <bakefile> [target...]",
 	Short: "Build targets defined in a bakefile",
-	Long: `Build targets defined in a bakefile. Name the targets to build, or omit
-them to build all. Each target's stage and push destination come from the bakefile. Context and
+	Long: `Build targets defined in a bakefile. Name the targets or groups to build, or
+omit them to build the default group, or all targets without one. Each target's stage and push destination come from the bakefile. Context and
 dockerfile come from the usual flags unless the target sets its own. Build args
 and other settings come from the usual flags.
 
@@ -93,8 +95,7 @@ The bakefile is HCL and looks like this:
     }
 
 It is the analogue of a docker-bake.hcl, expressed in kaniko's commands rather
-than buildx's. A docker-bake.hcl will not parse. Variables, functions, groups
-and inherits are not supported.`,
+than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := logging.Configure(logLevel, logFormat, logTimestamp); err != nil {
@@ -108,7 +109,7 @@ and inherits are not supported.`,
 				return err
 			}
 		}
-		targets, err := ConfigureFromBakefile(opts, args[0], args[1:], bakeSet)
+		targets, err := ConfigureFromBakefile(opts, args[0], args[1:], bakeSet, bakeVar)
 		if err != nil {
 			return err
 		}
@@ -183,7 +184,7 @@ and inherits are not supported.`,
 			}
 			topts.SrcContext = c.dockerfileBase
 			remote := strings.Contains(target.Context, "://")
-			fromBakefile := (target.Dockerfile != "" || (target.Context != "" && !dockerfileSet)) && !filepath.IsAbs(topts.DockerfilePath) && !isURL(topts.DockerfilePath)
+			fromBakefile := (target.Dockerfile != "" || (target.Context != "" && !dockerfileSet)) && !filepath.IsAbs(topts.DockerfilePath) && !util.IsURL(topts.DockerfilePath)
 			if fromBakefile && target.Context != "" && (target.Dockerfile == "" || remote) {
 				topts.DockerfilePath = filepath.Join(c.dockerfileBase, topts.DockerfilePath)
 			}
@@ -195,7 +196,7 @@ and inherits are not supported.`,
 			}
 			in := c.inputs
 			in.dockerfile = topts.DockerfilePath
-			if store && !isURL(in.dockerfile) {
+			if store && !util.IsURL(in.dockerfile) {
 				in.dockerfile = filepath.Join(config.KanikoBuildContextsDir, fmt.Sprintf("Dockerfile-%d", i))
 				if err := os.Rename(config.DockerfilePath, in.dockerfile); err != nil {
 					return fmt.Errorf("storing dockerfile of target %q: %w", target.ID, err)

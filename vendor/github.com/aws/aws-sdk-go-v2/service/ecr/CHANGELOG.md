@@ -1,3 +1,21 @@
+# v1.70.1 (2026-12-01)
+
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.70.0 (2026-11-30)
+
+* **Feature**: ECR Pull Through Cache Support for ECR Public release
+
+# v1.69.2 (2026-11-27)
+
+* **Dependency Update**: Update smithy-go to v1.28.11
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v1.69.1 (2026-11-25)
+
+* **Dependency Update**: Update to smithy-go v1.28.10.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # v1.69.0 (2026-11-17)
 
 * **Feature**: Adds a new image scan status for images that exceed the maximum size supported by Amazon ECR enhanced scanning.

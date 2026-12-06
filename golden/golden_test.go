@@ -37,10 +37,15 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	ggcrtypes "github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/cmd/executor/cmd"
 	warmercmd "github.com/osscontainertools/kaniko/cmd/warmer/cmd"
 	testbake "github.com/osscontainertools/kaniko/golden/testdata/test_bake"
 	testbakecontextdockerfile "github.com/osscontainertools/kaniko/golden/testdata/test_bake_context_dockerfile"
+	testbakefunctions "github.com/osscontainertools/kaniko/golden/testdata/test_bake_functions"
+	testbakegroups "github.com/osscontainertools/kaniko/golden/testdata/test_bake_groups"
+	testbakematrix "github.com/osscontainertools/kaniko/golden/testdata/test_bake_matrix"
+	testbakevariables "github.com/osscontainertools/kaniko/golden/testdata/test_bake_variables"
 	testissuemz1126 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1126"
 	testissuemz1128 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1128"
 	testissuemz1133 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1133"
@@ -66,8 +71,16 @@ import (
 	testissuemz989 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz989"
 	testunittests "github.com/osscontainertools/kaniko/golden/testdata/test_unittests"
 	testwarmer "github.com/osscontainertools/kaniko/golden/testdata/test_warmer"
+	testwarmeraddcache "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_add_cache"
 	testwarmerbake "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_bake"
+	testwarmerbindmount "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_bindmount"
+	testwarmercopyfrom "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_copyfrom"
+	testwarmernotarget "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_no_target"
+	testwarmeronbuildbindmount "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_onbuild_bindmount"
+	testwarmerrunmountbind "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_run_mount_bind"
+	testwarmertarget "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_target"
 	"github.com/osscontainertools/kaniko/golden/types"
+	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/bake"
 	"github.com/osscontainertools/kaniko/pkg/cache"
 	"github.com/osscontainertools/kaniko/pkg/config"
@@ -197,10 +210,12 @@ var previewEnv = map[string]string{
 	"FF_KANIKO_COPY_SUBDIR_MODE":             "1",
 	"FF_KANIKO_DEFER_CACHE_PUSH":             "1",
 	"FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY": "1",
+	"FF_KANIKO_FROM_LEX_ONCE":                "1",
 	"FF_KANIKO_FROM_PREDEFINED_ARGS":         "1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH":           "1",
 	"FF_KANIKO_NATIVE_INIT":                  "1",
 	"FF_KANIKO_RUN_HEREDOC_SCRIPT":           "1",
+	"FF_KANIKO_SKIP_UNSET_BUILD_ARGS":        "1",
 	"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS": "1",
 	"FF_KANIKO_WARMER_BUILD_ARGS":            "1",
 	"FF_KANIKO_WARMER_PREDEFINED_ARGS":       "1",
@@ -322,6 +337,10 @@ func TestRun(t *testing.T) {
 var bakeTests = map[string][]types.GoldenTests{
 	"test_bake":                    {testbake.Tests},
 	"test_bake_context_dockerfile": {testbakecontextdockerfile.Tests},
+	"test_bake_functions":          {testbakefunctions.Tests},
+	"test_bake_groups":             {testbakegroups.Tests},
+	"test_bake_matrix":             {testbakematrix.Tests},
+	"test_bake_variables":          {testbakevariables.Tests},
 	"test_issue_mz1349":            {testissuemz1349.Tests},
 	"test_issue_mz1420":            {testissuemz1420.Tests},
 }
@@ -354,9 +373,9 @@ func TestBake(t *testing.T) {
 							kremote.ResetManifestCache()
 
 							opts := config.KanikoOptions{}
-							var set []string
+							var set, vars []string
 							exec := &cobra.Command{Use: "bake"}
-							cmd.AddBakeFlags(exec, &opts, &set)
+							cmd.AddBakeFlags(exec, &opts, &set, &vars)
 							args := []string{
 								filepath.Join(testDir, "kaniko-bake.hcl"),
 								"--dryrun",
@@ -369,7 +388,7 @@ func TestBake(t *testing.T) {
 							cmd.ValidateFlags(&opts)
 
 							rest := exec.Flags().Args()
-							targets, err := cmd.ConfigureFromBakefile(&opts, rest[0], rest[1:], set)
+							targets, err := cmd.ConfigureFromBakefile(&opts, rest[0], rest[1:], set, vars)
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -407,9 +426,9 @@ func TestBakePrint(t *testing.T) {
 					for _, test := range testSuite.Tests {
 						t.Run(renderCommand(test.Env, test.Args), func(t *testing.T) {
 							opts := config.KanikoOptions{}
-							var set []string
+							var set, vars []string
 							exec := &cobra.Command{Use: "bake"}
-							cmd.AddBakeFlags(exec, &opts, &set)
+							cmd.AddBakeFlags(exec, &opts, &set, &vars)
 							args := []string{
 								filepath.Join(testDir, "kaniko-bake.hcl"),
 								"--dockerfile=" + filepath.Join(testDir, testSuite.Dockerfile),
@@ -421,7 +440,7 @@ func TestBakePrint(t *testing.T) {
 							cmd.ValidateFlags(&opts)
 
 							rest := exec.Flags().Args()
-							targets, err := cmd.ConfigureFromBakefile(&opts, rest[0], rest[1:], set)
+							targets, err := cmd.ConfigureFromBakefile(&opts, rest[0], rest[1:], set, vars)
 							if err != nil {
 								t.Fatal(err)
 							}
@@ -439,9 +458,16 @@ func TestBakePrint(t *testing.T) {
 }
 
 var warmerTests = map[string][]types.GoldenTests{
-	"test_warmer":       {testwarmer.Tests},
-	"test_issue_mz1126": {testissuemz1126.Tests},
-	"test_issue_mz1212": {testissuemz1212.Tests},
+	"test_warmer":                   {testwarmer.Tests},
+	"test_warmer_add_cache":         testwarmeraddcache.Tests,
+	"test_warmer_no_target":         {testwarmernotarget.Tests},
+	"test_warmer_target":            {testwarmertarget.Tests},
+	"test_warmer_copyfrom":          {testwarmercopyfrom.Tests},
+	"test_warmer_bindmount":         {testwarmerbindmount.Tests},
+	"test_warmer_onbuild_bindmount": {testwarmeronbuildbindmount.Tests},
+	"test_warmer_run_mount_bind":    {testwarmerrunmountbind.Tests},
+	"test_issue_mz1126":             {testissuemz1126.Tests},
+	"test_issue_mz1212":             {testissuemz1212.Tests},
 }
 
 // fakeRemoteImage derives the image and its index from its reference, so their digests are stable across runs.
@@ -494,6 +520,7 @@ func fakeWarmerSources(t *testing.T, test types.GoldenTest) {
 	config.InitFeatureFlags()
 
 	origRemote, origLocal := warmer.RemoteSource, warmer.LocalSource
+	origLookup := warmer.AddSourceLookup
 	warmer.RemoteSource = fakeRemoteImage
 	warmer.LocalSource = func(_ *config.CacheOptions, key, _ string) (v1.Image, error) {
 		if !slices.Contains(test.CachedKeys, key) {
@@ -501,7 +528,12 @@ func fakeWarmerSources(t *testing.T, test types.GoldenTest) {
 		}
 		return empty.Image, nil
 	}
-	t.Cleanup(func() { warmer.RemoteSource, warmer.LocalSource = origRemote, origLocal })
+	warmer.AddSourceLookup = func(cacheDir string, checksum digest.Digest) (string, bool, error) {
+		return addcache.Path(cacheDir, checksum), slices.Contains(test.CachedAddKeys, checksum.String()), nil
+	}
+	t.Cleanup(func() {
+		warmer.RemoteSource, warmer.LocalSource, warmer.AddSourceLookup = origRemote, origLocal, origLookup
+	})
 }
 
 func TestWarmer(t *testing.T) {
@@ -564,9 +596,9 @@ func TestWarmerBake(t *testing.T) {
 							fakeWarmerSources(t, test)
 
 							opts := config.WarmerOptions{}
-							var set []string
+							var set, vars []string
 							exec := &cobra.Command{Use: "bake"}
-							warmercmd.AddWarmerBakeFlags(exec, &opts, &set)
+							warmercmd.AddWarmerBakeFlags(exec, &opts, &set, &vars)
 							args := []string{"--dryrun", filepath.Join(testDir, "kaniko-bake.hcl")}
 							err := exec.ParseFlags(append(args, test.Args...))
 							if err != nil {
@@ -574,7 +606,7 @@ func TestWarmerBake(t *testing.T) {
 							}
 
 							rest := exec.Flags().Args()
-							targets, err := bake.Load(rest[0], rest[1:], set)
+							targets, err := bake.Load(rest[0], rest[1:], set, vars)
 							if err != nil {
 								t.Fatal(err)
 							}

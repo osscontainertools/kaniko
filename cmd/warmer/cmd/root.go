@@ -21,12 +21,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/containerd/platforms"
-	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/osscontainertools/kaniko/pkg/bake"
 	"github.com/osscontainertools/kaniko/pkg/config"
@@ -44,6 +42,7 @@ var (
 	logFormat    string
 	logTimestamp bool
 	bakeSet      []string
+	bakeVar      []string
 	bakePrint    bool
 )
 
@@ -54,7 +53,7 @@ func init() {
 
 	AddWarmerFlags(RootCmd, opts)
 
-	AddWarmerBakeFlags(bakeCmd, opts, &bakeSet)
+	AddWarmerBakeFlags(bakeCmd, opts, &bakeSet, &bakeVar)
 	bakeCmd.Flags().BoolVar(&bakePrint, "print", false, "Print the resolved targets as JSON and exit without warming")
 	RootCmd.AddCommand(bakeCmd)
 }
@@ -68,31 +67,18 @@ var RootCmd = &cobra.Command{
 		config.LogFeatureFlags()
 
 		// Allow setting --registry-maps using an environment variable.
-		// some users use warmer with --regisry-mirror before v1.21.0
-		// TODO may need all executors validation in here
-
-		if val, ok := os.LookupEnv("KANIKO_REGISTRY_MAP"); ok {
-			err := opts.RegistryMaps.Set(val)
-			if err != nil {
-				return err
-			}
+		err := config.ApplyRegistryMapEnv(&opts.RegistryOptions)
+		if err != nil {
+			return err
 		}
-
-		for _, target := range opts.RegistryMirrors {
-			err := opts.RegistryMaps.Set(fmt.Sprintf("%s=%s", name.DefaultRegistry, target))
-			if err != nil {
-				return err
-			}
+		err = config.ApplyRegistryMirrors(&opts.RegistryOptions)
+		if err != nil {
+			return err
 		}
-
-		if len(opts.RegistryMaps) > 0 {
-			for src, dsts := range opts.RegistryMaps {
-				logrus.Debugf("registry-map remaps %s to %s.", src, strings.Join(dsts, ", "))
-			}
-		}
+		config.LogRegistryMaps(&opts.RegistryOptions)
 
 		if config.FF.WarmerBuildArgs {
-			dockerfile.ResolveEnvironmentBuildArgs(opts.BuildArgs, os.Getenv)
+			opts.BuildArgs = dockerfile.ResolveEnvironmentBuildArgs(opts.BuildArgs)
 		}
 
 		return nil
@@ -128,14 +114,16 @@ var bakeCmd = &cobra.Command{
 	Use:   "bake <bakefile> [target...]",
 	Short: "Warm the base images of targets defined in a bakefile",
 	Long: `Warm the base images of targets defined in a bakefile into --cache-dir. Name
-the targets to warm, or omit them to warm all. Each target's dockerfile is parsed
-as a whole, its stage is ignored, and so are destination, cache_from and cache_to.`,
+the targets or groups to warm, or omit them to warm the default group, or all
+targets without one. Each target's dockerfile is parsed
+as a whole, its stage is ignored unless FF_KANIKO_WARMER_EXECUTOR_PARITY is set,
+and so are destination, cache_from and cache_to.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(_ *cobra.Command, args []string) error {
 		if len(opts.Images) > 0 {
 			return errors.New("--image cannot be used with bake, base images come from the targets' dockerfiles")
 		}
-		targets, err := bake.Load(args[0], args[1:], bakeSet)
+		targets, err := bake.Load(args[0], args[1:], bakeSet, bakeVar)
 		if err != nil {
 			return err
 		}
@@ -162,9 +150,10 @@ as a whole, its stage is ignored, and so are destination, cache_from and cache_t
 	},
 }
 
-func AddWarmerBakeFlags(cmd *cobra.Command, opts *config.WarmerOptions, set *[]string) {
+func AddWarmerBakeFlags(cmd *cobra.Command, opts *config.WarmerOptions, set, vars *[]string) {
 	AddSharedWarmerFlags(cmd, opts)
 	cmd.Flags().StringArrayVar(set, "set", nil, "Override a bakefile target field: <target>.<field>=<value>. Set it repeatedly for multiple overrides.")
+	cmd.Flags().StringArrayVar(vars, "var", nil, "Set a bakefile variable: <name>=<value>. Set it repeatedly for multiple variables.")
 }
 
 func WarmTargets(opts *config.WarmerOptions, targets []bake.ResolvedTarget) error {
@@ -172,9 +161,12 @@ func WarmTargets(opts *config.WarmerOptions, targets []bake.ResolvedTarget) erro
 	for _, t := range targets {
 		topts := *opts
 		topts.BuildArgs = t.BuildArgs()
+		if config.FF.WarmerExecutorParity {
+			topts.Target = []string{t.Stage}
+		}
 		remote := strings.Contains(t.Context, "://")
 		switch {
-		case isURL(t.Dockerfile) || (t.Dockerfile != "" && !remote):
+		case util.IsURL(t.Dockerfile) || (t.Dockerfile != "" && !remote):
 			topts.DockerfilePath = t.Dockerfile
 		case remote:
 			return fmt.Errorf("target %q: the warmer does not unpack remote context %s, set dockerfile to a local path or URL", t.ID, t.Context)
@@ -195,6 +187,7 @@ func WarmTargets(opts *config.WarmerOptions, targets []bake.ResolvedTarget) erro
 func AddWarmerFlags(cmd *cobra.Command, opts *config.WarmerOptions) {
 	AddSharedWarmerFlags(cmd, opts)
 	cmd.Flags().VarP(&opts.BuildArgs, "build-arg", "", "This flag should be used in conjunction with the dockerfile flag for scenarios where dynamic replacement of the base image is required.")
+	cmd.Flags().StringSliceVarP(&opts.Target, "target", "", []string{}, "Target stage name(s) to warm. When specified, only base images needed to build these stages and their dependencies are cached.")
 }
 
 func AddSharedWarmerFlags(cmd *cobra.Command, opts *config.WarmerOptions) {
@@ -218,6 +211,7 @@ func AddSharedWarmerFlags(cmd *cobra.Command, opts *config.WarmerOptions) {
 	cmd.Flags().StringVarP(&opts.DockerfilePath, "dockerfile", "d", "", "Path to the dockerfile to be cached. The kaniko warmer will parse and write out each stage's base image layers to the cache-dir. Using the same dockerfile path as what you plan to build in the kaniko executor is the expected usage.")
 	cmd.Flags().BoolVarP(&opts.Dryrun, "dryrun", "", false, "Whether to only print the images that would be cached")
 	cmd.Flags().BoolVarP(&opts.RequireDigest, "require-digest", "", false, "Fail if a base image is not pinned by digest")
+	cmd.Flags().BoolVarP(&opts.AddCache, "add-cache", "", true, "Cache remote ADD sources that have a sha256 --checksum in the cache-dir")
 
 	// Default the custom platform flag to our current platform, and validate it.
 	if opts.CustomPlatform == "" {
@@ -229,7 +223,7 @@ func AddSharedWarmerFlags(cmd *cobra.Command, opts *config.WarmerOptions) {
 }
 
 func validateDockerfilePath() error {
-	if isURL(opts.DockerfilePath) {
+	if util.IsURL(opts.DockerfilePath) {
 		return nil
 	}
 	if util.FilepathExists(opts.DockerfilePath) {
@@ -242,13 +236,6 @@ func validateDockerfilePath() error {
 	}
 
 	return errors.New("please provide a valid path to a Dockerfile within the build context with --dockerfile")
-}
-
-func isURL(path string) bool {
-	if match, _ := regexp.MatchString("^https?://", path); match {
-		return true
-	}
-	return false
 }
 
 func exit(err error) {

@@ -19,12 +19,16 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/moby/patternmatcher"
 	"github.com/opencontainers/go-digest"
+	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
@@ -38,6 +42,7 @@ type AddCommand struct {
 	fileContext   util.FileContext
 	snapshotFiles []string
 	shdCache      bool
+	addCacheDir   string
 }
 
 // ExecuteCommand executes the ADD command
@@ -56,37 +61,9 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 		return fmt.Errorf("getting permissions from chmod: %w", err)
 	}
 
-	var owner *util.Owner
-	if kConfig.FF.CopyLink && a.cmd.Link {
-		chown := a.cmd.Chown
-		if chown == "" {
-			chown = config.User
-			if kConfig.FF.CopyAsRoot {
-				chown = "0:0"
-			}
-		}
-		owner, err = util.GetNumericUserGroup(chown, replacementEnvs)
-		if err != nil && a.cmd.Chown == "" {
-			return fmt.Errorf("ADD --link needs a numeric USER or --chown, got USER %q: %w", config.User, err)
-		}
-		if err != nil {
-			return fmt.Errorf("getting user group from chown: %w", err)
-		}
-		if owner == nil {
-			owner = &util.Owner{}
-		}
-	} else {
-		user := config.User
-		if kConfig.FF.CopyAsRoot {
-			// According to spec: https://docs.docker.com/reference/dockerfile/#add---chown
-			//   Without this flag, files are created with UID and GID of 0.
-			// But this is a breaking change so we keep it optional for now
-			user = "0:0"
-		}
-		owner, err = util.GetActiveUserGroup(user, a.cmd.Chown, replacementEnvs)
-		if err != nil {
-			return fmt.Errorf("getting user group from chown: %w", err)
-		}
+	owner, err := resolveOwner(&instructions.CopyCommand{Chown: a.cmd.Chown, Link: a.cmd.Link}, config, replacementEnvs)
+	if err != nil {
+		return err
 	}
 
 	var chownOwner *util.Owner
@@ -101,7 +78,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 
 	var checksum digest.Digest
 	if kConfig.FF.AddChecksum && a.cmd.Checksum != "" {
-		checksum, err = resolveChecksum(a.cmd.Checksum, srcs, replacementEnvs)
+		checksum, err = ResolveChecksum(a.cmd.Checksum, srcs, replacementEnvs)
 		if err != nil {
 			return err
 		}
@@ -127,6 +104,15 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	cwd := config.WorkingDir
 	if !filepath.IsAbs(cwd) {
 		cwd = filepath.Join(kConfig.RootDir, cwd)
+	}
+
+	var exclude *patternmatcher.PatternMatcher
+	if kConfig.FF.CopyExclude && len(a.cmd.ExcludePatterns) > 0 {
+		matcher, err := patternmatcher.New(a.cmd.ExcludePatterns)
+		if err != nil {
+			return fmt.Errorf("compiling exclude patterns: %w", err)
+		}
+		exclude = matcher
 	}
 
 	var unresolvedSrcs []string
@@ -161,8 +147,28 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				download = urlDest
 			}
 			logrus.Infof("Adding remote URL %s to %s", src, urlDest)
-			if err := util.DownloadFileToDest(src, download, owner, chmod.Apply(0o600), checksum); err != nil {
-				return fmt.Errorf("downloading remote source file: %w", err)
+			var dirPerm []os.FileMode
+			if kConfig.FF.CopyChmodOnImplicitDirs {
+				dirPerm = append(dirPerm, chmod.Apply(0o755))
+			}
+			cached := false
+			if kConfig.FF.CacheAddSources && a.addCacheDir != "" && checksum != "" && checksum.Algorithm() == digest.SHA256 {
+				cachePath := addcache.Path(a.addCacheDir, checksum)
+				err = copyCachedSource(cachePath, download, owner, chmod.Apply(0o600), checksum, dirPerm...)
+				if errors.Is(err, fs.ErrNotExist) {
+					logrus.Debugf("No cached ADD source for %s", src)
+				} else if err != nil {
+					logrus.Warnf("Ignoring cached ADD source %s: %v", src, err)
+				} else {
+					logrus.Infof("Using cached ADD source %s", cachePath)
+					cached = true
+				}
+			}
+			if !cached {
+				err = util.DownloadFileToDest(src, download, owner, chmod.Apply(0o600), checksum, dirPerm...)
+				if err != nil {
+					return fmt.Errorf("downloading remote source file: %w", err)
+				}
 			}
 
 			switch {
@@ -191,7 +197,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 					}
 				}
 				logrus.Infof("Unpacking remote archive %s to %s", src, tarDest)
-				extractedFiles, err := util.UnpackLocalTarArchive(download, tarDest, chownOwner)
+				extractedFiles, err := util.UnpackLocalTarArchive(download, tarDest, chownOwner, exclude)
 				if err != nil {
 					return fmt.Errorf("unpacking remote archive: %w", err)
 				}
@@ -257,7 +263,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				}
 			}
 			logrus.Infof("Unpacking local tar archive %s to %s", src, tarDest)
-			extractedFiles, err := util.UnpackLocalTarArchive(fullPath, tarDest, chownOwner)
+			extractedFiles, err := util.UnpackLocalTarArchive(fullPath, tarDest, chownOwner, exclude)
 			if err != nil {
 				return fmt.Errorf("unpacking local tar: %w", err)
 			}
@@ -275,12 +281,14 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 
 	copyCmd := CopyCommand{
 		cmd: &instructions.CopyCommand{
-			SourcesAndDest: instructions.SourcesAndDest{SourcePaths: unresolvedSrcs, DestPath: dest, SourceContents: heredocs},
-			Chown:          a.cmd.Chown,
-			Chmod:          a.cmd.Chmod,
-			Link:           a.cmd.Link,
+			SourcesAndDest:  instructions.SourcesAndDest{SourcePaths: unresolvedSrcs, DestPath: dest, SourceContents: heredocs},
+			Chown:           a.cmd.Chown,
+			Chmod:           a.cmd.Chmod,
+			Link:            a.cmd.Link,
+			ExcludePatterns: a.cmd.ExcludePatterns,
 		},
-		fileContext: a.fileContext,
+		fileContext:  a.fileContext,
+		srcsResolved: kConfig.FF.AddResolveOnce,
 	}
 
 	if err := copyCmd.ExecuteCommand(config, buildArgs); err != nil {
@@ -290,13 +298,34 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	return nil
 }
 
+func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, checksum digest.Digest, dirPerm ...os.FileMode) error {
+	f, err := util.FSys.Open(src)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	digester := digest.Canonical.Digester()
+	if err := util.CreateFile(dest, io.TeeReader(f, digester.Hash()), perm, owner, dirPerm...); err != nil {
+		return err
+	}
+	got := digester.Digest()
+	if got != checksum {
+		return fmt.Errorf("cached digest mismatch for %s: got %s, want %s", src, got, checksum)
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	return os.Chtimes(dest, fi.ModTime(), fi.ModTime())
+}
+
 func RequireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {
 	srcs, _, err := util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
 	if err != nil {
 		return err
 	}
 	if cmd.Checksum != "" {
-		_, err := resolveChecksum(cmd.Checksum, srcs, replacementEnvs)
+		_, err := ResolveChecksum(cmd.Checksum, srcs, replacementEnvs)
 		return err
 	}
 	for _, src := range srcs {
@@ -307,7 +336,7 @@ func RequireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileConte
 	return nil
 }
 
-func resolveChecksum(raw string, srcs []string, replacementEnvs []string) (digest.Digest, error) {
+func ResolveChecksum(raw string, srcs []string, replacementEnvs []string) (digest.Digest, error) {
 	if len(srcs) > 1 {
 		return "", errors.New("checksum can't be specified for multiple sources")
 	}

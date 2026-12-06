@@ -17,7 +17,9 @@ limitations under the License.
 package snapshot
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -71,6 +73,28 @@ func (s *Snapshotter) Init() error {
 // TakeSnapshot takes a snapshot of the specified files, avoiding directories in the ignorelist, and creates
 // a tarball of the changed files. Returns the tarball path and the number of files snapshotted.
 func (s *Snapshotter) TakeSnapshot(files []string, shdCheckDelete bool) (string, []string, []string, error) {
+	return s.takeSnapshot(files, shdCheckDelete, nil)
+}
+
+// TakeSnapshotDeleted is TakeSnapshot with the files deleted since the last snapshot already known.
+func (s *Snapshotter) TakeSnapshotDeleted(files []string, deleted map[string]struct{}) (string, []string, []string, error) {
+	for path := range deleted {
+		_, statErr := os.Lstat(path)
+		gone := errors.Is(statErr, fs.ErrNotExist)
+		if !gone {
+			replaced, err := parentPathIncludesNonDirectory(path)
+			if err != nil {
+				return "", nil, nil, err
+			} else {
+				gone = replaced
+			}
+		}
+		assert.Assert("snapshot.takesnapshot.deleted-gone", gone, "Snapshotter.TakeSnapshotDeleted: deleted %s no longer exists (lstat: %v)", path, statErr)
+	}
+	return s.takeSnapshot(files, true, deleted)
+}
+
+func (s *Snapshotter) takeSnapshot(files []string, shdCheckDelete bool, deletedFiles map[string]struct{}) (string, []string, []string, error) {
 	assert.Assert("snapshot.takesnapshot.layeredmap-set", s.l != nil, "Snapshotter.TakeSnapshot: layered map must be set")
 	assert.Assert("snapshot.takesnapshot.directory-set", s.directory != "", "Snapshotter.TakeSnapshot: directory must be non-empty")
 	err := os.MkdirAll(config.KanikoLayersDir, 0o755)
@@ -106,15 +130,16 @@ func (s *Snapshotter) TakeSnapshot(files []string, shdCheckDelete bool) (string,
 
 	// Get whiteout paths
 	var filesToWhiteout []string
-	if shdCheckDelete {
+	if shdCheckDelete && deletedFiles == nil {
 		assert.Assert("snapshot.takesnapshot.synced", s.synced, "Snapshotter.TakeSnapshot: layered map must be synced with the filesystem before detecting deletes")
-		_, _, deletedFiles, err := util.WalkFS(s.directory, s.l.GetCurrentPaths(), func(_ string) (string, bool, error) {
+		_, _, deletedFiles, err = util.WalkFS(s.directory, s.l.GetCurrentPaths(), func(_ string) (string, bool, error) {
 			return "", true, nil
 		}, 0)
 		if err != nil {
 			return "", nil, nil, err
 		}
-
+	}
+	if shdCheckDelete {
 		logrus.Debugf("Deleting in layer: %v", deletedFiles)
 		// Whiteout files in current layer.
 		for file := range deletedFiles {
@@ -133,6 +158,10 @@ func (s *Snapshotter) TakeSnapshot(files []string, shdCheckDelete bool) (string,
 		return "", nil, nil, err
 	}
 	return f.Name(), filesToAdd, filesToWhiteout, nil
+}
+
+func (s *Snapshotter) Unchanged(files []string) []string {
+	return s.l.Unchanged(files)
 }
 
 // TakeSnapshotFS takes a snapshot of the filesystem, avoiding directories in the ignorelist, and creates
@@ -191,7 +220,9 @@ func (s *Snapshotter) scanFullFilesystem() ([]string, []string, error) {
 			return nil, nil, fmt.Errorf("unexpected file type: %T", dir)
 		}
 
+		t := timing.Start("Syncing filesystem")
 		_, _, errno := syscall.Syscall(unix.SYS_SYNCFS, f.Fd(), 0, 0)
+		t.End()
 		if errno != 0 {
 			return nil, nil, errno
 		}

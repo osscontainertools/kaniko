@@ -35,9 +35,12 @@ import (
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	otiai10Cpy "github.com/otiai10/copy"
 	"github.com/sirupsen/logrus"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 type RunCommand struct {
@@ -108,6 +111,19 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 				defer assignIfNil(&reterr, func() error {
 					return swapDir(m.Target, cacheDir)
 				})
+				if kConfig.FF.LayerHints && filepath.Clean(m.Target) == "/var/cache/apk" {
+					mount, err := filepath.EvalSymlinks(m.Target)
+					if err != nil {
+						return err
+					}
+					apkCache, err := filepath.EvalSymlinks(filepath.Join(kConfig.RootDir, "etc/apk/cache"))
+					switch {
+					case err != nil && !errors.Is(err, os.ErrNotExist):
+						logrus.Warnf("checking apk cache location: %v", err)
+					case apkCache != mount:
+						hint.Report(hint.RunApkCacheMount, "cache mount at /var/cache/apk only keeps the package index, use RUN --mount=type=cache,target=/etc/apk/cache")
+					}
+				}
 				if m.Mode != nil {
 					err = os.Chmod(m.Target, os.FileMode(*m.Mode))
 					if err != nil {
@@ -491,7 +507,25 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	if err != nil {
 		return fmt.Errorf("getting group id for process: %w", err)
 	}
-	if err := cmd.Wait(); err != nil {
+	err = cmd.Wait()
+	ps := cmd.ProcessState
+	if ps != nil && timing.TracingEnabled() {
+		attrs := []attribute.KeyValue{
+			attribute.Int64("kaniko.run.cpu.user_ms", ps.UserTime().Milliseconds()),
+			attribute.Int64("kaniko.run.cpu.sys_ms", ps.SystemTime().Milliseconds()),
+			attribute.Int("kaniko.run.exit_code", ps.ExitCode()),
+		}
+		ru, ok := ps.SysUsage().(*syscall.Rusage)
+		if ok {
+			attrs = append(attrs,
+				attribute.Int("kaniko.run.maxrss_kb", int(ru.Maxrss)),
+				attribute.Int("kaniko.run.io.inblock", int(ru.Inblock)),
+				attribute.Int("kaniko.run.io.oublock", int(ru.Oublock)),
+			)
+		}
+		timing.SetAttributes(attrs...)
+	}
+	if err != nil {
 		return fmt.Errorf("waiting for process to exit: %w", err)
 	}
 

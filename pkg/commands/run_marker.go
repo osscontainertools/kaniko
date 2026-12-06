@@ -21,7 +21,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
-	"github.com/osscontainertools/kaniko/pkg/config"
+	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
@@ -31,22 +31,23 @@ type RunMarkerCommand struct {
 	BaseCommand
 	cmd         *instructions.RunCommand
 	Files       []string
+	Deleted     map[string]struct{}
 	fileContext util.FileContext
-	secrets     config.SecretOptions
+	secrets     kConfig.SecretOptions
 	shdCache    bool
 }
 
 func (r *RunMarkerCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
 	// run command `touch filemarker`
 	logrus.Debugf("Using new RunMarker command")
-	prevFilesMap, _, err := util.GetFSInfoMap("/", map[string]os.FileInfo{})
+	prevFilesMap, _, _, err := util.GetFSInfoMap("/", map[string]os.FileInfo{}, false)
 	if err != nil {
 		return err
 	}
 	if err := runCommandWithFlags(config, buildArgs, r.cmd, r.fileContext, r.secrets); err != nil {
 		return err
 	}
-	_, r.Files, err = util.GetFSInfoMap("/", prevFilesMap)
+	_, r.Files, r.Deleted, err = util.GetFSInfoMap("/", prevFilesMap, kConfig.FF.NewRunDeletes)
 	if err != nil {
 		return err
 	}

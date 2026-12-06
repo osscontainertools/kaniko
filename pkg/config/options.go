@@ -114,6 +114,7 @@ type KanikoOptions struct {
 	Dryrun                       bool
 	RequireDigest                bool
 	RequireAddChecksum           bool
+	WarmerMode                   bool
 }
 
 type KanikoGitOptions struct {
@@ -234,8 +235,10 @@ type WarmerOptions struct {
 	Force          bool
 	DockerfilePath string
 	BuildArgs      multiArg
+	Target         []string
 	Dryrun         bool
 	RequireDigest  bool
+	AddCache       bool
 }
 
 func EnvBool(key string) bool {

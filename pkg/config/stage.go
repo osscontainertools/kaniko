@@ -27,10 +27,12 @@ type KanikoStage struct {
 	Commands               []instructions.Command
 	BaseImageIndex         int
 	BaseImageDigest        string
+	BaseEnv                []string
 	Push                   bool
 	Final                  bool
 	BaseImageStoredLocally bool
 	SaveStage              bool
 	MetaArgs               []instructions.ArgCommand
 	Index                  int
+	Platform               string
 }

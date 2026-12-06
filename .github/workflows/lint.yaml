@@ -12,14 +12,14 @@ permissions: {}
 
 jobs:
   actions-lock:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     permissions:
       contents: read
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.23.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
 
@@ -35,14 +35,14 @@ jobs:
           gh actions-lock --no-fix
 
   vet:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     permissions:
       contents: read
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.23.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
 
@@ -52,20 +52,20 @@ jobs:
 
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
 
       - name: Vet the slim build
         run: go vet ./pkg/... ./cmd/...
 
   golangci-lint:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     permissions:
       contents: read
 
     steps:
       - name: Harden Runner
-        uses: step-security/harden-runner@v2.23.0
+        uses: step-security/harden-runner@v2.24.0
         with:
           egress-policy: audit
 
@@ -75,7 +75,7 @@ jobs:
 
       - uses: actions/setup-go@v7.1.0
         with:
-          go-version: '1.27.3'
+          go-version: '1.27.4'
 
       - name: Run golangci-lint
         run: make lint

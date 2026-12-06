@@ -1,19 +1,29 @@
 # CLI Flags
 
+## Flag `--add-cache`
+
+The warmer caches `ADD --checksum=sha256:<hex> <url>` sources in `--cache-dir`, which fails when the warmer cannot reach those URLs.
+Set this flag to `false` on the warmer to skip them.
+Defaults to `true`.
+Takes effect with `FF_KANIKO_CACHE_ADD_SOURCES` and `FF_KANIKO_WARMER_EXECUTOR_PARITY` until `v1.30.0`.
+
 ## Flag `--build-arg`
 
 This flag allows you to pass in ARG values at build time, similarly to Docker.
 You can set it multiple times for multiple arguments.
 
-Note that passing values that contain spaces is not natively supported - you
-need to ensure that the IFS is set to null before your executor command. You can
-set this by adding `export IFS=''` before your executor call. See the following
-example
+```bash
+/kaniko/executor --build-arg MY_VAR=value --build-arg "OTHER_VAR=value with spaces" ...
+```
+
+Pass only the name to take the value from the environment variable of the same name.
 
 ```bash
-export IFS=''
-/kaniko/executor --build-arg "MY_VAR='value with spaces'" ...
+export MY_VAR="value with spaces"
+/kaniko/executor --build-arg MY_VAR ...
 ```
+
+Quotes stored inside a variable are not shell syntax. `BUILD_ARGS='--build-arg "MY_VAR=value with spaces"'` followed by `/kaniko/executor $BUILD_ARGS` still splits the value on its spaces. Put the value on the command line, or pass only the name.
 
 ## Flag `--cache`
 
@@ -455,6 +465,7 @@ trivy image --input /tmp/image.tar --exit-code 1
 
 Set this flag to indicate which stages to build. If multiple targets are configured the first in the list is pushed.
 If not set we implicitly target the last stage of the Dockerfile.
+On the warmer it caches only the images those stages need, and without it every stage is warmed. The warmer requires `FF_KANIKO_WARMER_EXECUTOR_PARITY=true` for it.
 
 ## Flag `--use-new-run`
 
@@ -487,6 +498,8 @@ snapshot. Set it multiple times for multiple ignore paths.
 
 Set this flag to the number of retries that should happen for the extracting an
 image filesystem. Defaults to `0`.
+When set, base images are downloaded and verified in the local store before they are extracted, and the download is what gets retried.
+Has no effect with `FF_KANIKO_SHARED_BASE_CACHE=false`.
 
 ## Flag `--image-download-retry`
 

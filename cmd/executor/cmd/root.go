@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -83,25 +82,15 @@ func ValidateFlags(opts *config.KanikoOptions) {
 	}
 
 	// Allow setting --registry-maps using an environment variable.
-	if val, ok := os.LookupEnv("KANIKO_REGISTRY_MAP"); ok {
-		err := opts.RegistryMaps.Set(val)
-		if err != nil {
-			logrus.Fatalf("failed to set registry map %s", val)
-		}
+	err := config.ApplyRegistryMapEnv(&opts.RegistryOptions)
+	if err != nil {
+		logrus.Fatalf("failed to set registry map: %v", err)
 	}
-
-	for _, target := range opts.RegistryMirrors {
-		err := opts.RegistryMaps.Set(fmt.Sprintf("%s=%s", name.DefaultRegistry, target))
-		if err != nil {
-			logrus.Fatalf("failed to set registry mirror %s", target)
-		}
+	err = config.ApplyRegistryMirrors(&opts.RegistryOptions)
+	if err != nil {
+		logrus.Fatalf("failed to set registry mirror: %v", err)
 	}
-
-	if len(opts.RegistryMaps) > 0 {
-		for src, dsts := range opts.RegistryMaps {
-			logrus.Debugf("registry-map remaps %s to %s.", src, strings.Join(dsts, ", "))
-		}
-	}
+	config.LogRegistryMaps(&opts.RegistryOptions)
 
 	// Default the custom platform flag to our current platform, and validate it.
 	if opts.CustomPlatform == "" {
@@ -134,7 +123,7 @@ func setupBuild() error {
 		}
 	}
 
-	dockerfile.ResolveEnvironmentBuildArgs(opts.BuildArgs, os.Getenv)
+	opts.BuildArgs = dockerfile.ResolveEnvironmentBuildArgs(opts.BuildArgs)
 	// Update ignored paths
 	if opts.IgnoreVarRun {
 		// /var/run is a special case. It's common to mount in /var/run/docker.sock
@@ -293,6 +282,11 @@ func ApplyTarget(opts *config.KanikoOptions, target bake.ResolvedTarget) error {
 }
 
 func prepareBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget) error {
+	// a retried extraction reads its base from the shared-base store, without it the retry would extract over unverified files
+	if opts.ImageFSExtractRetry > 0 && config.FF.VerifyLayerDigest && !config.FF.SharedBaseCache {
+		logrus.Warn("--image-fs-extract-retry has no effect without FF_KANIKO_SHARED_BASE_CACHE")
+		opts.ImageFSExtractRetry = 0
+	}
 	for _, target := range targets {
 		err := cacheFlagsValid(opts, target)
 		if err != nil {
@@ -340,6 +334,29 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 	}
 	if err := resolveRelativePaths(); err != nil {
 		return fmt.Errorf("error resolving relative paths to absolute paths: %w", err)
+	}
+	if config.FF.IgnoreCacheDir {
+		info, err := os.Stat(opts.CacheDir)
+		switch {
+		case err == nil && info.IsDir():
+			var resolved string
+			resolved, err = filepath.EvalSymlinks(opts.CacheDir)
+			if err != nil {
+				return fmt.Errorf("resolving cache dir %s: %w", opts.CacheDir, err)
+			}
+			util.AddToDefaultIgnoreList(util.IgnoreListEntry{
+				Path:            opts.CacheDir,
+				PrefixMatchOnly: false,
+			})
+			if resolved != opts.CacheDir {
+				util.AddToDefaultIgnoreList(util.IgnoreListEntry{
+					Path:            resolved,
+					PrefixMatchOnly: false,
+				})
+			}
+		case err != nil && !errors.Is(err, os.ErrNotExist):
+			return fmt.Errorf("checking cache dir %s: %w", opts.CacheDir, err)
+		}
 	}
 	if err := os.Chdir("/"); err != nil {
 		return fmt.Errorf("error changing to root dir: %w", err)
@@ -626,7 +643,7 @@ func validateCompressionLevel(compression config.Compression, level int) error {
 
 // resolveDockerfilePath resolves the Dockerfile path to an absolute path
 func resolveDockerfilePath(opts *config.KanikoOptions) error {
-	if isURL(opts.DockerfilePath) {
+	if util.IsURL(opts.DockerfilePath) {
 		return nil
 	}
 	if util.FilepathExists(opts.DockerfilePath) {
@@ -792,13 +809,6 @@ func exitWithCode(err error, exitCode int) {
 	os.Exit(exitCode)
 }
 
-func isURL(path string) bool {
-	if match, _ := regexp.MatchString("^https?://", path); match {
-		return true
-	}
-	return false
-}
-
 func shdSkip(path string) bool {
-	return path == "" || isURL(path) || filepath.IsAbs(path)
+	return path == "" || util.IsURL(path) || filepath.IsAbs(path)
 }

@@ -1,0 +1,13 @@
+{
+  "target": {
+    "app-slim": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:latest-slim"
+      ],
+      "build_arg": {
+        "VARIANT": "slim"
+      }
+    }
+  }
+}

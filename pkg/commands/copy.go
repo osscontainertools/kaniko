@@ -19,13 +19,16 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/moby/patternmatcher"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
@@ -45,60 +48,35 @@ type CopyCommand struct {
 	fileContext   util.FileContext
 	snapshotFiles []string
 	shdCache      bool
+	// ADD hands over sources it already matched, a second pass would match their names again
+	srcsResolved bool
 }
 
 func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
-	// Resolve from
-	var owner *util.Owner
-	var err error
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
 	if c.cmd.From != "" {
 		c.fileContext = util.FileContext{Root: filepath.Join(kConfig.KanikoInterStageDepsDir, c.cmd.From)}
-		if kConfig.FF.CopyLink && c.cmd.Link {
-			owner, err = util.GetNumericUserGroup(c.cmd.Chown, replacementEnvs)
-		} else {
-			owner, err = getUserGroup(c.cmd.Chown, replacementEnvs)
-		}
-		if err != nil {
-			return fmt.Errorf("getting user group from chown: %w", err)
-		}
-	} else if kConfig.FF.CopyLink && c.cmd.Link {
-		chown := c.cmd.Chown
-		if chown == "" {
-			chown = config.User
-			if kConfig.FF.CopyAsRoot {
-				chown = "0:0"
-			}
-		}
-		owner, err = util.GetNumericUserGroup(chown, replacementEnvs)
-		if err != nil && c.cmd.Chown == "" {
-			return fmt.Errorf("COPY --link needs a numeric USER or --chown, got USER %q: %w", config.User, err)
-		}
-		if err != nil {
-			return fmt.Errorf("getting user group from chown: %w", err)
-		}
-		if owner == nil {
-			owner = &util.Owner{}
-		}
-	} else {
-		user := config.User
-		if kConfig.FF.CopyAsRoot {
-			// According to spec: https://docs.docker.com/reference/dockerfile/#copy---chown---chmod
-			//   All files and directories copied from the build context
-			//   are created with a default UID and GID of 0.
-			// But this is a breaking change so we keep it optional for now
-			user = "0:0"
-		}
-		owner, err = getActiveUserGroup(user, c.cmd.Chown, replacementEnvs)
-		if err != nil {
-			return fmt.Errorf("getting user group from chown: %w", err)
-		}
+	}
+	owner, err := resolveOwner(c.cmd, config, replacementEnvs)
+	if err != nil {
+		return err
 	}
 
-	// sources from the Copy command are resolved with wildcards {*?[}
-	srcs, dest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
-	if err != nil {
-		return fmt.Errorf("resolving src: %w", err)
+	srcs, dest := c.cmd.SourcePaths, c.cmd.DestPath
+	var kept []string
+	if kConfig.FF.CopyParents && c.cmd.Parents {
+		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		if err != nil {
+			return fmt.Errorf("resolving src: %w", err)
+		}
+		srcs, kept, dest = resolvedSrcs, resolvedKept, resolvedDest
+	} else if !c.srcsResolved {
+		// sources from the Copy command are resolved with wildcards {*?[}
+		resolvedSrcs, resolvedDest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		if err != nil {
+			return fmt.Errorf("resolving src: %w", err)
+		}
+		srcs, dest = resolvedSrcs, resolvedDest
 	}
 
 	chmod, useDefaultChmod, err := util.GetChmod(c.cmd.Chmod, replacementEnvs)
@@ -106,13 +84,37 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		return fmt.Errorf("getting permissions from chmod: %w", err)
 	}
 
+	var exclude *patternmatcher.PatternMatcher
+	if kConfig.FF.CopyExclude && len(c.cmd.ExcludePatterns) > 0 {
+		// --exclude patterns are not variable-expanded
+		matcher, err := patternmatcher.New(c.cmd.ExcludePatterns)
+		if err != nil {
+			return fmt.Errorf("compiling exclude patterns: %w", err)
+		}
+		exclude = matcher
+	}
+
 	// For each source, iterate through and copy it over
-	for _, src := range srcs {
+	for i, src := range srcs {
 		fullPath := filepath.Join(c.fileContext.Root, src)
 
 		fi, err := os.Lstat(fullPath)
 		if err != nil {
 			return fmt.Errorf("could not copy source: %w", err)
+		}
+		// a directory copies its contents, anything else is matched by the name it gets under the destination
+		if exclude != nil && !fi.IsDir() {
+			name := filepath.Base(src)
+			if kConfig.FF.CopyParents && c.cmd.Parents {
+				name = kept[i]
+			}
+			excluded, err := exclude.MatchesOrParentMatches(name)
+			if err != nil {
+				return fmt.Errorf("matching exclude patterns: %w", err)
+			}
+			if excluded {
+				continue
+			}
 		}
 		if fi.IsDir() && !strings.HasSuffix(fullPath, string(os.PathSeparator)) {
 			fullPath += "/"
@@ -122,9 +124,19 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			cwd = kConfig.RootDir
 		}
 
-		destPath, err := util.DestinationFilepath(fullPath, dest, cwd)
-		if err != nil {
-			return fmt.Errorf("find destination path: %w", err)
+		var destPath string
+		excludePrefix := ""
+		if kConfig.FF.CopyParents && c.cmd.Parents {
+			destPath = filepath.Join(dest, kept[i])
+			if !filepath.IsAbs(dest) {
+				destPath = filepath.Join(cwd, destPath)
+			}
+			excludePrefix = kept[i]
+		} else {
+			destPath, err = util.DestinationFilepath(fullPath, dest, cwd)
+			if err != nil {
+				return fmt.Errorf("find destination path: %w", err)
+			}
 		}
 
 		if kConfig.FF.CopyLink && c.cmd.Link {
@@ -142,7 +154,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod)
+			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}
@@ -211,7 +223,11 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		srcFile := strings.NewReader(data)
-		err = util.CreateFile(destPath, srcFile, chmod.Apply(0o644), chmod.Apply(0o755), owner)
+		var dirPerm []os.FileMode
+		if kConfig.FF.CopyChmodOnImplicitDirs {
+			dirPerm = append(dirPerm, chmod.Apply(0o755))
+		}
+		err = util.CreateFile(destPath, srcFile, chmod.Apply(0o644), owner, dirPerm...)
 		if err != nil {
 			return fmt.Errorf("creating file: %w", err)
 		}
@@ -219,6 +235,53 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 	}
 
 	return nil
+}
+
+func resolveOwner(cmd *instructions.CopyCommand, config *v1.Config, replacementEnvs []string) (*util.Owner, error) {
+	var owner *util.Owner
+	var err error
+	if cmd.From != "" {
+		if kConfig.FF.CopyLink && cmd.Link {
+			owner, err = util.GetNumericUserGroup(cmd.Chown, replacementEnvs)
+		} else {
+			owner, err = getUserGroup(cmd.Chown, replacementEnvs)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("getting user group from chown: %w", err)
+		}
+	} else if kConfig.FF.CopyLink && cmd.Link {
+		chown := cmd.Chown
+		if chown == "" {
+			chown = config.User
+			if kConfig.FF.CopyAsRoot {
+				chown = "0:0"
+			}
+		}
+		owner, err = util.GetNumericUserGroup(chown, replacementEnvs)
+		if err != nil && cmd.Chown == "" {
+			return nil, fmt.Errorf("--link needs a numeric USER or --chown, got USER %q: %w", config.User, err)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("getting user group from chown: %w", err)
+		}
+		if owner == nil {
+			owner = &util.Owner{}
+		}
+	} else {
+		user := config.User
+		if kConfig.FF.CopyAsRoot {
+			// According to spec: https://docs.docker.com/reference/dockerfile/#copy---chown---chmod
+			//   All files and directories copied from the build context
+			//   are created with a default UID and GID of 0.
+			// But this is a breaking change so we keep it optional for now
+			user = "0:0"
+		}
+		owner, err = getActiveUserGroup(user, cmd.Chown, replacementEnvs)
+		if err != nil {
+			return nil, fmt.Errorf("getting user group from chown: %w", err)
+		}
+	}
+	return owner, nil
 }
 
 // FilesToSnapshot should return an empty array if still nil; no files were changed
@@ -431,6 +494,104 @@ func resolveIfSymlink(destPath string) (string, error) {
 	return filepath.Clean(newPath), nil
 }
 
+func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string) ([]string, []string, string, error) {
+	dest, err := util.ResolveEnvironmentReplacement(sd.DestPath, envs, true)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	sd.DestPath = dest
+	patterns := make([]string, len(sd.SourcePaths))
+	for i, raw := range sd.SourcePaths {
+		// a cleaned path loses its "/./" pivot
+		patterns[i], err = util.ResolveEnvironmentReplacement(raw, envs, false)
+		if err != nil {
+			return nil, nil, "", err
+		}
+	}
+	srcs, kept, err := ParentsSources(patterns, fileContext.Root)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return srcs, kept, dest, util.IsSrcsValid(sd, srcs, fileContext)
+}
+
+func ParentsSources(patterns []string, root string) ([]string, []string, error) {
+	var srcs, kept []string
+	for _, pattern := range patterns {
+		base, include, pivot := strings.Cut(pattern, "/./")
+		if !pivot {
+			base, include = "/", pattern
+		}
+		// rooting at "/" discards ".." segments and makes the path relative to the context
+		base = strings.TrimPrefix(filepath.Join("/", base), "/")
+		include = strings.TrimPrefix(filepath.Join("/", include), "/")
+		if util.ContainsWildcards([]string{base, include}) {
+			// only below the pivot does "**" span directories, the base globs one path component at a time
+			bases, err := filepath.Glob(filepath.Join(root, base))
+			if err != nil {
+				return nil, nil, err
+			}
+			pm, err := patternmatcher.New([]string{include})
+			if err != nil {
+				return nil, nil, err
+			}
+			// the walk starts at the directory above the first wildcard or escape
+			prefix := include
+			wildcard := strings.IndexAny(include, "*?[\\")
+			if wildcard >= 0 {
+				prefix = include[:wildcard]
+			}
+			for _, b := range bases {
+				rel, err := filepath.Rel(root, b)
+				if err != nil {
+					return nil, nil, err
+				}
+				start := filepath.Join(b, filepath.Dir(prefix))
+				err = filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
+					switch {
+					case path == start && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)):
+						return nil
+					case err != nil:
+						return err
+					case path == b:
+						return nil
+					// the mounts on the live rootfs are not part of the stage
+					case root == kConfig.RootDir && util.CheckIgnoreList(path):
+						if d.IsDir() {
+							return filepath.SkipDir
+						}
+						return nil
+					}
+					file, err := filepath.Rel(b, path)
+					if err != nil {
+						return err
+					}
+					matched, err := pm.MatchesOrParentMatches(file)
+					if err != nil {
+						return err
+					}
+					if matched {
+						srcs = append(srcs, filepath.Join(rel, file))
+						kept = append(kept, file)
+						// a matched directory is copied with its contents
+						if d.IsDir() {
+							return filepath.SkipDir
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					return nil, nil, err
+				}
+			}
+		} else {
+			srcs = append(srcs, filepath.Join(base, include))
+			kept = append(kept, include)
+		}
+	}
+	return srcs, kept, nil
+}
+
 func copyCmdFilesUsedFromContext(
 	config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd *instructions.CopyCommand,
 	fileContext util.FileContext,
@@ -441,9 +602,15 @@ func copyCmdFilesUsedFromContext(
 
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
 
-	srcs, _, err := util.ResolveEnvAndWildcards(
-		cmd.SourcesAndDest, fileContext, replacementEnvs,
-	)
+	var srcs []string
+	var err error
+	if kConfig.FF.CopyParents && cmd.Parents {
+		srcs, _, _, err = resolveParentsSources(cmd.SourcesAndDest, fileContext, replacementEnvs)
+	} else {
+		srcs, _, err = util.ResolveEnvAndWildcards(
+			cmd.SourcesAndDest, fileContext, replacementEnvs,
+		)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -46,6 +46,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/opencontainers/go-digest"
+	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/buildenv"
 	"github.com/osscontainertools/kaniko/pkg/cache"
@@ -81,6 +83,8 @@ type snapShotter interface {
 	Init() error
 	TakeSnapshotFS() (string, []string, []string, error)
 	TakeSnapshot([]string, bool) (string, []string, []string, error)
+	TakeSnapshotDeleted([]string, map[string]struct{}) (string, []string, []string, error)
+	Unchanged([]string) []string
 	Reset()
 }
 
@@ -92,6 +96,7 @@ type stageBuilder struct {
 	mixedBase       bool
 	cf              *v1.ConfigFile
 	baseImageDigest string
+	platformKey     string
 	cmds            []commands.DockerCommand
 	lines           []int // source line per command, aligned with cmds
 	args            *dockerfile.BuildArgs
@@ -228,6 +233,14 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 	if err != nil {
 		return nil, err
 	}
+	platformKey := runtime.GOOS + "/" + runtime.GOARCH
+	if stage.Platform != "" {
+		parsed, err := v1.ParsePlatform(stage.Platform)
+		if err != nil {
+			return nil, fmt.Errorf("invalid platform %q: %w", stage.Platform, err)
+		}
+		platformKey = parsed.String()
+	}
 	s := &stageBuilder{
 		index:           stage.Index,
 		final:           stage.Final,
@@ -235,11 +248,16 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 		mixedBase:       image_util.MixesMediaTypes(man),
 		cf:              imageConfig,
 		baseImageDigest: digest.String(),
+		platformKey:     platformKey,
 		args:            args.Clone(),
 	}
 
+	addCacheDir := ""
+	if opts.Cache {
+		addCacheDir = opts.CacheDir
+	}
 	for _, cmd := range stage.Commands {
-		command, err := commands.GetCommand(cmd, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers)
+		command, err := commands.GetCommand(cmd, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers, addCacheDir)
 		if err != nil {
 			return nil, err
 		}
@@ -659,7 +677,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	needsRootFS := unpacked
 
 	if shouldUnpack {
-		t := timing.Start("FS Unpacking")
+		t := timing.StartCounted("FS Unpacking")
 
 		retryFunc := func() error {
 			_, err := getFSFromImage(config.RootDir, s.image, util.ExtractFile)
@@ -678,7 +696,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 	initSnapshotTaken := false
 	if opts.SingleSnapshot {
-		t := timing.Start("Initial FS snapshot")
+		t := timing.StartCounted("Initial FS snapshot")
 		err := snapshotter.Init()
 		t.End()
 		if err != nil {
@@ -729,10 +747,12 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}()
 
-		if !initSnapshotTaken && !isCacheCommand && (!command.ProvidesFilesToSnapshot() || command.ShouldDetectDeletedFiles()) {
+		marker, isMarker := command.(*commands.RunMarkerCommand)
+		ownDeletes := isMarker && config.FF.NewRunDeletes
+		if !initSnapshotTaken && !isCacheCommand && (!command.ProvidesFilesToSnapshot() || (command.ShouldDetectDeletedFiles() && !ownDeletes)) {
 			// Take initial snapshot if command does not expect to return
 			// a list of files.
-			t := timing.Start("Initial FS snapshot")
+			t := timing.StartCounted("Initial FS snapshot")
 			err := snapshotter.Init()
 			t.End()
 			if err != nil {
@@ -847,6 +867,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		if err != nil {
 			return false, fmt.Errorf("failed to execute command: %w", err)
 		}
+		if maintainerCmd, ok := command.(*commands.MaintainerCommand); ok {
+			s.cf.Author = maintainerCmd.Maintainer()
+		}
 		var layer v1.Layer
 		if isCacheCommand {
 			logrus.Infof("Found cached layer")
@@ -856,7 +879,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			if layer != nil && (!config.FF.ImageStages || unpacked) {
 				logrus.Infof("Extracting cached layer to filesystem")
-				t := timing.Start("Extracting cached layer")
+				t := timing.StartCounted("Extracting cached layer")
 				_, err = util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
 				t.End()
 				if err != nil {
@@ -902,12 +925,19 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				}
 			}
 		} else {
-			tarPath, added, whiteouts, err := takeSnapshot(files, command.ShouldDetectDeletedFiles(), opts, snapshotter)
+			var deleted map[string]struct{}
+			if ownDeletes {
+				deleted = marker.Deleted
+			}
+			tarPath, added, whiteouts, err := takeSnapshot(files, command.ShouldDetectDeletedFiles(), deleted, opts, snapshotter)
 			if err != nil {
 				return false, fmt.Errorf("failed to take snapshot: %w", err)
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from)
+			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage) {
+				snapshot.ReportUnchanged(snapshotter.Unchanged(added), source, from)
+			}
 			snapshotted := len(added) + len(whiteouts)
 
 			if !unpacked {
@@ -982,16 +1012,28 @@ func WaitCachePushes() {
 	deferredCachePushes = errgroup.Group{}
 }
 
-func takeSnapshot(files []string, shdDelete bool, opts *config.KanikoOptions, snapshotter snapShotter) (string, []string, []string, error) {
+func takeSnapshot(files []string, shdDelete bool, deleted map[string]struct{}, opts *config.KanikoOptions, snapshotter snapShotter) (string, []string, []string, error) {
 	var snapshot string
 	var added, whiteouts []string
 	var err error
 
-	t := timing.Start("Snapshotting FS")
+	t := timing.StartCounted("Snapshotting FS")
 	if files == nil || opts.SingleSnapshot {
 		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotFS()
+	} else if deleted != nil {
+		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotDeleted(files, deleted)
 	} else {
 		snapshot, added, whiteouts, err = snapshotter.TakeSnapshot(files, shdDelete)
+	}
+	if err == nil && t.IsRecording() {
+		t.SetAttributes(
+			attribute.Int("kaniko.snapshot.files_added", len(added)),
+			attribute.Int("kaniko.snapshot.whiteouts", len(whiteouts)),
+		)
+		fi, serr := os.Stat(snapshot)
+		if serr == nil {
+			t.SetAttributes(attribute.Int64("kaniko.snapshot.tar_bytes", fi.Size()))
+		}
 	}
 	t.End()
 	return snapshot, added, whiteouts, err
@@ -1288,17 +1330,19 @@ func saveLayerToImage(image v1.Image, layer v1.Layer, createdBy string, opts *co
 }
 
 // CalculateDependencies returns per stage the COPY --from source patterns and the bind
-// mount source paths that later stages read from it.
-func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptions, fileContext util.FileContext) (map[int][]string, map[int][]string, map[*instructions.CopyCommand][]string, error) {
+// mount source paths that later stages read from it. In warmer mode it also returns the
+// remote ADD sources.
+func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptions, fileContext util.FileContext) (map[int][]string, map[int][]string, map[*instructions.CopyCommand][]string, []addcache.Source, error) {
 	images := make(map[int]v1.Image)
 	stageArgs := make(map[int]*dockerfile.BuildArgs)
 	depGraph := map[int][]string{}
 	mountDeps := map[int][]string{}
 	copySources := map[*instructions.CopyCommand][]string{}
+	var addSources []addcache.Source
 	baseArgs := dockerfile.NewBuildArgs(opts.BuildArgs)
 	err := baseArgs.InitPredefinedArgs(opts.CustomPlatform, stages[len(stages)-1].Name)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, nil, err
 	}
 	for _, s := range stages {
 		ba := baseArgs.Clone()
@@ -1315,13 +1359,23 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 			image = image_util.EmptyBaseImage
 		} else {
 			image, err = image_util.RetrieveSourceImage(s, opts)
-			if err != nil {
-				return nil, nil, nil, err
+			if err != nil && opts.WarmerMode {
+				logrus.Warnf("Ignoring config of %s: %v", s.BaseName, err)
+				image = image_util.EmptyBaseImage
+			} else if err != nil {
+				return nil, nil, nil, nil, err
+			} else if s.BaseImageDigest != "" {
+				baseConfig, err := image.ConfigFile()
+				if err != nil {
+					return nil, nil, nil, nil, err
+				}
+				// MakeKanikoStages read the same config for ONBUILD, the dependency walk is moving to BaseEnv.
+				assert.Assert("executor.build.base-env-match", slices.Equal(baseConfig.Config.Env, s.BaseEnv), "stage %d base env %v equals the planned base env %v", s.Index, baseConfig.Config.Env, s.BaseEnv)
 			}
 		}
 		cfg, err := initializeConfig(image, opts)
 		if err != nil {
-			return nil, nil, nil, err
+			return nil, nil, nil, nil, err
 		}
 
 		cmds := s.Commands
@@ -1332,21 +1386,55 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				if opts.RequireAddChecksum {
 					err := commands.RequireAddChecksum(cmd, fileContext, ba.ReplacementEnvs(cfg.Config.Env))
 					if err != nil {
-						return nil, nil, nil, err
+						return nil, nil, nil, nil, err
+					}
+				}
+				if opts.WarmerMode {
+					replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
+					srcs, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, replacementEnvs, true)
+					if err != nil {
+						return nil, nil, nil, nil, err
+					}
+					var checksum digest.Digest
+					if cmd.Checksum != "" {
+						checksum, err = commands.ResolveChecksum(cmd.Checksum, srcs, replacementEnvs)
+						if err != nil {
+							return nil, nil, nil, nil, err
+						}
+					}
+					for _, src := range srcs {
+						if util.IsSrcRemoteFileURL(src) {
+							addSources = append(addSources, addcache.Source{URL: src, Checksum: checksum})
+						}
 					}
 				}
 			case *instructions.CopyCommand:
 				if cmd.From != "" {
 					resolved, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, ba.ReplacementEnvs(cfg.Config.Env), true)
 					if err != nil {
-						return nil, nil, nil, err
+						return nil, nil, nil, nil, err
 					}
 					copySources[cmd] = resolved
 					i, err := strconv.Atoi(cmd.From)
 					if err != nil {
 						continue
 					}
-					depGraph[i] = append(depGraph[i], resolved...)
+					deps := resolved
+					if config.FF.CopyParents && cmd.Parents {
+						// filesToSave resolves sources holding "/./" like COPY --parents does, cleaned plain COPY sources never hold one
+						deps = nil
+						for _, src := range cmd.SourcePaths {
+							dep, err := util.ResolveEnvironmentReplacement(src, ba.ReplacementEnvs(cfg.Config.Env), false)
+							if err != nil {
+								return nil, nil, nil, nil, err
+							}
+							if !strings.Contains(dep, "/./") {
+								dep = "/./" + strings.TrimPrefix(dep, "/")
+							}
+							deps = append(deps, dep)
+						}
+					}
+					depGraph[i] = append(depGraph[i], deps...)
 				}
 			case *instructions.RunCommand:
 				if config.FF.RunCrossStageBindMount {
@@ -1355,7 +1443,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 						return util.ResolveEnvironmentReplacement(word, replacementEnvs, false)
 					})
 					if err != nil {
-						return nil, nil, nil, err
+						return nil, nil, nil, nil, err
 					}
 					for _, m := range dockerfile.CrossStageMounts(cmd) {
 						i, err := strconv.Atoi(m.From)
@@ -1370,7 +1458,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				}
 			case *instructions.EnvCommand:
 				if err := util.UpdateConfigEnv(cmd.Env, &cfg.Config, ba.ReplacementEnvs(cfg.Config.Env)); err != nil {
-					return nil, nil, nil, err
+					return nil, nil, nil, nil, err
 				}
 				// Match EnvCommand: later ENV values override arguments of the same name.
 				for _, keyVal := range cmd.Env {
@@ -1378,13 +1466,13 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				}
 				image, err = mutate.Config(image, cfg.Config)
 				if err != nil {
-					return nil, nil, nil, err
+					return nil, nil, nil, nil, err
 				}
 			case *instructions.ArgCommand:
 				for _, arg := range cmd.Args {
 					k, v, err := commands.ParseArg(arg.Key, arg.Value, cfg.Config.Env, ba)
 					if err != nil {
-						return nil, nil, nil, err
+						return nil, nil, nil, nil, err
 					}
 					ba.AddArg(k, v)
 				}
@@ -1401,7 +1489,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 		slices.Sort(mountDeps[i])
 		mountDeps[i] = slices.Compact(mountDeps[i])
 	}
-	return depGraph, mountDeps, copySources, nil
+	return depGraph, mountDeps, copySources, addSources, nil
 }
 
 // for testing
@@ -1498,8 +1586,12 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			}
 		}
 		stageMediaTypes[s.Index] = mediaType
+		addCacheDir := ""
+		if opts.Cache {
+			addCacheDir = opts.CacheDir
+		}
 		for jdx, c := range s.Commands {
-			command, err := commands.GetCommand(c, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers)
+			command, err := commands.GetCommand(c, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers, addCacheDir)
 			if err != nil {
 				return err
 			}
@@ -1641,7 +1733,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		return nil, err
 	}
 
-	kanikoStages, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs)
+	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs)
 	if err != nil {
 		return nil, err
 	}
@@ -1655,7 +1747,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		return nil, err
 	}
 
-	crossStageDependencies, mountDependencies, copySources, err := CalculateDependencies(kanikoStages, opts, fileContext)
+	crossStageDependencies, mountDependencies, copySources, _, err := CalculateDependencies(kanikoStages, opts, fileContext)
 	if err != nil {
 		return nil, err
 	}
@@ -1663,20 +1755,8 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 	assert.Assert("executor.build.stages-nonempty", len(kanikoStages) > 0, "no stages to build")
 
-	var platform string
-	if config.FF.PlatformCacheKey {
-		platform = runtime.GOOS + "/" + runtime.GOARCH
-		if opts.CustomPlatform != "" {
-			parsed, err := v1.ParsePlatform(opts.CustomPlatform)
-			if err != nil {
-				return nil, fmt.Errorf("invalid platform %q: %w", opts.CustomPlatform, err)
-			}
-			platform = parsed.String()
-		}
-	}
-
 	// Some stages may refer to other random images, not previous stages
-	externalImageDigests, extraStageImages, err := resolveExtraStageDigests(kanikoStages, opts)
+	externalImageDigests, extraStageImages, err := resolveExtraStageDigests(kanikoStages, externalImages, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -1724,7 +1804,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 					compositeKey = ResumeCompositeCache(cacheKey)
 				}
 			} else if config.FF.PlatformCacheKey {
-				compositeKey = NewCompositeCache(sb.baseImageDigest, platform)
+				compositeKey = NewCompositeCache(sb.baseImageDigest, sb.platformKey)
 			} else {
 				compositeKey = NewCompositeCache(sb.baseImageDigest)
 			}
@@ -1877,8 +1957,16 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	if opts.PreserveContext {
 		if len(kanikoStages) > 1 || opts.PreCleanup || opts.Cleanup {
 			logrus.Info("Creating snapshot of build context")
-			t := timing.Start("Snapshotting context")
-			tarball, _, _, err = snapshotter.TakeSnapshotFS()
+			t := timing.StartCounted("Snapshotting context")
+			var added []string
+			tarball, added, _, err = snapshotter.TakeSnapshotFS()
+			if err == nil && t.IsRecording() {
+				t.SetAttributes(attribute.Int("kaniko.snapshot.files_added", len(added)))
+				fi, serr := os.Stat(tarball)
+				if serr == nil {
+					t.SetAttributes(attribute.Int64("kaniko.snapshot.tar_bytes", fi.Size()))
+				}
+			}
 			t.End()
 			if err != nil {
 				return nil, err
@@ -1909,7 +1997,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 					return errors.New("context snapshot is missing")
 				}
 				t := timing.Start("Restoring context")
-				_, err := util.UnpackLocalTarArchive(tarball, config.RootDir, nil)
+				_, err := util.UnpackLocalTarArchive(tarball, config.RootDir, nil, nil)
 				t.End()
 				if err != nil {
 					return fmt.Errorf("failed to unpack context snapshot: %w", err)
@@ -1983,7 +2071,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 		if compositeKey == nil {
 			if config.FF.PlatformCacheKey {
-				compositeKey = NewCompositeCache(sb.baseImageDigest, platform)
+				compositeKey = NewCompositeCache(sb.baseImageDigest, sb.platformKey)
 			} else {
 				compositeKey = NewCompositeCache(sb.baseImageDigest)
 			}
@@ -2029,13 +2117,16 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if err != nil {
 			return nil, err
 		}
-		if opts.CustomPlatform == "" {
+		// mutate.Config above only carries the container config, so reapply the
+		// image-level Author that MAINTAINER may have set on s.cf.
+		configFile.Author = sb.cf.Author
+		if stage.Platform == "" {
 			configFile.OS = runtime.GOOS
 			configFile.Architecture = runtime.GOARCH
 		} else {
-			platform, err := v1.ParsePlatform(opts.CustomPlatform)
+			platform, err := v1.ParsePlatform(stage.Platform)
 			if err != nil {
-				return nil, fmt.Errorf("invalid platform %q: %w", opts.CustomPlatform, err)
+				return nil, fmt.Errorf("invalid platform %q: %w", stage.Platform, err)
 			}
 			configFile.OS = platform.OS
 			configFile.Architecture = platform.Architecture
@@ -2215,11 +2306,30 @@ func assignIfNil(dst *error, fn func() error) {
 func filesToSave(deps []string, mountDeps []string) ([]string, error) {
 	var matches []string
 	for _, src := range deps {
-		srcs, err := filepath.Glob(filepath.Join(config.RootDir, src))
-		if err != nil {
-			return nil, err
+		if strings.Contains(src, "/./") {
+			srcs, _, err := commands.ParentsSources([]string{src}, config.RootDir)
+			if err != nil {
+				return nil, err
+			}
+			for _, s := range srcs {
+				path := filepath.Join(config.RootDir, s)
+				_, err := os.Lstat(path)
+				if err != nil {
+					// a missing source is reported by the COPY that reads it
+					if !os.IsNotExist(err) {
+						return nil, fmt.Errorf("checking copy source %s: %w", s, err)
+					}
+				} else {
+					matches = append(matches, path)
+				}
+			}
+		} else {
+			srcs, err := filepath.Glob(filepath.Join(config.RootDir, src))
+			if err != nil {
+				return nil, err
+			}
+			matches = append(matches, srcs...)
 		}
-		matches = append(matches, srcs...)
 	}
 	for _, src := range mountDeps {
 		path := filepath.Join(config.RootDir, src)
@@ -2298,7 +2408,7 @@ func deduplicatePaths(paths []string) []string {
 	return deduped
 }
 
-func resolveExtraStageDigests(stages []config.KanikoStage, opts *config.KanikoOptions) (map[string]string, map[string]v1.Image, error) {
+func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []string, opts *config.KanikoOptions) (map[string]string, map[string]v1.Image, error) {
 	_, endResolve := timing.Scope("Resolving Extra Stage Digests")
 	defer endResolve()
 
@@ -2341,7 +2451,7 @@ func resolveExtraStageDigests(stages []config.KanikoStage, opts *config.KanikoOp
 				var sourceImage v1.Image
 				var err error
 				if config.FF.CacheCopyFrom {
-					sourceImage, err = image_util.RetrieveSourceImageInternal(from, false, 0, nil, opts)
+					sourceImage, err = image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
 				} else {
 					sourceImage, err = remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
 				}
@@ -2357,6 +2467,8 @@ func resolveExtraStageDigests(stages []config.KanikoStage, opts *config.KanikoOp
 			}
 		}
 	}
+	// MakeKanikoStages collects the same images in its own walk over the stages.
+	assert.Assert("executor.external-images.match", slices.Equal(slices.Sorted(maps.Keys(images)), slices.Sorted(slices.Values(externalImages))), "external images %v differ from %v", slices.Sorted(maps.Keys(images)), externalImages)
 	return externalImageDigests, images, nil
 }
 
@@ -2377,7 +2489,12 @@ func downloadExtraStages(images map[string]v1.Image, externalImageDigests map[st
 				logrus.Infof("shared-base: loading %s from local store", digest)
 				sourceImage = stored
 			} else {
-				sourceImage = storeImage(digest, sourceImage)
+				stored, err = storeImage(digest, sourceImage)
+				if err != nil {
+					logrus.Warnf("shared-base: failed to store %s, using registry image: %v", digest, err)
+				} else {
+					sourceImage = stored
+				}
 			}
 		}
 		if err := extractImageToDependencyDir(name, sourceImage); err != nil {
@@ -2446,12 +2563,18 @@ func loadSharedBase(digest string) (v1.Image, error) {
 func sharedRemoteImages(stages []config.KanikoStage, plannedUnpack map[int]bool, externalImageDigests map[string]string, opts *config.KanikoOptions) (map[string]bool, error) {
 	shared := map[string]bool{}
 	reads := map[string]int{}
+	retried := config.FF.VerifyLayerDigest && opts.ImageFSExtractRetry > 0
 	for _, s := range stages {
 		if s.BaseImageDigest == "" {
 			continue
 		}
 		if plannedUnpack[s.Index] {
 			reads[s.BaseImageDigest]++
+			// a streamed layer is verified only after its files are written, so a retried extraction
+			// must read the base from the store, where layers are verified before they are kept
+			if retried {
+				shared[s.BaseImageDigest] = true
+			}
 		}
 		pushRereads := false
 		if s.Push {
@@ -2487,7 +2610,7 @@ func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cross
 		default:
 			unpack := false
 			for jdx, c := range s.Commands {
-				command, err := commands.GetCommand(c, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers)
+				command, err := commands.GetCommand(c, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers, "")
 				if err != nil {
 					return nil, err
 				}
@@ -2541,6 +2664,13 @@ func pushStageRereadsBase(stage config.KanikoStage, opts *config.KanikoOptions) 
 	if opts.NoPush || len(opts.Destinations) == 0 {
 		return false, nil
 	}
+	if !config.FF.FromLexOnce {
+		relexed, err := image_util.RelexBaseName(baseName, stage.MetaArgs, opts)
+		if err != nil {
+			return false, err
+		}
+		baseName = relexed
+	}
 	base, err := name.ParseReference(baseName, name.WeakValidation)
 	if err != nil {
 		return false, fmt.Errorf("parsing base %q: %w", baseName, err)
@@ -2564,6 +2694,10 @@ func pushStageRereadsBase(stage config.KanikoStage, opts *config.KanikoOptions) 
 }
 
 func retrieveBaseImage(stage config.KanikoStage, opts *config.KanikoOptions, shared bool) (v1.Image, error) {
+	retries := 0
+	if config.FF.VerifyLayerDigest {
+		retries = opts.ImageFSExtractRetry
+	}
 	if shared {
 		stored, err := loadSharedBase(stage.BaseImageDigest)
 		if err == nil {
@@ -2578,27 +2712,34 @@ func retrieveBaseImage(stage config.KanikoStage, opts *config.KanikoOptions, sha
 	if !shared {
 		return img, nil
 	}
-	return storeImage(stage.BaseImageDigest, img), nil
+	stored, err := util.RetryWithResult(func() (v1.Image, error) {
+		return storeImage(stage.BaseImageDigest, img)
+	}, retries, 1000)
+	if err != nil {
+		if retries == 0 {
+			logrus.Warnf("shared-base: failed to store %s, using registry image: %v", stage.BaseImageDigest, err)
+			return img, nil
+		}
+		return nil, err
+	}
+	return stored, nil
 }
 
-// storeImage adds an image to the shared store and returns the stored copy. A store that
-// cannot be written or read back is not fatal, the caller keeps the registry image.
-func storeImage(digest string, img v1.Image) v1.Image {
+// storeImage adds an image to the shared store and returns the stored copy.
+func storeImage(digest string, img v1.Image) (v1.Image, error) {
 	path := filepath.Join(config.KanikoBaseStagesDir, digest)
 	t := timing.Start("Downloading base image")
 	err := writeImageLayout(path, img, digest)
 	t.End()
 	if err != nil {
-		logrus.Warnf("shared-base: failed to store %s, using registry image: %v", digest, err)
-		return img
+		return nil, fmt.Errorf("writing: %w", err)
 	}
 	stored, err := loadSharedBase(digest)
 	if err != nil {
-		logrus.Warnf("shared-base: failed to reload stored %s, using registry image: %v", digest, err)
-		return img
+		return nil, fmt.Errorf("reloading: %w", err)
 	}
 	logrus.Infof("shared-base: stored %s", digest)
-	return stored
+	return stored, nil
 }
 
 func getHasher(snapshotMode string) (func(string) (string, error), error) {
