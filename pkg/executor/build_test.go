@@ -337,17 +337,17 @@ COPY --from=second /bar /bat
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			original := dockerfile.GetRemoteOnBuild
+			original := dockerfile.GetRemoteConfig
 			defer func() {
-				dockerfile.GetRemoteOnBuild = original
+				dockerfile.GetRemoteConfig = original
 			}()
-			dockerfile.GetRemoteOnBuild = func(baseName string, _ []instructions.ArgCommand, _ *config.KanikoOptions) ([]string, string, error) {
+			dockerfile.GetRemoteConfig = func(baseName, _ string, _ []instructions.ArgCommand, _ *config.KanikoOptions) (v1.Config, string, error) {
 				switch baseName {
 				case "alpine":
 					// if image is "alpine" then add ONBUILD to its config
-					return []string{"COPY --from=builder /app /app"}, "", nil
+					return v1.Config{OnBuild: []string{"COPY --from=builder /app /app"}}, "", nil
 				default:
-					return []string{}, "", nil
+					return v1.Config{}, "", nil
 				}
 			}
 

@@ -25,6 +25,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/partial"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/assert"
@@ -362,6 +363,10 @@ func (i *layerRelabeledImage) relabel(l v1.Layer) (v1.Layer, error) {
 	relabeled, err := relabelLayerMediaType(mt, i.vendor)
 	if err != nil {
 		return nil, err
+	}
+	ml, ok := l.(*remote.MountableLayer)
+	if ok {
+		return &remote.MountableLayer{Layer: &mediaTypeLayer{Layer: ml.Layer, mediaType: relabeled}, Reference: ml.Reference}, nil
 	}
 	return &mediaTypeLayer{Layer: l, mediaType: relabeled}, nil
 }

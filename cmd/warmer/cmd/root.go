@@ -42,6 +42,7 @@ var (
 	logFormat    string
 	logTimestamp bool
 	bakeSet      []string
+	bakeVar      []string
 	bakePrint    bool
 )
 
@@ -52,7 +53,7 @@ func init() {
 
 	AddWarmerFlags(RootCmd, opts)
 
-	AddWarmerBakeFlags(bakeCmd, opts, &bakeSet)
+	AddWarmerBakeFlags(bakeCmd, opts, &bakeSet, &bakeVar)
 	bakeCmd.Flags().BoolVar(&bakePrint, "print", false, "Print the resolved targets as JSON and exit without warming")
 	RootCmd.AddCommand(bakeCmd)
 }
@@ -113,7 +114,8 @@ var bakeCmd = &cobra.Command{
 	Use:   "bake <bakefile> [target...]",
 	Short: "Warm the base images of targets defined in a bakefile",
 	Long: `Warm the base images of targets defined in a bakefile into --cache-dir. Name
-the targets to warm, or omit them to warm all. Each target's dockerfile is parsed
+the targets or groups to warm, or omit them to warm the default group, or all
+targets without one. Each target's dockerfile is parsed
 as a whole, its stage is ignored unless FF_KANIKO_WARMER_EXECUTOR_PARITY is set,
 and so are destination, cache_from and cache_to.`,
 	Args: cobra.MinimumNArgs(1),
@@ -121,7 +123,7 @@ and so are destination, cache_from and cache_to.`,
 		if len(opts.Images) > 0 {
 			return errors.New("--image cannot be used with bake, base images come from the targets' dockerfiles")
 		}
-		targets, err := bake.Load(args[0], args[1:], bakeSet)
+		targets, err := bake.Load(args[0], args[1:], bakeSet, bakeVar)
 		if err != nil {
 			return err
 		}
@@ -148,9 +150,10 @@ and so are destination, cache_from and cache_to.`,
 	},
 }
 
-func AddWarmerBakeFlags(cmd *cobra.Command, opts *config.WarmerOptions, set *[]string) {
+func AddWarmerBakeFlags(cmd *cobra.Command, opts *config.WarmerOptions, set, vars *[]string) {
 	AddSharedWarmerFlags(cmd, opts)
 	cmd.Flags().StringArrayVar(set, "set", nil, "Override a bakefile target field: <target>.<field>=<value>. Set it repeatedly for multiple overrides.")
+	cmd.Flags().StringArrayVar(vars, "var", nil, "Set a bakefile variable: <name>=<value>. Set it repeatedly for multiple variables.")
 }
 
 func WarmTargets(opts *config.WarmerOptions, targets []bake.ResolvedTarget) error {

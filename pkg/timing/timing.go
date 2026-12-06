@@ -19,6 +19,7 @@ package timing
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/osscontainertools/kaniko/pkg/assert"
@@ -81,11 +82,72 @@ func TracingEnabled() bool {
 }
 
 var noSpanCategories = map[string]bool{
-	"Hashing files":                   true,
-	"Walking filesystem with timeout": true,
-	"Walking filesystem with Stat":    true,
-	"Resolving Paths":                 true,
-	"Writing tar file":                true,
+	"Hashing files": true,
+}
+
+var (
+	PathsWalked      atomic.Int64
+	FilesHashed      atomic.Int64
+	BytesHashed      atomic.Int64
+	ExtractedEntries atomic.Int64
+	ExtractedBytes   atomic.Int64
+)
+
+var counters = [...]struct {
+	key   string
+	value *atomic.Int64
+}{
+	{"kaniko.walk.paths", &PathsWalked},
+	{"kaniko.hash.files", &FilesHashed},
+	{"kaniko.hash.bytes", &BytesHashed},
+	{"kaniko.extract.entries", &ExtractedEntries},
+	{"kaniko.extract.bytes", &ExtractedBytes},
+}
+
+func counterAttributes(base [len(counters)]int64) []attribute.KeyValue {
+	var attrs []attribute.KeyValue
+	for i, counter := range counters {
+		d := counter.value.Load() - base[i]
+		if d != 0 {
+			attrs = append(attrs, attribute.Int64(counter.key, d))
+		}
+	}
+	return attrs
+}
+
+func CounterTotals() []attribute.KeyValue {
+	return counterAttributes([len(counters)]int64{})
+}
+
+// Only on the sequential build path, a goroutine running beside the span would be counted in.
+func StartCounted(category string) trace.Span {
+	span := Start(category)
+	if !span.IsRecording() {
+		return span
+	}
+	c := countedSpan{Span: span}
+	for i, counter := range counters {
+		c.base[i] = counter.value.Load()
+	}
+	return c
+}
+
+type countedSpan struct {
+	trace.Span
+	base [len(counters)]int64
+}
+
+func (s countedSpan) End(options ...trace.SpanEndOption) {
+	s.SetAttributes(counterAttributes(s.base)...)
+	s.Span.End(options...)
+}
+
+// SetAttributes sets attributes on the innermost Scope span.
+func SetAttributes(attrs ...attribute.KeyValue) {
+	tracerMu.Lock()
+	ctx := parentCtx
+	tracerMu.Unlock()
+	trace.SpanFromContext(ctx).SetAttributes(attrs...)
 }
 
 var networkCategories = map[string]bool{

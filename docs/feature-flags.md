@@ -9,6 +9,7 @@ Opting into the Preview profile gives you early access to upcoming performance i
 ```sh
 FF_KANIKO_ADD_CHOWN_TAR=true
 FF_KANIKO_ADD_FOLLOW_SYMLINK=true
+FF_KANIKO_ADD_RESOLVE_ONCE=true
 FF_KANIKO_ALIGN_HISTORY=true
 FF_KANIKO_CACHE_ADD_SOURCES=true
 FF_KANIKO_CACHE_COPY_FROM=true
@@ -16,17 +17,28 @@ FF_KANIKO_CACHE_IMAGE_INDEX=true
 FF_KANIKO_COPY_EXCLUDE=true
 FF_KANIKO_COPY_KEEP_DEST_OWNER=true
 FF_KANIKO_COPY_LINK=true
+FF_KANIKO_COPY_PARENTS=true
 FF_KANIKO_COPY_SUBDIR_MODE=true
 FF_KANIKO_DEFER_CACHE_PUSH=true
+FF_KANIKO_FAST_SECUREJOIN=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
+FF_KANIKO_FROM_LEX_ONCE=true
+FF_KANIKO_FROM_PLATFORM=true
 FF_KANIKO_FROM_PREDEFINED_ARGS=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
+FF_KANIKO_GLOBAL_BUILD_ARGS=true
+FF_KANIKO_IGNORE_CACHE_DIR=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
+FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
+FF_KANIKO_MAINTAINER=true
 FF_KANIKO_NATIVE_INIT=true
+FF_KANIKO_NEW_RUN_DELETES=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PROBE_CREDENTIALS=true
+FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
+FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
 FF_KANIKO_RESUME_BLOB_DOWNLOADS=true
 FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT=true
@@ -34,8 +46,11 @@ FF_KANIKO_RUN_HEREDOC_SCRIPT=true
 FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=true
 FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
+FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
+FF_KANIKO_STRICT_WHITEOUTS=true
+FF_KANIKO_UNPACK_XZ=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
 FF_KANIKO_WARMER_EXECUTOR_PARITY=true
 FF_KANIKO_WARMER_FAIL_ON_ERROR=true
@@ -51,7 +66,6 @@ FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
-FF_KANIKO_UNPACK_XZ=true
 ```
 
 ## Flag `FF_KANIKO_ADD_CHECKSUM`
@@ -72,6 +86,13 @@ Becomes default in `v1.30.0`.
 
 `ADD <url> /dir/` fails with `destination cannot be a symlink` when `/dir` is a symlink to a directory.
 Set this flag to `true` to write the download through the symlink. Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_ADD_RESOLVE_ONCE`
+
+`ADD` with a wildcard copies the wrong files when a matched name contains `$` or `[`, for example it adds `x.txt` for a match `x$y.txt`. A destination that expands to a literal `$` is expanded a second time as well.
+Set this flag to `true` to copy the matched files to the destination as written.
+Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_ADD_UNPACK`
@@ -152,7 +173,7 @@ Will be deprecated in `v1.30.0`.
 A hardlink in a base image layer or an `ADD`ed tar whose target passes through a symlink into the kaniko directory, for example `escape -> /kaniko` followed by a hardlink to `escape/executor`, links kaniko's own files into the image.
 Set this flag to `true` to skip such a hardlink with a warning instead.
 Defaults to `true`.
-Will be deprecated in `v1.31.0`.
+Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_AS_ROOT`
 
@@ -188,6 +209,14 @@ COPY --link ./dist /app
 Kaniko parses `--link` and drops it, building the layer as if it were not there. buildkit caches the layer on its own, so a base image bump or an edit above it does not rebuild it, and writes to the destination as written rather than through a symlink the layers below put there.
 The layer is owned by root regardless of `USER`, and `--chown` takes numeric ids only.
 Set this flag to `true` to honour `--link` on `COPY` and `ADD`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_COPY_PARENTS`
+
+`COPY --parents` keeps the directories a source sits in, so `COPY --parents src/foo/bar /dest/` creates `/dest/src/foo/bar`.
+A `/./` in the source marks where the kept path starts: `src/./foo/bar` creates `/dest/foo/bar`.
+Set this flag to `true` to honour `--parents` on `COPY`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -235,10 +264,33 @@ Set this flag to `true` to expand build args and env in unquoted `COPY` and `ADD
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
+## Flag `FF_KANIKO_FAST_SECUREJOIN`
+
+Extracting layers with many files is slow.
+Set this flag to `true` to check a faster way of extracting them against the current one. A mismatch fails the build.
+Running both makes extraction slower for now. It gets faster once the check is dropped.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY`
 
 Cache keys depend on the manifest format of the base image, so switching `--image-format` rebuilds every layer even though the cached layers are the same.
 Set this flag to `true` to compute cache keys independently of the manifest format.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_FROM_LEX_ONCE`
+
+The base name in `FROM` is lexed a second time after its build args are substituted, so quotes and escapes inside a value are interpreted. `--build-arg 'BASE="debian:13.7"'` builds `debian:13.7`.
+Set this flag to `true` to lex the base name once, so the value is used as is and the quoted example fails to parse.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_FROM_PLATFORM`
+
+Supports `--platform` in `FROM` instructions. The stage builds on the base image for that platform, for example `FROM --platform=$BUILDPLATFORM golang AS build`.
+Set this flag to `true` on the warmer and the executor to enable `FROM --platform`.
+The warmer also needs `FF_KANIKO_WARMER_EXECUTOR_PARITY`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -256,12 +308,26 @@ Set this flag to `true` to copy its contents.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_GLOBAL_BUILD_ARGS`
+
+A `FROM` line can resolve a `--build-arg` to the wrong value, for example when the value is empty or contains `=`.
+Set this flag to `true` to resolve `--build-arg` in `FROM` lines as the Dockerfile reference specifies.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_HASH_DIR_FRAMING`
 
 Directory cache keys concatenate each relative path and file hash without recording their boundaries. A filename can therefore absorb an adjacent hash and make distinct directory trees produce the same cache key, silently reusing the wrong cached layer.
 Set this flag to `true` to length-prefix every path and file hash before hashing the directory. Toggling it changes cache keys for `COPY` and `ADD` directory inputs, forcing those layers to rebuild once.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_IGNORE_CACHE_DIR`
+
+A `--cache-dir` that is not a mount lives in the rootfs, so the executor deletes it between stages and bake targets and later stages pull their base images again.
+Set this flag to `true` to treat an existing `--cache-dir` like a mount: it is kept across stages, nothing under it is snapshotted, and base image content at that path is not unpacked.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_IMAGE_STAGES`
 
@@ -290,10 +356,24 @@ Set this flag to `true` to log [layer hints](../README.md#layer-hints).
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
+## Flag `FF_KANIKO_LITERAL_PATH_PREFIX`
+
+A build context at `/`, or at a path with glob characters such as `/ctx[1]`, ignores the `.dockerignore` when `COPY` copies a directory.
+Set this flag to `true` to apply the `.dockerignore`. Glob characters in `--ignore-path` then match only themselves.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR`
 
 `ADD` takes any local compressed file for a tar archive, so a gzip file whose content is not a tar fails with `unpacking local tar: unexpected EOF`.
 Set this flag to `true` to add such a file as it is.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_MAINTAINER`
+
+The `MAINTAINER` instruction is deprecated in favor of `LABEL maintainer="..."`. By default, Kaniko skips it with a warning and does not set the image's `author` field, which retains the base image's value.
+Set this flag to `true` to process the instruction and set the image's `author` field, matching Docker.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -307,6 +387,13 @@ Will be deprecated in `v1.30.0`.
 
 Kaniko usually runs as PID 1 but does not reap zombie processes or forward signals to `RUN` commands.
 Set this flag to `true` to have kaniko handle both itself, without `/kaniko/tini`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_NEW_RUN_DELETES`
+
+With `--use-new-run`, kaniko scans the whole filesystem before the first `RUN` of a stage, which takes seconds after large cached layers.
+Set this flag to `true` to skip that scan.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -386,6 +473,20 @@ Will be deprecated in `v1.30.0`.
 
 kaniko uses the first credential source that has an entry for a repository, even when the registry rejects it. A `DOCKER_AUTH_CONFIG` that can only pull then fails the push, and a Google metadata-server token without registry access fails the pull of a public `gcr.io` image.
 Set this flag to `true` to use the first credential source the registry accepts for each repository, or no credential for a pull.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_REGISTRY_MAP_PATH_PREFIX`
+
+kaniko does not pull through a `--registry-mirror` or `--registry-map` target whose path starts with a hostname, such as `artifactory.example.com/hub.docker.com`. It pulls from the original registry instead, or with `--skip-default-registry-fallback` fails with `image not found on any configured mapped registries`.
+Set this flag to `true` to pull through such a target.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_REJECT_FORWARD_STAGE_REFS`
+
+With `--target`, a `COPY --from=<name>` or `RUN --mount=from=<name>` that names a stage after the target pulls the image `<name>` from the registry.
+Set this flag to `true` to fail the build instead.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -486,7 +587,7 @@ Note that for this feature to work the tini binary must be available as `/kaniko
 Defaults to `false`.
 Currently no plans to activate.
 Superseded by [`FF_KANIKO_NATIVE_INIT`](#flag-ff_kaniko_native_init).
-Will be deprecated together with `/kaniko/tini` in `v1.31.0`.
+Will be deprecated together with `/kaniko/tini` in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SCOPED_DOCKERIGNORE`
 
@@ -500,6 +601,13 @@ A CA passed with `--registry-certificate` is trusted for every registry that has
 Set this flag to `true` to trust each CA only for its own registry. A certificate file without a valid certificate then fails the build.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_SHALLOW_SUBMODULES`
+
+A git build context with `--git=depth=N` and `--git=recurse-submodules=true` still clones every submodule with its full history.
+Set this flag to `true` to clone submodules shallow as well.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SHARED_BASE_CACHE`
 
@@ -541,12 +649,19 @@ With `--cache`, a `COPY` served from the cache after an uncached `RUN` has its f
 Set this flag to `true` to store them once. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_STRICT_WHITEOUTS`
+
+`COPY --from=<image>` and `RUN --mount=from=<image>` ignore the whiteouts in the image's layers, so files deleted in a later layer are still there. A layer entry named `.wh.`, `.wh..` or `.wh...` removes the directory that holds it or that directory's parent.
+Set this flag to `true` to apply the whiteouts and to fail the extraction on such an entry.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_UNPACK_XZ`
 
 `ADD` extracts a local tar archive, and docker recognises xz among the compression formats it accepts. kaniko detects xz but does not decompress it, so `ADD archive.tar.xz` fails with `unsupported compression algorithm`.
 Set this flag to `true` to extract xz archives.
 Defaults to `false`.
-Currently no plans to activate.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_UNPACK_ZSTD`
 

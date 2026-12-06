@@ -65,7 +65,7 @@ func TestBake(t *testing.T) {
 			t.Parallel()
 
 			bakefileDir := bakefileDirs[name]
-			bakefile, err := bake.Parse(filepath.Join(ctxDir, bakefileDir, "kaniko-bake.hcl"))
+			bakefile, err := bake.Parse(filepath.Join(ctxDir, bakefileDir, "kaniko-bake.hcl"), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +102,7 @@ func TestBake(t *testing.T) {
 					"--set", target.ID+".output=type=registry")
 				dockerTargets = append(dockerTargets, target.ID)
 			}
-			// buildx bake builds the "default" group when no target is named, and the
+			// buildx bake builds the "default" group when no target is named, and most
 			// fixtures define no such group.
 			dockerFlags = append(dockerFlags, dockerTargets...)
 			kanikoFlags = append(kanikoFlags, selected...)

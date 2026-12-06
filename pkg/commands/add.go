@@ -147,10 +147,14 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				download = urlDest
 			}
 			logrus.Infof("Adding remote URL %s to %s", src, urlDest)
+			var dirPerm []os.FileMode
+			if kConfig.FF.CopyChmodOnImplicitDirs {
+				dirPerm = append(dirPerm, chmod.Apply(0o755))
+			}
 			cached := false
 			if kConfig.FF.CacheAddSources && a.addCacheDir != "" && checksum != "" && checksum.Algorithm() == digest.SHA256 {
 				cachePath := addcache.Path(a.addCacheDir, checksum)
-				err = copyCachedSource(cachePath, download, owner, chmod.Apply(0o600), checksum)
+				err = copyCachedSource(cachePath, download, owner, chmod.Apply(0o600), checksum, dirPerm...)
 				if errors.Is(err, fs.ErrNotExist) {
 					logrus.Debugf("No cached ADD source for %s", src)
 				} else if err != nil {
@@ -161,7 +165,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				}
 			}
 			if !cached {
-				err = util.DownloadFileToDest(src, download, owner, chmod.Apply(0o600), checksum)
+				err = util.DownloadFileToDest(src, download, owner, chmod.Apply(0o600), checksum, dirPerm...)
 				if err != nil {
 					return fmt.Errorf("downloading remote source file: %w", err)
 				}
@@ -283,7 +287,8 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			Link:            a.cmd.Link,
 			ExcludePatterns: a.cmd.ExcludePatterns,
 		},
-		fileContext: a.fileContext,
+		fileContext:  a.fileContext,
+		srcsResolved: kConfig.FF.AddResolveOnce,
 	}
 
 	if err := copyCmd.ExecuteCommand(config, buildArgs); err != nil {
@@ -293,14 +298,14 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	return nil
 }
 
-func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, checksum digest.Digest) error {
+func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, checksum digest.Digest, dirPerm ...os.FileMode) error {
 	f, err := util.FSys.Open(src)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
 	digester := digest.Canonical.Digester()
-	if err := util.CreateFile(dest, io.TeeReader(f, digester.Hash()), perm, 0o755, owner); err != nil {
+	if err := util.CreateFile(dest, io.TeeReader(f, digester.Hash()), perm, owner, dirPerm...); err != nil {
 		return err
 	}
 	got := digester.Digest()

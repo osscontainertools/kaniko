@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
@@ -156,6 +157,10 @@ func (r *dependencyResolver) stageEnv(s config.KanikoStage) ([]string, error) {
 		var cf *v1.ConfigFile
 		cf, err = image.ConfigFile()
 		if err == nil {
+			if s.BaseImageDigest != "" {
+				// MakeKanikoStages read the same config for ONBUILD, the dependency walk is moving to BaseEnv.
+				assert.Assert("executor.build.base-env-match", slices.Equal(cf.Config.Env, s.BaseEnv), "stage %d base env %v equals the planned base env %v", s.Index, cf.Config.Env, s.BaseEnv)
+			}
 			if cf.Config.Env == nil {
 				return slices.Clone(constants.ScratchEnvVars), nil
 			}
@@ -220,7 +225,22 @@ func (r *dependencyResolver) resolve(s config.KanikoStage) error {
 				if err != nil {
 					continue
 				}
-				r.deps.CrossStage[i] = append(r.deps.CrossStage[i], resolved...)
+				deps := resolved
+				if config.FF.CopyParents && cmd.Parents {
+					// filesToSave resolves sources holding "/./" like COPY --parents does, cleaned plain COPY sources never hold one
+					deps = nil
+					for _, src := range cmd.SourcePaths {
+						dep, err := util.ResolveEnvironmentReplacement(src, ba.ReplacementEnvs(cfg.Env), false)
+						if err != nil {
+							return err
+						}
+						if !strings.Contains(dep, "/./") {
+							dep = "/./" + strings.TrimPrefix(dep, "/")
+						}
+						deps = append(deps, dep)
+					}
+				}
+				r.deps.CrossStage[i] = append(r.deps.CrossStage[i], deps...)
 			}
 		case *instructions.RunCommand:
 			if !r.opts.WarmerMode && config.FF.RunCrossStageBindMount {

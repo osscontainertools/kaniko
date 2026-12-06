@@ -64,9 +64,72 @@ target "app" {
 - `context_sub_path`: Sub path within the target's context, like [`--context-sub-path`](cli.md#flag---context-sub-path).
 - `dockerfile`: Path to the Dockerfile for this target. Relative paths are resolved relative to the target's context, or without one to the working directory.
 
+## Variables
+
+```hcl
+variable "REGISTRY" {
+  default = "registry.example.com"
+}
+
+variable "TAG" {
+  default = "latest"
+}
+
+target "app" {
+  destination = ["${REGISTRY}/app:${TAG}"]
+  build_arg   = { VERSION = TAG }
+}
+```
+
+`variable "<name>"` declares a value that targets and other defaults refer to by its bare name. A variable without a `default` is the empty string.
+
+`--var <name>=<value>` sets a variable:
+
+```shell
+executor bake /workspace/kaniko-bake.hcl \
+  --var TAG=$CI_COMMIT_SHA \
+  --context /workspace
+```
+
+The value takes the type of the default, so a variable with `default = 3` only accepts numbers. A variable whose default is a list or map cannot be set. Environment variables are not read.
+
+## Functions
+
+```hcl
+variable "BRANCH" {
+  default = "main"
+}
+
+target "app" {
+  destination = [format("registry.example.com/app:%s", lower(replace(BRANCH, "/", "-")))]
+}
+```
+
+Targets and variable defaults can call the functions of a `docker-bake.hcl`, under the same names, except `bcrypt`, `cidrhost`, `cidrnetmask`, `cidrsubnet`, `cidrsubnets`, `homedir`, `rsadecrypt`, `semvercmp`, `timestamp` and `uuidv4`.
+
+## Matrix
+
+```hcl
+target "app" {
+  name   = "app-${variant}"
+  matrix = { variant = ["slim", "full"] }
+  destination = ["registry.example.com/app:${variant}"]
+  build_arg   = { VARIANT = variant }
+}
+```
+
+`matrix` builds one instance of the target for every combination of its lists. Each key is a variable in the instance. `name` gives each instance its own name, which `--set` and `--print` use. An instance name must not be the label of another block. An instance builds the stage named after the block unless it sets `target`.
+
+Naming the block builds all its instances, naming an instance builds only that one:
+
+```shell
+executor bake /workspace/kaniko-bake.hcl app --context /workspace
+executor bake /workspace/kaniko-bake.hcl app-slim --context /workspace
+```
+
 ## Choosing Targets
 
-With no target named on the command line, every target in the file is built:
+With no target named on the command line, the `default` group is built, or every target in the file if there is none:
 
 ```shell
 executor bake /workspace/kaniko-bake.hcl --context /workspace
@@ -76,6 +139,22 @@ Name targets to build only those:
 
 ```shell
 executor bake /workspace/kaniko-bake.hcl app tools --context /workspace
+```
+
+A group names targets, matrix targets and other groups to build together:
+
+```hcl
+group "default" {
+  targets = ["release"]
+}
+
+group "release" {
+  targets = ["app", "tools"]
+}
+```
+
+```shell
+executor bake /workspace/kaniko-bake.hcl release --context /workspace
 ```
 
 ## Overriding Target Attributes
@@ -112,7 +191,7 @@ executor bake /workspace/kaniko-bake.hcl \
 
 ## Printing the Resolved Targets
 
-`--print` prints the selected targets as JSON after `--set` is applied, then exits without building. Fields a target does not set are left out and come from the flags:
+`--print` prints the selected targets as JSON after `--var` and `--set` are applied, then exits without building. Fields a target does not set are left out and come from the flags:
 
 ```shell
 executor bake /workspace/kaniko-bake.hcl app --print \
@@ -148,7 +227,7 @@ Name a single target to use them.
 
 ## Relationship to docker-bake.hcl
 
-kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables, functions, `group`, `inherits`, `matrix` and attestations are not supported.
+kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables are overridden with `--var`, not environment variables. Some functions, `function` blocks, `inherits` and attestations are not supported.
 
 A buildx bakefile fails with the construct it does not understand named:
 
@@ -163,4 +242,4 @@ warmer bake /workspace/kaniko-bake.hcl app --cache-dir=/cache
 executor bake /workspace/kaniko-bake.hcl app --cache-dir=/cache
 ```
 
-`warmer bake` warms the base images of every stage in each target's dockerfile into `--cache-dir`. It reads `context`, `dockerfile` and `build_arg`, and ignores `target`, `destination`, `cache_from` and `cache_to`. A target with a remote `context` needs a `dockerfile` that is a local path or URL. `--set` and `--print` work as in `executor bake`.
+`warmer bake` warms the base images of every stage in each target's dockerfile into `--cache-dir`. It reads `context`, `dockerfile` and `build_arg`, and ignores `target`, `destination`, `cache_from` and `cache_to`. A target with a remote `context` needs a `dockerfile` that is a local path or URL. `--var`, `--set` and `--print` work as in `executor bake`.
