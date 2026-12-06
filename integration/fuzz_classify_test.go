@@ -46,7 +46,7 @@ var (
 	// the file the uid-only USER shape writes, its group row only
 	userUIDWithoutGroup = regexp.MustCompile(`^File\s+tmp/u[0-9]+\s+Gid `)
 	// a context file under the ARG-name shape's destination
-	argNameExpanded = regexp.MustCompile(`^File\s+argname[0-9]+/\S* only appears in input 0`)
+	argNameExpanded = regexp.MustCompile(`^File\s+argname[0-9]+/.* only appears in input 0`)
 	// a runtime path of the executor under a copied stage root
 	stageRootRuntimePath = regexp.MustCompile(`^File\s+ex[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
 )
