@@ -365,18 +365,15 @@ COPY --from=second /bar /bat
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			_, _, deps, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs, util.FileContext{})
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
-			got, _, _, _, err := CalculateDependencies(kanikoStages, opts, util.FileContext{})
-			if err != nil {
-				t.Errorf("got error: %s,", err)
-			}
+			got := deps.CrossStage
 
 			if !reflect.DeepEqual(got, tt.want) {
 				diff := cmp.Diff(got, tt.want)
-				t.Errorf("CalculateDependencies() = %v, want %v, diff %v", got, tt.want, diff)
+				t.Errorf("MakeKanikoStages() = %v, want %v, diff %v", got, tt.want, diff)
 			}
 		})
 	}
@@ -1069,7 +1066,7 @@ func Test_stageBuilder_build(t *testing.T) {
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			kanikoStages, _, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs, util.FileContext{})
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
@@ -1142,7 +1139,7 @@ COPY %s foo.txt
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			kanikoStages, _, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs, util.FileContext{})
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
@@ -1227,7 +1224,7 @@ COPY %s bar.txt
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			kanikoStages, _, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs, util.FileContext{})
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
@@ -1306,7 +1303,7 @@ RUN foobar
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			kanikoStages, _, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs, util.FileContext{})
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
