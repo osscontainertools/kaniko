@@ -397,8 +397,7 @@ func populateCompositeKey(command commands.DockerCommand, files []string, compos
 		hashContext := fileContext
 		copyCmd, ok := commands.CastAbstractCopyCommand(command)
 		if ok && copyCmd.From() != "" && config.FF.CopyFromSkipDockerignore {
-			// mz762: the .dockerignore applies to the build context only. The root stays,
-			// hashDir keys relative to it, so only keys where a pattern matched change.
+			// mz762: the root stays, hashDir keys relative to it, so only keys where a pattern matched change
 			hashContext = util.FileContext{Root: fileContext.Root}
 		}
 		for _, f := range files {
