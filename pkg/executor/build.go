@@ -537,7 +537,8 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 						// a fresh resolution means the source stage is alive, verify
 						// the pointer against the content hash of its files. With
 						// elimination off nothing is dropped, so verify the whole chain.
-						if hasContext && (!precomputed || !config.FF.SkipCachedStages) {
+						// mz762: a pointer written without the flag holds a key hashed with the .dockerignore applied
+						if hasContext && (!precomputed || !config.FF.SkipCachedStages) && !config.FF.CopyFromSkipDockerignore {
 							files, err := command.FilesUsedFromContext(&cfg, args)
 							if err != nil {
 								return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context: %w", err)
@@ -554,8 +555,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 							if err != nil {
 								return "", ci, v1.Config{}, err
 							}
-							// mz762: a pointer written without the flag holds a key hashed with the .dockerignore applied
-							assert.Assert("executor.compositekey.key-match", ick == ck || config.FF.CopyFromSkipDockerignore, "pointer inferred content key %v does not match the computed content key %v", ick, ck)
+							assert.Assert("executor.compositekey.key-match", ick == ck, "pointer inferred content key %v does not match the computed content key %v", ick, ck)
 						}
 						layerKey = *contentKey
 						inferred = true
