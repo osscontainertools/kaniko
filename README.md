@@ -352,14 +352,14 @@ The [kaniko components](https://gitlab.com/explore/catalog/osscontainertools/com
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build@1.0.0
+  - component: gitlab.com/osscontainertools/components/kaniko/build@3
 ```
 
 For a multi-arch image, one native runner per architecture:
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@1.0.0
+  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@3
 ```
 
 See the [components' README](https://gitlab.com/osscontainertools/components/kaniko) for caching, provenance, bootstrapping and the other inputs.
@@ -381,7 +381,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: build
-        uses: osscontainertools/kaniko-action@62bd46e3c9e39a6625220e87090a7af9cc431218 # v1.0.3
+        uses: osscontainertools/kaniko-action@ceb92e98221fffab4125600c76fffa6eda8ac17d # v1.1.0
       - run: echo "pushed ${{ steps.build.outputs.image }}"
 ```
 
@@ -514,7 +514,7 @@ Images with files in `/kaniko` or `/busybox`, such as kaniko itself, need kaniko
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build@1.0.0
+  - component: gitlab.com/osscontainertools/components/kaniko/build@3
     inputs:
       dockerfile: deploy/Dockerfile
       target: kaniko-debug
@@ -523,7 +523,7 @@ include:
 ```
 
 ```yaml
-      - uses: osscontainertools/kaniko-action@62bd46e3c9e39a6625220e87090a7af9cc431218 # v1.0.3
+      - uses: osscontainertools/kaniko-action@ceb92e98221fffab4125600c76fffa6eda8ac17d # v1.1.0
         with:
           dockerfile: deploy/Dockerfile
           target: kaniko-debug
@@ -782,7 +782,7 @@ kaniko builds one image per run. The [GitLab components](#running-kaniko-in-gitl
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@1.0.0
+  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@3
 ```
 
 ```yaml
@@ -791,7 +791,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: osscontainertools/kaniko-action/.github/workflows/multiarch.yml@62bd46e3c9e39a6625220e87090a7af9cc431218 # v1.0.3
+    uses: osscontainertools/kaniko-action/.github/workflows/multiarch.yml@ceb92e98221fffab4125600c76fffa6eda8ac17d # v1.1.0
 ```
 
 See [Multi-arch images](docs/multiarch.md) for how it works, and for running it without them.
