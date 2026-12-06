@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -406,8 +407,13 @@ func generate(s *source, bases []string) genResult {
 		swapBase := strings.Contains(base, symlinkBaseTag) || stageSwap[base] || (baseArg != "" && base == "$"+baseArg && argBaseSwap)
 		stageSwap[fmt.Sprintf("stage%d", stage)] = swapBase
 		usesSwapBase = usesSwapBase || swapBase
+		// --platform on an image base, all spellings name the host platform
+		platform := ""
+		if !scratch && !strings.HasPrefix(base, "stage") && s.chance(6) {
+			platform = "--platform=" + srcPick(s, []string{"$BUILDPLATFORM", "$TARGETPLATFORM", "linux/" + runtime.GOARCH}) + " "
+		}
 		if last {
-			fmt.Fprintf(&b, "FROM %s\n", base)
+			fmt.Fprintf(&b, "FROM %s%s\n", platform, base)
 			if metaChain {
 				fmt.Fprintf(&b, "ARG GA\nARG GB\nLABEL fuzz.meta=${GA}/${GB}\n")
 			}
@@ -441,7 +447,7 @@ func generate(s *source, bases []string) genResult {
 			// A non-final stage is named and exports an artifact so a later stage
 			// has a real built file to COPY --from, exercising cross-stage ownership
 			// and timestamp handling rather than just copying a base-image file.
-			fmt.Fprintf(&b, "FROM %s AS stage%d\n", base, stage)
+			fmt.Fprintf(&b, "FROM %s%s AS stage%d\n", platform, base, stage)
 			fmt.Fprintf(&b, "RUN mkdir -p /stage/sub && chmod 0751 /stage/sub && echo stage%d > /stage/artifact\n", stage)
 			if s.chance(4) {
 				fmt.Fprintf(&b, "RUN mkdir '/stage/[g]' && echo glob%d > '/stage/[g]/value'\n", stage)
@@ -1582,7 +1588,7 @@ func argIndirection(s *source, dockerfile string) (string, []string) {
 	// Terminators of the open heredocs, in the order their bodies follow.
 	var pending []string
 	for line := range strings.SplitSeq(strings.TrimRight(dockerfile, "\n"), "\n") {
-		fields := strings.Fields(line)
+		fields := fromFields(line)
 		opens := heredocStart.FindAllStringSubmatch(line, -1)
 		switch {
 		case len(pending) > 0:
