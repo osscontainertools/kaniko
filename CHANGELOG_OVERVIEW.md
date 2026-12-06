@@ -59,12 +59,12 @@
 * `FF_KANIKO_PROBE_CREDENTIALS=false` `DOCKER_AUTH_CONFIG` shadows the gitlab job token: https://github.com/osscontainertools/kaniko/pull/1396
 * `FF_KANIKO_GLOB_CHAR_PATHS=false` `COPY --from` of a directory with glob characters in its name copies nothing: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1425
 * `FF_KANIKO_RESUME_BLOB_DOWNLOADS=false` a dropped connection during a layer download fails the build: https://github.com/osscontainertools/kaniko/pull/1478
-* `FF_KANIKO_REJECT_FORWARD_STAGE_REFS=false` with `--target`, a `--from` naming a later stage pulls an image of that name: https://github.com/osscontainertools/kaniko/pull/1567
-* `FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=false` a mirror whose path starts with a hostname is bypassed: by @Arakos in https://github.com/osscontainertools/kaniko/pull/1573
-* `FF_KANIKO_ADD_RESOLVE_ONCE=false` `ADD` with a wildcard copies the wrong files for names with `$` or `[`: https://github.com/osscontainertools/kaniko/pull/1558
-* `FF_KANIKO_STRICT_WHITEOUTS=false` `COPY --from=<image>` ignores whiteouts: https://github.com/osscontainertools/kaniko/pull/1564
-* `FF_KANIKO_LITERAL_PATH_PREFIX=false` a build context at `/` ignores the `.dockerignore`: https://github.com/osscontainertools/kaniko/pull/1565
-* a self-referential symlink fails the build: https://github.com/osscontainertools/kaniko/pull/1628
+* `FF_KANIKO_REJECT_FORWARD_STAGE_REFS=false` with `--target`, `COPY --from` a later stage pulls a registry image of the same name: https://github.com/osscontainertools/kaniko/pull/1567
+* `FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=false` a mirror like `artifactory.example.com/hub.docker.com` is never used: by @Arakos in https://github.com/osscontainertools/kaniko/pull/1573
+* `FF_KANIKO_ADD_RESOLVE_ONCE=false` `ADD` with a wildcard copies the wrong files when a matched name contains `$` or `[`: https://github.com/osscontainertools/kaniko/pull/1558
+* `FF_KANIKO_STRICT_WHITEOUTS=false` `COPY --from=<image>` and `RUN --mount=from=<image>` see files the image deleted: https://github.com/osscontainertools/kaniko/pull/1564
+* `FF_KANIKO_LITERAL_PATH_PREFIX=false` the `.dockerignore` is ignored when the build context is `/` or its path contains `[`: https://github.com/osscontainertools/kaniko/pull/1565
+* a `RUN` that leaves a symlink pointing to itself fails the build: https://github.com/osscontainertools/kaniko/pull/1628
 
 ### Standardization
 * sticky bit gets lost on COPY: https://github.com/mzihlmann/kaniko/pull/45
@@ -117,14 +117,14 @@
 * reject variables in `COPY --from`: https://github.com/osscontainertools/kaniko/pull/1378
 * `FF_KANIKO_FROM_PREDEFINED_ARGS=false` resolve `TARGETARCH` in `FROM`: https://github.com/osscontainertools/kaniko/pull/1400
 * `FF_KANIKO_ALIGN_HISTORY=false` align image history with layers: https://github.com/osscontainertools/kaniko/pull/1469
-* `FF_KANIKO_SKIP_UNSET_BUILD_ARGS=false` an unset `--build-arg NAME` keeps the `ARG` default: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1551
-* `FF_KANIKO_COPY_EXCLUDE=false` honour `COPY --exclude` and `ADD --exclude`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1562
-* `FF_KANIKO_MAINTAINER=false` honour `MAINTAINER`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1572
-* `FF_KANIKO_GLOBAL_BUILD_ARGS=false` resolve `--build-arg` in `FROM` as specified: https://github.com/osscontainertools/kaniko/pull/1561
-* `FF_KANIKO_FROM_LEX_ONCE=false` substitute build args in `FROM` once: https://github.com/osscontainertools/kaniko/pull/1542
+* `FF_KANIKO_SKIP_UNSET_BUILD_ARGS=false` `--build-arg NAME` keeps the `ARG` default when `NAME` is not set in the environment: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1551
+* `FF_KANIKO_COPY_EXCLUDE=false` support `COPY --exclude` and `ADD --exclude`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1562
+* `FF_KANIKO_MAINTAINER=false` support the `MAINTAINER` instruction: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1572
+* `FF_KANIKO_GLOBAL_BUILD_ARGS=false` `FROM` keeps empty `--build-arg` values and values containing `=`: https://github.com/osscontainertools/kaniko/pull/1561
+* `FF_KANIKO_FROM_LEX_ONCE=false` `FROM` uses a `--build-arg` value as is, without interpreting quotes: https://github.com/osscontainertools/kaniko/pull/1542
 * `FF_KANIKO_FROM_PLATFORM=false` support `FROM --platform`: https://github.com/osscontainertools/kaniko/pull/1559
-* `FF_KANIKO_COPY_PARENTS=false` honour `COPY --parents`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1566 https://github.com/osscontainertools/kaniko/pull/1624
-* `FF_KANIKO_SNAPSHOT_VOLUMES=false` keep files written below a `VOLUME`: https://github.com/osscontainertools/kaniko/pull/1625
+* `FF_KANIKO_COPY_PARENTS=false` support `COPY --parents`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1566 https://github.com/osscontainertools/kaniko/pull/1624
+* `FF_KANIKO_SNAPSHOT_VOLUMES=false` keep files written below a `VOLUME` in the image: https://github.com/osscontainertools/kaniko/pull/1625
 
 ### Caching
 * sourceImage's CreatedAt timestamp should not be included in cache key: https://github.com/mzihlmann/kaniko/pull/1
@@ -147,11 +147,10 @@
 * `FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=false` keep `--image-format` out of cache keys: https://github.com/osscontainertools/kaniko/pull/1276
 * `FF_KANIKO_CACHE_COPY_FROM=false` warmer caches `COPY --from=<image>`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1334
 * `FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=false` stop storing cached files twice: https://github.com/osscontainertools/kaniko/pull/1383
-* `FF_KANIKO_WARMER_EXECUTOR_PARITY=false` warmer finds the images of every stage like the executor: https://github.com/osscontainertools/kaniko/pull/1545
-* warmer caches `RUN --mount=from=<image>`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1547
-* `FF_KANIKO_CACHE_ADD_SOURCES=false` warmer caches remote `ADD --checksum` sources: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1462
-* `FF_KANIKO_IGNORE_CACHE_DIR=false` keep a plain `--cache-dir` across stages: https://github.com/osscontainertools/kaniko/pull/1543
-* `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=false` keep the `.dockerignore` out of the `COPY --from` cache key: https://github.com/osscontainertools/kaniko/pull/1631
+* `FF_KANIKO_WARMER_EXECUTOR_PARITY=false` warmer also caches the images of `ONBUILD` and `RUN --mount=from=<image>`: https://github.com/osscontainertools/kaniko/pull/1545
+* `FF_KANIKO_CACHE_ADD_SOURCES=false` warmer caches `ADD --checksum` downloads for the executor: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1462
+* `FF_KANIKO_IGNORE_CACHE_DIR=false` a `--cache-dir` that is not a mount is kept between stages: https://github.com/osscontainertools/kaniko/pull/1543
+* `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=false` `COPY --from` serves a stale cached layer when the `.dockerignore` is an allowlist: https://github.com/osscontainertools/kaniko/pull/1631
 
 ### Performance
 * squash stages together, speeding up build: https://github.com/mzihlmann/kaniko/pull/141 https://github.com/osscontainertools/kaniko/pull/283
@@ -175,8 +174,8 @@
 * `FF_KANIKO_PARALLEL_GUNZIP=false` decompress base layers ahead of extraction: https://github.com/osscontainertools/kaniko/pull/1377
 * warmer fetches each base once: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1432
 * `FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=false` `--reproducible` rewrites only the layers above the base: https://github.com/osscontainertools/kaniko/pull/1470
-* `FF_KANIKO_NEW_RUN_DELETES=false` `--use-new-run` skips the filesystem scan before the first `RUN`: https://github.com/osscontainertools/kaniko/pull/1591
-* `FF_KANIKO_SHALLOW_SUBMODULES=false` clone git context submodules shallow: https://github.com/osscontainertools/kaniko/pull/1627
+* `FF_KANIKO_NEW_RUN_DELETES=false` faster first `RUN` of a stage with `--use-new-run`: https://github.com/osscontainertools/kaniko/pull/1591
+* `FF_KANIKO_SHALLOW_SUBMODULES=false` `--git=depth` also applies to submodules: https://github.com/osscontainertools/kaniko/pull/1627
 
 ### Usability
 * if target stage is unspecified we now implicitly target the last stage: https://github.com/mzihlmann/kaniko/pull/27
@@ -213,7 +212,7 @@
 * `--require-digest` rejects unpinned bases: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1362
 * `--require-add-checksum` rejects remote `ADD` without `--checksum`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1375
 * `FF_KANIKO_WARMER_FAIL_ON_ERROR=false` warmer fails when any base fails to warm: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1433
-* warmer `--target`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1550
+* warmer `--target` caches only the images that target needs: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1550
 
 ### Bake
 * experimental support for bakefile via `kaniko bake`: https://github.com/osscontainertools/kaniko/pull/773
@@ -223,7 +222,7 @@
 * `warmer bake` warms the bases of every target: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1399
 * bake per-target `build_arg`: https://github.com/osscontainertools/kaniko/pull/1420
 * bake `variable` blocks: https://github.com/osscontainertools/kaniko/pull/1616
-* bake functions: https://github.com/osscontainertools/kaniko/pull/1618
+* bake functions like `lower` and `replace`: https://github.com/osscontainertools/kaniko/pull/1618
 * bake `group` blocks: https://github.com/osscontainertools/kaniko/pull/1620
 
 ### Telemetry
@@ -242,7 +241,7 @@
 * trace the push, planning and the `--reproducible` rewrite: https://github.com/osscontainertools/kaniko/pull/1217
 * trace fetching the build context: https://github.com/osscontainertools/kaniko/pull/1343
 * background telemetry export: https://github.com/osscontainertools/kaniko/pull/1344
-* report build counters on spans: https://github.com/osscontainertools/kaniko/pull/1617 https://github.com/osscontainertools/kaniko/pull/1623
+* report file, CPU, memory and registry traffic counters on spans: by @tran4774 in https://github.com/osscontainertools/kaniko/pull/1617 https://github.com/osscontainertools/kaniko/pull/1623
 
 ### Packaging
 * bootstrap image: https://github.com/mzihlmann/kaniko/pull/59
@@ -257,7 +256,7 @@
 * `slim` image drops the cloud SDKs, go-git and OpenTelemetry: https://github.com/osscontainertools/kaniko/pull/1279 https://github.com/osscontainertools/kaniko/pull/1265
 * `slim-fips` image: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1402
 * build the kaniko images with SLSA L3: https://github.com/osscontainertools/kaniko/pull/1431 https://github.com/osscontainertools/kaniko/pull/1477 https://github.com/osscontainertools/kaniko/pull/1481
-* build the kaniko images under a `Dockerfile.rego` policy: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1540
+* kaniko images build only from digest-pinned bases and checksummed downloads: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1540
 
 ### Shoutout & Thanks
 * 🔗 cleanup jobs: by @cpanato in https://github.com/mzihlmann/kaniko/pull/55
