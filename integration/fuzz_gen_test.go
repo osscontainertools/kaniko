@@ -456,7 +456,9 @@ func generate(s *source, bases []string) genResult {
 				globStages[stage] = true
 			}
 			if s.chance(4) {
-				fmt.Fprintf(&b, "RUN echo ign%d > /stage/ignoreme\n", stage)
+				// FA differs between the shared-cache oracle's two builds, so a COPY --from
+				// cache key that skips this file serves the other build's content
+				fmt.Fprintf(&b, "ARG FA\nRUN echo ign%d-$FA > /stage/ignoreme\n", stage)
 				ignoreStages[stage] = true
 			}
 			// Register an ONBUILD trigger that fires when a later stage does FROM this one
