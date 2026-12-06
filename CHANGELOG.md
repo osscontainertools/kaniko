@@ -23,7 +23,7 @@ We maintain kaniko integrations for GitLab CI and GitHub Actions.
 * SLSA provenance
 * build traces to Firn
 
-[Firn](https://firnlayers.com) is our build telemetry for kaniko. It automatically finds problems in your build setup and suggests fixes. You can use it for free.
+[Firn](https://firnlayers.com) is our build telemetry for kaniko. It automatically finds problems in your builds and suggests fixes. You can use it for free.
 
 ## What's Changed
 ### Bugfixes
