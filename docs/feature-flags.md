@@ -66,6 +66,7 @@ FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
+FF_KANIKO_SNAPSHOT_VOLUMES=true
 ```
 
 ## Flag `FF_KANIKO_ADD_CHECKSUM`
@@ -359,7 +360,8 @@ Will be deprecated in `v1.30.0`.
 ## Flag `FF_KANIKO_LITERAL_PATH_PREFIX`
 
 A build context at `/`, or at a path with glob characters such as `/ctx[1]`, ignores the `.dockerignore` when `COPY` copies a directory.
-Set this flag to `true` to apply the `.dockerignore`. Glob characters in `--ignore-path` then match only themselves.
+A `VOLUME` with glob characters, such as `/data[1]`, leaves files under `/data1` out of the image.
+Set this flag to `true` to match these paths literally, in `.dockerignore`, `VOLUME` and `--ignore-path`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -648,6 +650,13 @@ Will be deprecated in `v1.30.0`.
 With `--cache`, a `COPY` served from the cache after an uncached `RUN` has its files stored a second time in the next `RUN` layer.
 Set this flag to `true` to store them once. Defaults to `false`.
 Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_SNAPSHOT_VOLUMES`
+
+Files that a build step writes below a `VOLUME` path are left out of the image.
+Set this flag to `true` to keep these files.
+Defaults to `false`.
+Currently no plans to activate.
 
 ## Flag `FF_KANIKO_STRICT_WHITEOUTS`
 

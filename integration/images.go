@@ -198,8 +198,10 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_stopsignal":     {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_healthcheck":    {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_issue_mz1133_1": {"FF_KANIKO_COPY_AS_ROOT=0"},
-	"Dockerfile_test_issue_mz1133_2": {"FF_KANIKO_COPY_AS_ROOT=0"},
-	"Dockerfile_test_issue_mz881":    {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
+	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
+	"Dockerfile_test_issue_mz1565_volume": {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_mz1133_2":      {"FF_KANIKO_COPY_AS_ROOT=0"},
+	"Dockerfile_test_issue_mz881":         {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 }
 
 var KanikoEnv = []string{
@@ -277,6 +279,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_SKIP_UNSET_BUILD_ARGS=1",
 	"FF_KANIKO_SKIP_WRITE_WHITEOUTS=1",
 	"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=1",
+	"FF_KANIKO_SNAPSHOT_VOLUMES=1",
 	"FF_KANIKO_STRICT_WHITEOUTS=1",
 	"FF_KANIKO_UNPACK_XZ=1",
 	"FF_KANIKO_UNPACK_ZSTD=1",
