@@ -283,6 +283,10 @@ Each novel finding writes an artifact directory: the seed, the minimal Dockerfil
 
 Throughput is roughly one case every few seconds to a minute depending on RUN mode and base image, times the worker count. A campaign is hundreds to low thousands of cases, not millions.
 
+### Known issues
+
+- Rootless docker drops setuid and setgid from context files on COPY. BuildKit sets the file mode before it writes the data, and the kernel clears both bits on that write because a rootless daemon has no CAP_FSETID in the init user namespace. The diff shows as a novel file mode row where only kaniko has the bits. Run campaigns against a rootful daemon, for example with `DOCKER_CONTEXT=default`.
+
 ## Phased implementation
 
 Status as of 2026-07-02. The implemented pieces live in `integration/fuzz_test.go`, `fuzz_gen_test.go`, `fuzz_classify_test.go`, `fuzz_coverage_test.go`, and `fuzz_shrink_test.go`. Confirmed findings are in `docs/design_proposals/dockerfile-fuzzing-findings.md`.
