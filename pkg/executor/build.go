@@ -537,8 +537,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 						// a fresh resolution means the source stage is alive, verify
 						// the pointer against the content hash of its files. With
 						// elimination off nothing is dropped, so verify the whole chain.
-						// mz762: a pointer written without the flag holds a key hashed with the .dockerignore applied
-						if hasContext && (!precomputed || !config.FF.SkipCachedStages) && !config.FF.CopyFromSkipDockerignore {
+						if hasContext && (!precomputed || !config.FF.SkipCachedStages) {
 							files, err := command.FilesUsedFromContext(&cfg, args)
 							if err != nil {
 								return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context: %w", err)
