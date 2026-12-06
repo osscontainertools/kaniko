@@ -169,6 +169,14 @@ var knownBuildFailures = []knownDivergence{
 		},
 	},
 	{
+		name: "copy-relative-dest-relative-workdir",
+		why:  "mz1645: COPY to a relative destination on a base with a relative WorkingDir fails, the joined destination stays relative",
+		flag: "",
+		match: func(out string) bool {
+			return strings.Contains(out, "resolving dest symlink: dest path must be abs")
+		},
+	},
+	{
 		name: "save-stage-root-proc",
 		why:  "mz1387: RUN --mount=type=bind,from=<stage> without source saves the stage root, and the copy walks into /proc",
 		flag: "",
