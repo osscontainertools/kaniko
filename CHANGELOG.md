@@ -7,6 +7,9 @@ A special shoutout to @gary-wall, who landed 10 changes this release. Most notab
 
 Also many thanks to @bardweasel and @hanbyeol for reporting issues fixed in this release.
 
+## CI Integrations
+Try our [GitLab components](https://gitlab.com/explore/catalog/osscontainertools/components/kaniko) and [GitHub action](https://github.com/marketplace/actions/kaniko-oss-container-tools). They support multi-arch builds, bake, signatures and container scanning.
+
 ## What's Changed
 ### Bugfixes
 * `FF_KANIKO_REJECT_FORWARD_STAGE_REFS=false` with `--target`, `COPY --from` a later stage pulls a registry image of the same name: https://github.com/osscontainertools/kaniko/pull/1567
