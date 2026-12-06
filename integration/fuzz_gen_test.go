@@ -1318,6 +1318,15 @@ func generate(s *source, bases []string) genResult {
 	if s.chance(3) {
 		flags = append(flags, "--compressed-caching=false")
 	}
+	// Push outputs written next to the build, never into the image. --digest-file stays
+	// with digestFileOracle, which reads it back.
+	if s.chance(4) {
+		flags = append(flags, "--image-name-with-digest-file=/kaniko/name-digest", "--image-name-tag-with-digest-file=/kaniko/tag-digest")
+	}
+	var outputEnv []string
+	if s.chance(4) {
+		outputEnv = append(outputEnv, "BUILDER_OUTPUT=/kaniko")
+	}
 	// More output-neutral flags: the final image is unchanged, so all oracles stay
 	// valid. --cache-run-layers toggles RUN-layer caching (cache-side), --use-new-run
 	// selects the experimental snapshotless run implementation (RunV2).
@@ -1402,7 +1411,7 @@ func generate(s *source, bases []string) genResult {
 	// byte. Drawing both directions matters: envFlags are appended after KanikoEnv on the
 	// executor's env, so an explicit =0 is the only way a case reaches the off path of a
 	// flag the suite pins on.
-	var envFlags []string
+	envFlags := outputEnv
 	for _, ff := range []string{
 		"FF_KANIKO_CACHE_PROBE_AFTER_MISS",            // after a miss, keep probing later layers
 		"FF_KANIKO_ROLLING_CACHE_KEY",                 // recursive-hash composite cache key (mz873)
