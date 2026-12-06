@@ -461,7 +461,8 @@ func generate(s *source, bases []string) genResult {
 			// A non-final stage is named and exports an artifact so a later stage
 			// has a real built file to COPY --from, exercising cross-stage ownership
 			// and timestamp handling rather than just copying a base-image file.
-			fmt.Fprintf(&b, "FROM %s%s AS stage%d\n", platform, base, stage)
+			// the lowercase keyword trips buildkit's FromAsCasing lint warning
+			fmt.Fprintf(&b, "FROM %s%s %s stage%d\n", platform, base, srcPick(s, []string{"AS", "AS", "AS", "as"}), stage)
 			fmt.Fprintf(&b, "RUN mkdir -p /stage/sub && chmod 0751 /stage/sub && echo stage%d > /stage/artifact\n", stage)
 			if s.chance(4) {
 				fmt.Fprintf(&b, "RUN mkdir '/stage/[g]' && echo glob%d > '/stage/[g]/value'\n", stage)
@@ -1389,6 +1390,10 @@ func generate(s *source, bases []string) genResult {
 	if s.chance(4) {
 		flags = append(flags, "--cache-ttl="+srcPick(s, []string{"720h", "336h"}))
 	}
+	// Only safe when every remote source carries a checksum, else kaniko fails where docker builds.
+	if s.chance(4) && !uncheckedRemote(b.String()) {
+		flags = append(flags, "--require-add-checksum")
+	}
 	// Deprecated and now the default behaviour, so passing it must be a no-op.
 	if s.chance(5) {
 		flags = append(flags, "--skip-unused-stages")
@@ -1620,6 +1625,17 @@ var heredocStart = regexp.MustCompile(`<<-?['"]?([A-Za-z0-9_]+)`)
 // escape directive, RUN lines continued over several lines, and comments and empty
 // lines inside a continuation. The backtick escape only applies when no line uses a
 // backslash, whose meaning it would change.
+// uncheckedRemote reports a URL on a line without --checksum. An ARG that holds a URL counts,
+// an ADD can name it through the variable.
+func uncheckedRemote(dockerfile string) bool {
+	for line := range strings.SplitSeq(dockerfile, "\n") {
+		if strings.Contains(line, "://") && !strings.Contains(line, "--checksum") {
+			return true
+		}
+	}
+	return false
+}
+
 func lineSyntax(s *source, dockerfile string) string {
 	esc := `\`
 	var out []string

@@ -55,6 +55,9 @@ var (
 	extractedFifo = regexp.MustCompile(`^File\s+\S*/fifo(-[0-9]+)?\s+only appears in input 0`)
 	// a runtime path of the executor under a copied stage root
 	stageRootRuntimePath = regexp.MustCompile(`^File\s+(ex|sd)[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
+	// the same paths as a layer entry, which the bake oracle compares
+	stageRootRuntimeLayerEntry = regexp.MustCompile(`^Layer\s+\S+\s+name "(ex|sd)[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)?" only appears`)
+	layerLengthMismatch        = regexp.MustCompile(`^Layer\s+\S+\s+length mismatch`)
 )
 
 // dockerKnownDivergences are the classes observed on the docker oracle. The cache
@@ -243,6 +246,22 @@ var knownCrashes = []knownDivergence{
 // is already understood, matched against a warmerPlanOracle row. Remove an entry once its
 // fix is on main so the fuzzer guards the regression.
 var knownWarmerGaps = []knownDivergence{}
+
+// onlyStageRootRuntime reports a layer diff made only of mz1387's runtime paths under a copied
+// stage root, which the executor's environment decides, plus the length mismatch they cause.
+func onlyStageRootRuntime(rows []string) bool {
+	runtime := false
+	for _, row := range rows {
+		switch {
+		case stageRootRuntimeLayerEntry.MatchString(row):
+			runtime = true
+		case layerLengthMismatch.MatchString(row):
+		default:
+			return false
+		}
+	}
+	return runtime
+}
 
 // knownCrashName returns the class name if the crash line matches a known filed crash,
 // else "". Used to count-not-report crashes that are already understood.
