@@ -185,9 +185,10 @@ func TestFuzz(t *testing.T) {
 		}
 		seedBase = v
 	}
-	// cg574: glob characters in the context path, for every case of the campaign
+	// cg574: glob characters in the context path, for every case of the campaign. No
+	// backslash: mountinfo escapes it, and the unescaped mount is wiped between stages.
 	if seedBase%2 != 0 {
-		fuzzContextPath = `/vol[1]/ctx\x`
+		fuzzContextPath = `/vol[1]/ctx`
 	}
 	workers := 4
 	if w := os.Getenv("FUZZ_WORKERS"); w != "" {
