@@ -14,14 +14,16 @@ We maintain kaniko integrations for GitLab CI and GitHub Actions.
 * `bake` and `bake-multiarch` for several images from one bakefile
 * cosign signatures, keyless on gitlab.com, and signed SBOMs
 * SLSA provenance
-* build traces to [Firn](https://firnlayers.com)
+* build traces to Firn
 
 [GitHub action](https://github.com/marketplace/actions/kaniko-oss-container-tools):
 * single and multi-arch images, emulated or with one runner per platform
 * `bake` for several images from one bakefile
 * cosign signatures, keyless or with a key, and signed SBOMs
 * SLSA provenance
-* build traces to [Firn](https://firnlayers.com)
+* build traces to Firn
+
+[Firn](https://firnlayers.com) is our build telemetry for kaniko. It automatically finds problems in your build setup and suggests fixes.
 
 ## What's Changed
 ### Bugfixes
