@@ -903,8 +903,9 @@ func buildAndClassify(t *testing.T, seed int64, label string, gen genResult, cov
 	}
 
 	// bake oracle: every stage as a target of one bake, compared with standalone builds.
-	// Gated behind FUZZ_BAKE; adds the bake and one standalone build.
-	if on("FUZZ_BAKE") {
+	// Gated behind FUZZ_BAKE; adds the bake and one standalone build. A bake costs several
+	// builds, so it runs on every third case. Not every fourth: those are the bare seeds.
+	if on("FUZZ_BAKE") && seed%3 == 0 {
 		if f := bakeOracle(seed, label, dir, kanikoImage, gen, covDir, fail, crashOr); f != nil {
 			mergeKnown(f, dockerCls.known)
 			return f
