@@ -352,14 +352,14 @@ The [kaniko components](https://gitlab.com/explore/catalog/osscontainertools/com
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build@3
+  - component: gitlab.com/osscontainertools/components/kaniko/build@3.3.1
 ```
 
 For a multi-arch image, one native runner per architecture:
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@3
+  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@3.3.1
 ```
 
 See the [components' README](https://gitlab.com/osscontainertools/components/kaniko) for caching, provenance, bootstrapping and the other inputs.
@@ -514,7 +514,7 @@ Images with files in `/kaniko` or `/busybox`, such as kaniko itself, need kaniko
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build@3
+  - component: gitlab.com/osscontainertools/components/kaniko/build@3.3.1
     inputs:
       dockerfile: deploy/Dockerfile
       target: kaniko-debug
@@ -782,7 +782,7 @@ kaniko builds one image per run. The [GitLab components](#running-kaniko-in-gitl
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@3
+  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@3.3.1
 ```
 
 ```yaml
