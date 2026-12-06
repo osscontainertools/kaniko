@@ -653,8 +653,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SNAPSHOT_VOLUMES`
 
-Files that a build step writes below a `VOLUME` path are left out of the image, as with the legacy docker builder.
-Set this flag to `true` to keep these files, as [BuildKit does](https://docs.docker.com/reference/dockerfile/#notes-about-specifying-volumes).
+Files that a build step writes below a `VOLUME` path are left out of the image.
+Set this flag to `true` to keep these files.
 Defaults to `false`.
 Currently no plans to activate.
 
