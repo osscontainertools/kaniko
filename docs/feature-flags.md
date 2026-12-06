@@ -197,8 +197,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE`
 
-With an allowlist `.dockerignore`, such as `*` then `!keep`, and `--cache=true`, a `COPY --from` keeps serving the old file after `keep` changed.
-Set this flag to `true` to rebuild the `COPY --from` layer when its files change. Defaults to `false`.
+With `--cache=true`, a `COPY --from` keeps serving old files when the `.dockerignore` matches them, such as with `*` then `!keep`.
+Set this flag to `true` to apply the `.dockerignore` to the build context only. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_KEEP_DEST_OWNER`
