@@ -49,6 +49,8 @@ var (
 	argNameExpanded = regexp.MustCompile(`^File\s+argname[0-9]+/.* only appears in input 0`)
 	// a path under the relative WorkingDir of the relwd base
 	relativeBaseWorkdir = regexp.MustCompile(`^File\s+relwd(/.*)? only appears in input [01]`)
+	// the stage symlink a --chown COPY of /stage carries, its owner rows only
+	chownSymlinkOwner = regexp.MustCompile(`^File\s+\S+/alink\s+(Uid|Gid) `)
 	// a runtime path of the executor under a copied stage root
 	stageRootRuntimePath = regexp.MustCompile(`^File\s+(ex|sd)[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
 )
@@ -94,6 +96,14 @@ var dockerKnownDivergences = []knownDivergence{
 		flag: "",
 		match: func(row string) bool {
 			return argNameExpanded.MatchString(row)
+		},
+	},
+	{
+		name: "copy-chown-symlink-owner",
+		why:  "mz1647: COPY --chown leaves symlinks owned by root, docker applies the owner to them",
+		flag: "",
+		match: func(row string) bool {
+			return chownSymlinkOwner.MatchString(row)
 		},
 	},
 	{
