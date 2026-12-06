@@ -394,8 +394,14 @@ func populateCompositeKey(command commands.DockerCommand, files []string, compos
 			t.SetAttributes(attribute.Int("kaniko.files", len(files)))
 			defer t.End()
 		}
+		hashContext := fileContext
+		copyCmd, ok := commands.CastAbstractCopyCommand(command)
+		if ok && copyCmd.From() != "" && config.FF.CopyFromSkipDockerignore {
+			// mz762: the root stays, hashDir keys relative to it, so only keys where a pattern matched change
+			hashContext = util.FileContext{Root: fileContext.Root}
+		}
 		for _, f := range files {
-			if err := compositeKey.AddPath(f, fileContext); err != nil {
+			if err := compositeKey.AddPath(f, hashContext); err != nil {
 				return compositeKey, err
 			}
 		}

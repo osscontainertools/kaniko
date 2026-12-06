@@ -15,6 +15,7 @@ FF_KANIKO_CACHE_ADD_SOURCES=true
 FF_KANIKO_CACHE_COPY_FROM=true
 FF_KANIKO_CACHE_IMAGE_INDEX=true
 FF_KANIKO_COPY_EXCLUDE=true
+FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=true
 FF_KANIKO_COPY_KEEP_DEST_OWNER=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_COPY_PARENTS=true
@@ -193,6 +194,12 @@ Currently no plans to activate.
 `COPY --exclude=<pattern>` and `ADD --exclude=<pattern>` exclude files and directories from being copied or added based on glob patterns, following the Dockerfile specification.
 With this flag off kaniko parses the `--exclude` flag but ignores it, so all files and directories are copied or added regardless of the patterns specified.
 Set this flag to `true` to implement the `--exclude` patterns as specified. Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE`
+
+The cross-stage copy cache key erroneously considers exclusions from the `.dockerignore`, causing potential spurious cache collisions.
+Set this flag to `true` to stop considering the `.dockerignore` in the cross-stage copy cache key. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_KEEP_DEST_OWNER`

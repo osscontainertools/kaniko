@@ -2056,12 +2056,14 @@ func TestCacheInvalidatesOnAllowlistedFileChange(t *testing.T) {
 	cacheRepo := filepath.Join(config.imageRepo, "cache", "mz762", strconv.FormatInt(time.Now().UnixNano(), 10))
 
 	const dockerfile = "testdata/test_issue_mz762/Dockerfile"
+	// FF_KANIKO_SCOPED_DOCKERIGNORE would mask FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE
+	const scoped = "FF_KANIKO_SCOPED_DOCKERIGNORE=0"
 
-	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/original", 0); err != nil {
+	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/original", 0, scoped); err != nil {
 		t.Fatalf("error building original image: %v", err)
 	}
 
-	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/changed", 0); err != nil {
+	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/changed", 0, scoped); err != nil {
 		t.Fatalf("error building changed image: %v", err)
 	}
 
