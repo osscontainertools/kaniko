@@ -2446,7 +2446,8 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 	for _, f := range gen.kanikoFlags {
 		if !strings.HasPrefix(f, "--target=") {
 			standalone = append(standalone, f)
-			if !strings.HasPrefix(f, "--build-arg=") {
+			// several targets cannot share a single-file output
+			if !strings.HasPrefix(f, "--build-arg=") && !strings.HasPrefix(f, "--image-name-with-digest-file=") && !strings.HasPrefix(f, "--image-name-tag-with-digest-file=") {
 				flags = append(flags, f)
 			}
 		}
