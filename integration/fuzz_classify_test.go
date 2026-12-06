@@ -47,6 +47,8 @@ var (
 	userUIDWithoutGroup = regexp.MustCompile(`^File\s+tmp/u[0-9]+\s+Gid `)
 	// a context file under the ARG-name shape's destination
 	argNameExpanded = regexp.MustCompile(`^File\s+argname[0-9]+/.* only appears in input 0`)
+	// a path under the relative WorkingDir of the relwd base
+	relativeBaseWorkdir = regexp.MustCompile(`^File\s+relwd(/.*)? only appears in input [01]`)
 	// a runtime path of the executor under a copied stage root
 	stageRootRuntimePath = regexp.MustCompile(`^File\s+ex[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
 )
@@ -92,6 +94,14 @@ var dockerKnownDivergences = []knownDivergence{
 		flag: "",
 		match: func(row string) bool {
 			return argNameExpanded.MatchString(row)
+		},
+	},
+	{
+		name: "relative-base-workdir",
+		why:  "a base image with a relative WorkingDir: kaniko resolves it against /, buildkit nests a relative WORKDIR under it (accepted, see test_issue_mz725 in images.go)",
+		flag: "",
+		match: func(row string) bool {
+			return relativeBaseWorkdir.MatchString(row)
 		},
 	},
 	{
