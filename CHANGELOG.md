@@ -7,7 +7,7 @@ A special shoutout to @gary-wall, who landed 10 changes this release. Most notab
 
 Also many thanks to @bardweasel and @hanbyeol for reporting issues fixed in this release.
 
-If you build in GitLab CI or GitHub Actions, our integrations set kaniko up in a few lines and pass the pushed image pinned by digest to later jobs.
+We maintain kaniko integrations for GitLab CI and GitHub Actions.
 
 [GitLab components](https://gitlab.com/explore/catalog/osscontainertools/components/kaniko):
 * `build` and `build-multiarch`, with one native runner per architecture
