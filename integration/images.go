@@ -455,6 +455,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"issue-mz1374": {"-c", "/workspace/../workspace"},
 	"Dockerfile_test_issue_mz1469_surplus_reproducible": {"--reproducible"},
 	"Dockerfile_test_issue_mz1565":                      {"-c", "/ctx[1]"},
+	"Dockerfile_test_issue_mz1480":                      {"--reproducible"},
 	"Dockerfile_test_registry_map_path_prefix":          {"--registry-map=localhost:5000=localhost:5000/mirror.example.com", "--skip-default-registry-fallback"},
 }
 
@@ -1062,6 +1063,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz1469_surplus_reproducible": {},
 		// docker sets none of these annotations
 		"Dockerfile_test_issue_mz1227":               {},
+		"Dockerfile_test_issue_mz1480":                      {},
 		"Dockerfile_test_issue_mz1227_ci":            {},
 		"Dockerfile_test_issue_mz1227_mismatch":      {},
 		"Dockerfile_test_issue_mz1227_reproducible":  {},
@@ -1534,6 +1536,7 @@ var historyDockerfiles = map[string]string{
 var indexFileDockerfiles = map[string]struct{}{
 	"Dockerfile_test_issue_mz1230":     {},
 	"Dockerfile_test_issue_mz1230_tar": {},
+	"Dockerfile_test_issue_mz1480":                      "RUN echo aligned > /aligned",
 }
 
 func indexFileDir(dockerfile string) string {
