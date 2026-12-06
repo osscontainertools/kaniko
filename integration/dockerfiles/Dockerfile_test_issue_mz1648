@@ -1,0 +1,14 @@
+# mz1648: a named pipe in an earlier stage is missing after that stage is
+# extracted as a base. ExtractFileWithChown skips tar.TypeFifo, so the fifo
+# never lands on the filesystem. Breaks on v1.29.3.
+# The nosquash stage is a second consumer so the builder is snapshotted and
+# unpacked instead of being squashed into final.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS builder
+RUN mkfifo -m 640 /fifo
+
+FROM builder AS nosquash
+
+FROM builder AS final
+RUN test -p /fifo
+RUN test "$(stat -c %a /fifo)" = "640"

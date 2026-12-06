@@ -670,6 +670,36 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 				return err
 			}
 		}
+	case tar.TypeFifo:
+		if !config.FF.ExtractFifos {
+			return nil
+		}
+		logrus.Tracef("Creating fifo %s", path)
+		err := os.MkdirAll(dir, 0o755)
+		if err != nil {
+			return err
+		}
+		if FilepathExists(path) {
+			skip, err := removeAllSkipIgnored(path)
+			if err != nil {
+				return fmt.Errorf("error removing %s to make way for new fifo: %w", path, err)
+			}
+			if skip {
+				return nil
+			}
+		}
+		err = unix.Mkfifo(path, uint32(mode.Perm()))
+		if err != nil {
+			return fmt.Errorf("creating fifo %s: %w", path, err)
+		}
+		err = setFilePermissions(path, mode, owner)
+		if err != nil {
+			return err
+		}
+		err = setFileTimes(path, hdr.AccessTime, hdr.ModTime)
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }
