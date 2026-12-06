@@ -201,11 +201,11 @@ var knownBuildFailures = []knownDivergence{
 // its issue is fixed so the fuzzer guards against regressions again.
 var knownCrashes = []knownDivergence{
 	{
-		name: "cache-lookahead-arg-scope",
-		why:  "mz872: with FF_KANIKO_CACHE_LOOKAHEAD the aggregate finalCacheKey over-includes a later-declared ARG in an earlier command, so the precompute and the build disagree and the executor.build.cache-lookahead assertion fires",
-		flag: "FF_KANIKO_CACHE_LOOKAHEAD",
+		name: "cache-lookahead-align-history",
+		why:  "mz1646: with FF_KANIKO_ALIGN_HISTORY the build keys a misaligned base by its aligned digest, the lookahead precompute by the original",
+		flag: "",
 		match: func(crash string) bool {
-			return strings.Contains(crash, "executor.build.cache-lookahead")
+			return strings.Contains(crash, "executor.build.cache-lookahead") && strings.Contains(crash, "test-issue-mz1469")
 		},
 	},
 }
