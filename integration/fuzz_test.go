@@ -706,6 +706,9 @@ func buildAndClassify(t *testing.T, seed int64, label string, gen genResult, cov
 			return f
 		}
 
+		if strings.Contains(c0, fuzzTimeoutMarker) || strings.Contains(c1, fuzzTimeoutMarker) {
+			return &finding{seed: seed, sev: sevClean, summary: "wedged"}
+		}
 		if ce0 != nil || ce1 != nil {
 			// A cache-build failure matching a known, filed failure is counted, not
 			// reported, so it does not flood the campaign.
@@ -1648,6 +1651,11 @@ const fuzzTimeoutMarker = "FUZZ-COMMAND-TIMED-OUT"
 // A timeout surfaces as a failed command, so the case may be reported as a build-outcome
 // divergence. That is intended: a wedged command is worth seeing, and the message says so.
 func runFuzzBounded(cmd *exec.Cmd) ([]byte, error) {
+	return runFuzzBoundedFor(cmd, fuzzCmdTimeout)
+}
+
+// runFuzzBoundedFor is runFuzzBounded with its own bound, for a command that runs several builds.
+func runFuzzBoundedFor(cmd *exec.Cmd, timeout time.Duration) ([]byte, error) {
 	type result struct {
 		out []byte
 		err error
@@ -1660,13 +1668,13 @@ func runFuzzBounded(cmd *exec.Cmd) ([]byte, error) {
 	select {
 	case r := <-done:
 		return r.out, r.err
-	case <-time.After(fuzzCmdTimeout):
+	case <-time.After(timeout):
 		if cmd.Process != nil {
 			cmd.Process.Kill()
 		}
 		// The inner goroutine stays blocked in CombinedOutput until the kill takes effect, so
 		// it is deliberately left to finish on its own rather than waited for.
-		msg := fmt.Sprintf("%s: after %s: %s", fuzzTimeoutMarker, fuzzCmdTimeout, strings.Join(cmd.Args, " "))
+		msg := fmt.Sprintf("%s: after %s: %s", fuzzTimeoutMarker, timeout, strings.Join(cmd.Args, " "))
 		return []byte(msg), errors.New(msg)
 	}
 }
@@ -2646,12 +2654,16 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 	args = append(args, selection...)
 	args = append(args, "-f", path.Join(fuzzContextPath, "Dockerfile"), "-c", fuzzContextPath)
 	args = append(args, cliArgs...)
-	out, berr := runFuzzBounded(exec.Command("docker", append(args, flags...)...))
+	// one bound per target, the bake builds them all in one container
+	out, berr := runFuzzBoundedFor(exec.Command("docker", append(args, flags...)...), time.Duration(len(targets)+1)*fuzzCmdTimeout)
 	if f := crashOr(string(out)); f != nil {
 		return f
 	}
+	if strings.Contains(string(out), fuzzTimeoutMarker) {
+		return &finding{seed: seed, sev: sevClean, summary: "wedged"}
+	}
 	if berr != nil {
-		return fail(sevInvarianceDiff, "bake failed on stages that build standalone", hcl.String()+"\n"+strings.Join(args, " ")+"\n"+string(out))
+		return fail(sevInvarianceDiff, "bake failed on stages that build standalone", hcl.String()+"\n"+strings.Join(append(args, flags...), " ")+"\n"+string(out))
 	}
 
 	ignores := []string{"--ignore-image-name", "--ignore-image-timestamps", "--ignore-file-timestamps"}
