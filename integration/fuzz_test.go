@@ -555,7 +555,8 @@ func buildAndClassify(t *testing.T, seed int64, label string, gen genResult, cov
 		if crash == "" {
 			return nil
 		}
-		if name := knownCrashName(crash); name != "" {
+		// the case travels along, a class may need to see what the build was given
+		if name := knownCrashName(crash + "\n" + gen.dockerfile + "\n" + strings.Join(gen.kanikoFlags, " ")); name != "" {
 			return &finding{seed: seed, sev: sevClean, known: map[string]int{name: 1}}
 		}
 		return fail(sevCrash, crash, out)
