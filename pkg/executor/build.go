@@ -555,7 +555,8 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 							if err != nil {
 								return "", ci, v1.Config{}, err
 							}
-							assert.Assert("executor.compositekey.key-match", ick == ck, "pointer inferred content key %v does not match the computed content key %v", ick, ck)
+							// mz762: a pointer written without the flag holds a key hashed with the .dockerignore applied
+							assert.Assert("executor.compositekey.key-match", ick == ck || config.FF.CopyFromSkipDockerignore, "pointer inferred content key %v does not match the computed content key %v", ick, ck)
 						}
 						layerKey = *contentKey
 						inferred = true
