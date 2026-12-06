@@ -1,3 +1,138 @@
+# v1.29.3 Release 2026-12-06
+
+## Community Update
+@Arakos made their first contribution in https://github.com/osscontainertools/kaniko/pull/1573.
+
+A special shoutout to @gary-wall, who landed 10 changes this release. Most notably `COPY --parents`, `COPY --exclude` and remote `ADD` sources from the warmer cache.
+
+Also many thanks to @bardweasel and @hanbyeol for reporting issues fixed in this release.
+
+## What's Changed
+### Bugfixes
+* `FF_KANIKO_REJECT_FORWARD_STAGE_REFS=false` with `--target`, a `--from` naming a later stage pulls an image of that name: https://github.com/osscontainertools/kaniko/pull/1567
+* `FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=false` a mirror whose path starts with a hostname is bypassed: by @Arakos in https://github.com/osscontainertools/kaniko/pull/1573
+* `FF_KANIKO_ADD_RESOLVE_ONCE=false` `ADD` with a wildcard copies the wrong files for names with `$` or `[`: https://github.com/osscontainertools/kaniko/pull/1558
+* `FF_KANIKO_STRICT_WHITEOUTS=false` `COPY --from=<image>` ignores whiteouts: https://github.com/osscontainertools/kaniko/pull/1564
+* `FF_KANIKO_LITERAL_PATH_PREFIX=false` a build context at `/` ignores the `.dockerignore`: https://github.com/osscontainertools/kaniko/pull/1565
+* a quoted `--build-arg` in `FROM` fails with `could not parse reference`: https://github.com/osscontainertools/kaniko/pull/1542
+* `COPY --chmod` creates implicit parent directories with mode 0755: https://github.com/osscontainertools/kaniko/pull/1629
+* a self-referential symlink fails the build: https://github.com/osscontainertools/kaniko/pull/1628
+
+### Standardization
+* `FF_KANIKO_SKIP_UNSET_BUILD_ARGS=false` an unset `--build-arg NAME` keeps the `ARG` default: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1551
+* `FF_KANIKO_COPY_EXCLUDE=false` honour `COPY --exclude` and `ADD --exclude`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1562
+* `FF_KANIKO_MAINTAINER=false` honour `MAINTAINER`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1572
+* `FF_KANIKO_GLOBAL_BUILD_ARGS=false` resolve `--build-arg` in `FROM` as specified: https://github.com/osscontainertools/kaniko/pull/1561
+* `FF_KANIKO_FROM_LEX_ONCE=false` substitute build args in `FROM` once: https://github.com/osscontainertools/kaniko/pull/1542
+* `FF_KANIKO_FROM_PLATFORM=false` support `FROM --platform`: https://github.com/osscontainertools/kaniko/pull/1559
+* `FF_KANIKO_COPY_PARENTS=false` honour `COPY --parents`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1566 https://github.com/osscontainertools/kaniko/pull/1624
+* `FF_KANIKO_SNAPSHOT_VOLUMES=false` keep files written below a `VOLUME`: https://github.com/osscontainertools/kaniko/pull/1625
+
+### Caching
+* `FF_KANIKO_WARMER_EXECUTOR_PARITY=false` warmer finds the images of every stage like the executor: https://github.com/osscontainertools/kaniko/pull/1545
+* warmer caches `RUN --mount=from=<image>`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1547
+* `FF_KANIKO_CACHE_ADD_SOURCES=false` warmer caches remote `ADD --checksum` sources: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1462
+* `FF_KANIKO_IGNORE_CACHE_DIR=false` keep a plain `--cache-dir` across stages: https://github.com/osscontainertools/kaniko/pull/1543
+* `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=false` keep the `.dockerignore` out of the `COPY --from` cache key: https://github.com/osscontainertools/kaniko/pull/1631
+
+### Performance
+* `FF_KANIKO_FAST_SECUREJOIN=false` validate a faster layer extraction: https://github.com/osscontainertools/kaniko/pull/1285
+* `FF_KANIKO_NEW_RUN_DELETES=false` `--use-new-run` skips the filesystem scan before the first `RUN`: https://github.com/osscontainertools/kaniko/pull/1591
+* `FF_KANIKO_SHALLOW_SUBMODULES=false` clone git context submodules shallow: https://github.com/osscontainertools/kaniko/pull/1627
+* push mounts base layers with `--image-format` set: https://github.com/osscontainertools/kaniko/pull/1626
+
+### Usability
+* warmer `--target`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1550
+* hint at files copied over identical ones: https://github.com/osscontainertools/kaniko/pull/1622
+* hint at apk cache mounts: https://github.com/osscontainertools/kaniko/pull/1621
+* hint at a `WORKDIR` inside an ignored path: https://github.com/osscontainertools/kaniko/pull/1621
+
+### Bake
+* bake `variable` blocks: https://github.com/osscontainertools/kaniko/pull/1616
+* bake functions: https://github.com/osscontainertools/kaniko/pull/1618
+* bake `group` blocks: https://github.com/osscontainertools/kaniko/pull/1620
+* bake rejects an instance named like another block: https://github.com/osscontainertools/kaniko/pull/1619
+
+### Telemetry
+* report build counters on spans: https://github.com/osscontainertools/kaniko/pull/1617 https://github.com/osscontainertools/kaniko/pull/1623
+
+### Packaging
+* build the kaniko images under a `Dockerfile.rego` policy: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1540
+
+### Maintenance
+* build(deps): bump github.com/aws/aws-sdk-go-v2 from 1.48.0 to 1.49.0: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/config from 1.33.21 to 1.33.26: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584 https://github.com/osscontainertools/kaniko/pull/1580
+* build(deps): bump github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager from 0.5.11 to 0.6.2: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1580
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/s3 from 1.116.0 to 1.117.1: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/docker/cli from 29.10.0+incompatible to 29.10.1+incompatible: https://github.com/osscontainertools/kaniko/pull/1546
+* build(deps): bump cloud.google.com/go/auth from 0.24.4 to 0.24.5: https://github.com/osscontainertools/kaniko/pull/1546
+* build(deps): bump github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream from 1.7.27 to 1.7.29: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571
+* build(deps): bump github.com/aws/aws-sdk-go-v2/credentials from 1.21.3 to 1.21.7: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/feature/ec2/imds from 1.20.9 to 1.20.12: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/internal/configsources from 1.5.12 to 1.5.15: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 from 2.8.12 to 2.8.15: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/internal/v4a from 1.5.12 to 1.5.15: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/ecr from 1.69.0 to 1.70.1: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1578
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/ecrpublic from 1.47.12 to 1.48.1: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1577
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding from 1.13.25 to 1.13.27: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/internal/checksum from 1.11.13 to 1.11.16: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/internal/presigned-url from 1.14.12 to 1.14.15: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/internal/s3shared from 1.20.12 to 1.20.15: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/signin from 1.14.0 to 1.14.3: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/sso from 1.39.5 to 1.39.8: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/ssooidc from 1.44.5 to 1.44.8: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/aws-sdk-go-v2/service/sts from 1.53.0 to 1.54.0: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1571 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/aws/smithy-go from 1.28.9 to 1.28.13: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1552 https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/moby/sys/user from 0.5.0 to 0.5.1: https://github.com/osscontainertools/kaniko/pull/1546
+* build(deps): bump google.golang.org/api from 0.316.0 to 0.317.0: https://github.com/osscontainertools/kaniko/pull/1546
+* build(deps): bump google.golang.org/genproto/googleapis/rpc from 0.0.0-20261104224025-d1e00e9f33ab to 0.0.0-20261202194610-22e8acf14972: https://github.com/osscontainertools/kaniko/pull/1546 https://github.com/osscontainertools/kaniko/pull/1590 https://github.com/osscontainertools/kaniko/pull/1599
+* build(deps): bump sigstore/cosign-installer from 4.1.3 to 4.1.4: https://github.com/osscontainertools/kaniko/pull/1536
+* build(deps): bump golang: https://github.com/osscontainertools/kaniko/pull/1534 https://github.com/osscontainertools/kaniko/pull/1553 https://github.com/osscontainertools/kaniko/pull/1574
+* build(deps): bump github.com/ulikunitz/xz from 0.5.17 to 0.5.18: https://github.com/osscontainertools/kaniko/pull/1571
+* build(deps): bump github.com/Azure/azure-sdk-for-go/sdk/storage/azblob from 1.8.3 to 1.8.4: https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/go-git/go-git/v5 from 5.19.3 to 5.19.4: https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/googleapis/enterprise-certificate-proxy from 0.3.25 to 0.3.26: https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/pjbgf/sha1cd from 0.7.0 to 0.8.0: https://github.com/osscontainertools/kaniko/pull/1584
+* build(deps): bump github.com/golang-jwt/jwt/v5 from 5.3.1 to 5.4.0: https://github.com/osscontainertools/kaniko/pull/1581
+* build(deps): bump step-security/harden-runner from 2.23.0 to 2.24.0: https://github.com/osscontainertools/kaniko/pull/1588
+* build(deps): bump github.com/gobwas/glob from 0.2.3 to 1.1.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1585 https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump github.com/OpenPeeDeeP/depguard/v2 from 2.2.1 to 2.3.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1585
+* build(deps): bump github.com/ghostiam/protogetter from 1.0.1 to 1.0.2 in /tools: https://github.com/osscontainertools/kaniko/pull/1585
+* build(deps): bump github.com/manuelarte/funcorder from 0.6.0 to 0.6.1 in /tools: https://github.com/osscontainertools/kaniko/pull/1585
+* build(deps): bump github.com/moby/sys/mountinfo from 0.7.3 to 0.7.4 in /tools: https://github.com/osscontainertools/kaniko/pull/1585
+* build(deps): bump github.com/containerd/containerd/v2 from 2.4.2 to 2.4.3 in /tools: https://github.com/osscontainertools/kaniko/pull/1589
+* build(deps): bump github.com/GoogleCloudPlatform/docker-credential-gcr/v2 from 2.2.2 to 2.2.3: https://github.com/osscontainertools/kaniko/pull/1590
+* build(deps): bump github.com/googleapis/gax-go/v2 from 2.27.0 to 2.27.1: https://github.com/osscontainertools/kaniko/pull/1590
+* build(deps): bump google.golang.org/genproto/googleapis/api from 0.0.0-20261110000943-09e21b237f2c to 0.0.0-20261202194610-22e8acf14972: https://github.com/osscontainertools/kaniko/pull/1590 https://github.com/osscontainertools/kaniko/pull/1599
+* build(deps): bump go.opentelemetry.io/otel from 1.47.0 to 1.48.0: https://github.com/osscontainertools/kaniko/pull/1599 https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp from 1.47.0 to 1.48.0: https://github.com/osscontainertools/kaniko/pull/1599
+* build(deps): bump go.opentelemetry.io/otel/sdk from 1.47.0 to 1.48.0: https://github.com/osscontainertools/kaniko/pull/1599
+* build(deps): bump go.opentelemetry.io/otel/trace from 1.47.0 to 1.48.0: https://github.com/osscontainertools/kaniko/pull/1599
+* build(deps): bump alpine from 3.24.4 to 3.25.0: https://github.com/osscontainertools/kaniko/pull/1598
+* build(deps): bump github.com/breml/errchkjson from 0.4.2 to 0.5.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump github.com/charmbracelet/x/ansi from 0.11.10 to 0.12.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump github.com/dlclark/regexp2/v2 from 2.13.2 to 2.14.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump github.com/ldez/usetesting from 0.5.0 to 0.5.1 in /tools: https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump github.com/nishanths/exhaustive from 0.17.1 to 0.18.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump github.com/nishanths/predeclared from 0.3.1 to 0.4.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump github.com/sourcegraph/go-diff from 0.10.0 to 0.11.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump github.com/spf13/afero from 1.15.0 to 1.16.1 in /tools: https://github.com/osscontainertools/kaniko/pull/1614
+* build(deps): bump github.com/osscontainertools/docker-credential-acr from 1.0.2 to 1.0.3: https://github.com/osscontainertools/kaniko/pull/1633
+* build(deps): bump golang.org/x/crypto from 0.59.0 to 0.60.0: https://github.com/osscontainertools/kaniko/pull/1633
+* build(deps): bump go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp from 0.72.0 to 0.73.0: https://github.com/osscontainertools/kaniko/pull/1636 https://github.com/osscontainertools/kaniko/pull/1635
+
+### Fork Related
+* update docs: https://github.com/osscontainertools/kaniko/pull/1532 https://github.com/osscontainertools/kaniko/pull/1556 https://github.com/osscontainertools/kaniko/pull/1615 https://github.com/osscontainertools/kaniko/pull/1630
+* carry the base image env on the stage: https://github.com/osscontainertools/kaniko/pull/1586
+* group all tool bumps: https://github.com/osscontainertools/kaniko/pull/1613
+* lower the go directive to 1.26.8: https://github.com/osscontainertools/kaniko/pull/1632
+* test improvements: https://github.com/osscontainertools/kaniko/pull/1637 https://github.com/osscontainertools/kaniko/pull/1638
+
+### Refactorings
+* share url and registry logic between warmer and executor: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1436 https://github.com/osscontainertools/kaniko/pull/1549
+* share `ADD` and `COPY` source resolution: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1555
+
+
 # v1.29.2 Release 2026-11-22
 
 ## Update Notice
