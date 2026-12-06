@@ -41,6 +41,8 @@ var (
 	copyLinkIntoDir = regexp.MustCompile(`\blkdir[0-9]+/|\blk[0-9]+/[pt]\b`)
 	// a directory the --link shape writes under, its owner rows only
 	copyLinkParentOwner = regexp.MustCompile(`\blk(s|[0-9]+)/(\S*/)?\s+(Uid|Gid) `)
+	// a directory under the --parents shape, its mode row only
+	copyParentsDirMode = regexp.MustCompile(`^File\s+parents[0-9]+/\S*/\s+Mode `)
 	// a runtime path of the executor under a copied stage root
 	stageRootRuntimePath = regexp.MustCompile(`^File\s+ex[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
 )
@@ -62,6 +64,14 @@ var dockerKnownDivergences = []knownDivergence{
 		flag: "",
 		match: func(row string) bool {
 			return copyLinkParentOwner.MatchString(row)
+		},
+	},
+	{
+		name: "copy-parents-dir-mode",
+		why:  "mz1639: COPY --parents creates the kept parent directories as 755 where docker keeps their source mode",
+		flag: "",
+		match: func(row string) bool {
+			return copyParentsDirMode.MatchString(row)
 		},
 	},
 	{
