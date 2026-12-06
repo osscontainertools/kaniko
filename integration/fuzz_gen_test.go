@@ -368,6 +368,11 @@ func generate(s *source, bases []string) genResult {
 			buildArgs = append(buildArgs, "GA=z")
 		}
 	}
+	// Meta ARGs whose values are quoted, escaped quotes stay part of the value.
+	metaQuoted := s.chance(4)
+	if metaQuoted {
+		fmt.Fprintf(&b, "ARG GQ1=\"a b\" GQ2='c d'\nARG GQ3=\\\"e\\\"\n")
+	}
 	// Sometimes build from an empty base (FROM scratch), which has no shell or base
 	// filesystem, so the stage carries only file and metadata instructions, no RUN. A
 	// scratch build's output media type is governed by FF_KANIKO_OCI_SCRATCH_BASE, tested
@@ -418,6 +423,9 @@ func generate(s *source, bases []string) genResult {
 			fmt.Fprintf(&b, "FROM %s%s\n", platform, base)
 			if metaChain {
 				fmt.Fprintf(&b, "ARG GA\nARG GB\nLABEL fuzz.meta=${GA}/${GB}\n")
+			}
+			if metaQuoted {
+				fmt.Fprintf(&b, "ARG GQ1\nARG GQ2\nARG GQ3\nLABEL fuzz.quoted=\"${GQ1}|${GQ2}|${GQ3}\"\n")
 			}
 			// A full-context COPY makes .dockerignore observable: docker and kaniko must
 			// copy the same file set. Only when a .dockerignore is present, so it excludes
