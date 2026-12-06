@@ -266,6 +266,13 @@ RUN mkdir -p /ml2 && echo two > /ml2/f
 RUN mkdir -p /ml3 && echo three > /ml3/f
 `, false)
 
+	// Whiteouts in later layers, read only through COPY --from and bind mounts from=. See
+	// whiteoutBaseTag.
+	mintBase(t, strings.ToLower(config.imageRepo+whiteoutBaseTag), "FROM "+alpineRef+`
+RUN mkdir -p /wo/keep /wo/gone /wo/opq && echo k > /wo/keep/f && echo g > /wo/gone/f && echo x > /wo/x && echo old > /wo/opq/old
+RUN rm -rf /wo/gone /wo/x /wo/opq && mkdir /wo/opq && echo new > /wo/opq/new
+`, false)
+
 	// Inheritable config fields. WORKDIR makes the child's relative WORKDIR draws resolve
 	// against an inherited directory; ENTRYPOINT plus CMD exercises docker's rule that a
 	// child ENTRYPOINT resets an inherited CMD. USER is set explicitly to root so the field
@@ -1521,6 +1528,11 @@ const (
 	// rebalances a base pool that was otherwise four-to-one OCI.
 	multiLayerBaseTag = "fuzz-multilayer-base:latest"
 
+	// A base whose later layer deletes a file, a directory and recreates another, so its
+	// layers carry whiteouts. Not in the base pool: a stage built on it sees the merged
+	// filesystem, only COPY --from and bind mounts from= extract its layers themselves.
+	whiteoutBaseTag = "fuzz-whiteout-base:latest"
+
 	// A base whose config carries the inheritable fields, so a child Dockerfile exercises
 	// config inheritance and the override-versus-merge rules rather than only the fields it
 	// sets itself. Deliberately no non-root USER: every generated stage writes to absolute
@@ -1644,6 +1656,10 @@ func fuzzBaseRefs() []string {
 // fuzzArchBaseRef lowercases only the repository, the arg name has to stay as written.
 func fuzzArchBaseRef() string {
 	return strings.ToLower(config.imageRepo) + archBaseTag + "$TARGETARCH"
+}
+
+func fuzzWhiteoutBaseRef() string {
+	return strings.ToLower(config.imageRepo + whiteoutBaseTag)
 }
 
 var baseOCICache = map[string]bool{}
