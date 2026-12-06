@@ -342,6 +342,8 @@ func generate(s *source, bases []string) genResult {
 	ignoreStages := map[int]bool{}
 	// Stages that hold the symlink /stage/alink to their artifact.
 	linkStages := map[int]bool{}
+	// Stages that hold the named pipe /stage/fifo.
+	fifoStages := map[int]bool{}
 	// Optionally declare a global base ARG so a stage can use a build-arg base
 	// (FROM $SBASE). It must precede the first FROM; docker only allows pre-FROM ARGs in
 	// FROM. Its default is a real base so finalBaseRef can resolve the media type.
@@ -475,6 +477,10 @@ func generate(s *source, bases []string) genResult {
 				fmt.Fprintf(&b, "RUN ln -s artifact /stage/alink\n")
 				linkStages[stage] = true
 			}
+			if s.chance(6) {
+				fmt.Fprintf(&b, "RUN mkfifo /stage/fifo\n")
+				fifoStages[stage] = true
+			}
 			// Register an ONBUILD trigger that fires when a later stage does FROM this one
 			// (pkg/commands/onbuild.go). Cover exec triggers (RUN/COPY) and metadata
 			// triggers (LABEL/ENV), which take different handling paths.
@@ -528,6 +534,9 @@ func generate(s *source, bases []string) genResult {
 			if linkStages[j] && s.chance(2) {
 				fmt.Fprintf(&b, "COPY --from=%s%s /stage/alink /dest/alink-%d\n", ref, opt, j)
 			}
+			if fifoStages[j] && s.chance(2) {
+				fmt.Fprintf(&b, "COPY --from=%s%s /stage/fifo /dest/fifo-%d\n", ref, opt, j)
+			}
 			// the .dockerignore applies to the context only, not to a stage's files
 			if ignoreStages[j] && s.chance(2) {
 				fmt.Fprintf(&b, "COPY --from=%s%s /stage/ignoreme /dest/ignoreme-%d\n", ref, opt, j)
@@ -540,7 +549,14 @@ func generate(s *source, bases []string) genResult {
 
 		ninstr := 2 + s.intn(6)
 		for i := 0; i < ninstr; i++ {
-			c := s.intn(59)
+			// the COPY/ADD modifiers and the symlink loop are one draw of several, so they get extra slots
+			c := s.intn(64)
+			switch {
+			case c >= 62:
+				c = 55
+			case c >= 59:
+				c = 35
+			}
 			// An empty base has no shell, so RUN-based instructions cannot execute at build
 			// time; remap them to a context COPY, which scratch supports. Metadata and other
 			// file instructions are already scratch-safe (ADD url downloads into the empty fs).
@@ -777,10 +793,15 @@ func generate(s *source, bases []string) genResult {
 				if s.chance(2) {
 					opt += fmt.Sprintf(" --chmod=%s", srcPick(s, chmods))
 				}
-				if s.chance(2) {
+				switch {
+				case s.chance(4):
+					// a source named through a variable, with --link keyed apart from the chain
+					fmt.Fprintf(&b, "ARG ADDSRC%d=%s\n", i, srcPick(s, []string{addURL, srcPick(s, regulars)}))
+					fmt.Fprintf(&b, "ADD%s%s ${ADDSRC%d} /addvar%d/\n", opt, srcPick(s, []string{"", " --link"}), i, i)
+				case s.chance(2):
 					opt += srcPick(s, []string{"", " --unpack=true", " --unpack=false"})
 					fmt.Fprintf(&b, "ADD%s %s /urlget%d/\n", opt, addArcURL, i)
-				} else {
+				default:
 					// into a directory the file takes its name from the URL path, not the query
 					url := srcPick(s, []string{addURL, addURL + "?v=1"})
 					dest := srcPick(s, []string{fmt.Sprintf("/urlget%d/addfile", i), fmt.Sprintf("/urlget%d/", i), fmt.Sprintf("urlrel%d/", i)})
