@@ -54,6 +54,15 @@ var chaosFlags = []string{
 	"FF_KANIKO_FROM_PREDEFINED_ARGS", "FF_KANIKO_GLOB_CHAR_PATHS",
 	"FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT", "FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK",
 	"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS",
+	"FF_KANIKO_ADD_RESOLVE_ONCE", "FF_KANIKO_COPY_EXCLUDE",
+	"FF_KANIKO_COPY_PARENTS", "FF_KANIKO_FROM_LEX_ONCE",
+	"FF_KANIKO_FROM_PLATFORM", "FF_KANIKO_GLOBAL_BUILD_ARGS",
+	"FF_KANIKO_IGNORE_CACHE_DIR", "FF_KANIKO_LITERAL_PATH_PREFIX",
+	"FF_KANIKO_MAINTAINER", "FF_KANIKO_REGISTRY_MAP_PATH_PREFIX",
+	"FF_KANIKO_REJECT_FORWARD_STAGE_REFS", "FF_KANIKO_SKIP_UNSET_BUILD_ARGS",
+	"FF_KANIKO_STRICT_WHITEOUTS", "FF_KANIKO_WARMER_BUILD_ARGS",
+	"FF_KANIKO_WARMER_EXECUTOR_PARITY", "FF_KANIKO_WARMER_FAIL_ON_ERROR",
+	"FF_KANIKO_WARMER_PREDEFINED_ARGS",
 	"FF_KANIKO_CACHE_LOOKAHEAD",
 	"FF_KANIKO_CACHE_PROBE_AFTER_MISS", "FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS",
 	"FF_KANIKO_CONFINE_COPY_SOURCE",
@@ -1336,6 +1345,10 @@ func generate(s *source, bases []string) genResult {
 		"FF_KANIKO_NATIVE_INIT",                       // kaniko reaps and forwards signals itself
 		"FF_KANIKO_REPRODUCIBLE_PRESERVE_FORMAT",      // --reproducible keeps the format, both sides draw it alike
 		"FF_KANIKO_PARALLEL_GUNZIP",                   // decompress gzip base layers ahead of extraction
+		"FF_KANIKO_FAST_SECUREJOIN",                   // cross-check a faster extraction path, a mismatch fails the build
+		"FF_KANIKO_NEW_RUN_DELETES",                   // --use-new-run skips the filesystem scan before the first RUN
+		"FF_KANIKO_VERIFY_LAYER_DIGEST",               // read every layer to its end and check the digest
+		"FF_KANIKO_CACHE_ADD_SOURCES",                 // cache ADD --checksum url sources in --cache-dir
 		"FF_KANIKO_PROBE_CREDENTIALS",                 // use the first credential source the registry accepts
 		"FF_KANIKO_RESUME_BLOB_DOWNLOADS",             // continue a dropped layer download with a Range request
 		"FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES",      // trust each --registry-certificate only for its registry
