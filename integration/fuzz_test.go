@@ -1116,6 +1116,13 @@ func warmerOracle(label, dir, dockerfile string, buildArgs, flags, envFlags []st
 		// the base it was given is itself the finding.
 		return fail(sevWarmerDiff, "warmer failed to populate cache", out)
 	}
+	// Warming again finds every image cached, and with a TTL already past finds it expired.
+	// Neither may fail, nor change what the warmed build reads.
+	for _, extra := range [][]string{nil, {"--cache-ttl=1ns"}} {
+		if out, werr := runFuzzWarmer(dir, warmCache, extra, buildArgs, covDir, envFlags); werr != nil {
+			return fail(sevWarmerDiff, "warming an already warmed cache failed", out)
+		}
+	}
 
 	// --cache-run-layers=false and --no-push-cache keep the layer cache out of the
 	// picture; only the base-image cache-dir differs between the two builds. Both
