@@ -523,7 +523,7 @@ func generate(s *source, bases []string) genResult {
 
 		ninstr := 2 + s.intn(6)
 		for i := 0; i < ninstr; i++ {
-			c := s.intn(58)
+			c := s.intn(59)
 			// An empty base has no shell, so RUN-based instructions cannot execute at build
 			// time; remap them to a context COPY, which scratch supports. Metadata and other
 			// file instructions are already scratch-safe (ADD url downloads into the empty fs).
@@ -1269,6 +1269,13 @@ func generate(s *source, bases []string) genResult {
 			case 57:
 				// An ARG whose name is a variable, read back as the COPY source.
 				fmt.Fprintf(&b, "ENV AN%d=an%d\nARG ${AN%d}=%s\nCOPY $an%d /argname%d/\n", i, i, i, srcPick(s, regulars), i, i)
+			case 58:
+				// A uid without a passwd entry writes where it can. Without a group the
+				// file's group comes from the user database, so it is 0.
+				if s.chance(2) {
+					fmt.Fprintf(&b, "USER 1001:1001\nRUN echo g > /tmp/ug%d\n", i)
+				}
+				fmt.Fprintf(&b, "USER 1001\nRUN echo u > /tmp/u%d\nUSER root\n", i)
 			}
 		}
 	}
