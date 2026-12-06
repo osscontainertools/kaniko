@@ -197,6 +197,14 @@ var knownBuildFailures = []knownDivergence{
 		},
 	},
 	{
+		name: "cached-layer-drops-fifo",
+		why:  "mz1648: a cached layer is extracted without its fifo, so a later COPY --from of it finds nothing",
+		flag: "",
+		match: func(out string) bool {
+			return strings.Contains(out, "lstat /kaniko/deps/") && strings.Contains(out, "/fifo: no such file or directory")
+		},
+	},
+	{
 		name: "save-stage-root-proc",
 		why:  "mz1387: RUN --mount=type=bind,from=<stage> without source saves the stage root, and the copy walks into /proc",
 		flag: "",
