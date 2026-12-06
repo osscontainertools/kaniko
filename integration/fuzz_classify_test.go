@@ -196,7 +196,8 @@ var knownBuildFailures = []knownDivergence{
 }
 
 // knownCrashes recognize a kaniko crash or assertion that is already filed and would
-// otherwise flood a campaign, matched against the crash line. A crash matching one of
+// otherwise flood a campaign, matched against the crash line followed by the case's
+// Dockerfile and flags. A crash matching one of
 // these is counted, not reported, so novel crashes still surface. Remove an entry once
 // its issue is fixed so the fuzzer guards against regressions again.
 var knownCrashes = []knownDivergence{
