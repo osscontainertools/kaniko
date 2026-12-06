@@ -51,6 +51,8 @@ var (
 	relativeBaseWorkdir = regexp.MustCompile(`^File\s+relwd(/.*)? only appears in input [01]`)
 	// the stage symlink a --chown COPY of /stage carries, its owner rows only
 	chownSymlinkOwner = regexp.MustCompile(`^File\s+\S+/alink\s+(Uid|Gid) `)
+	// the fifo of a fifo stage, missing on the kaniko side
+	extractedFifo = regexp.MustCompile(`^File\s+\S*/fifo(-[0-9]+)?\s+only appears in input 0`)
 	// a runtime path of the executor under a copied stage root
 	stageRootRuntimePath = regexp.MustCompile(`^File\s+(ex|sd)[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
 )
@@ -104,6 +106,14 @@ var dockerKnownDivergences = []knownDivergence{
 		flag: "",
 		match: func(row string) bool {
 			return chownSymlinkOwner.MatchString(row)
+		},
+	},
+	{
+		name: "extract-drops-fifo",
+		why:  "mz1648: extracting a layer skips fifo entries, so a stage rebuilt from another stage's image loses its fifo",
+		flag: "",
+		match: func(row string) bool {
+			return extractedFifo.MatchString(row)
 		},
 	},
 	{
