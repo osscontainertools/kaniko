@@ -501,7 +501,7 @@ func generate(s *source, bases []string) genResult {
 
 		ninstr := 2 + s.intn(6)
 		for i := 0; i < ninstr; i++ {
-			c := s.intn(56)
+			c := s.intn(57)
 			// An empty base has no shell, so RUN-based instructions cannot execute at build
 			// time; remap them to a context COPY, which scratch supports. Metadata and other
 			// file instructions are already scratch-safe (ADD url downloads into the empty fs).
@@ -1215,6 +1215,16 @@ func generate(s *source, bases []string) genResult {
 				}
 				fmt.Fprintf(&b, "RUN echo \"$HTTP_PROXY $no_proxy\" > /proxy%d\n", i)
 			case 55:
+				// A symlink that resolves to itself, directly or through its directory.
+				switch s.intn(3) {
+				case 0:
+					fmt.Fprintf(&b, "RUN ln -s loop%d /loop%d\n", i, i)
+				case 1:
+					fmt.Fprintf(&b, "RUN mkdir -p /sl%d && ln -s self /sl%d/self\n", i, i)
+				default:
+					fmt.Fprintf(&b, "RUN mkdir -p /sl%d && ln -s /sl%d/self /sl%d/self\n", i, i, i)
+				}
+			case 56:
 				// The image's layers are extracted by the copy itself, so their whiteouts have
 				// to apply: /wo/gone and /wo/x are absent, /wo/opq holds only new.
 				ref := fuzzWhiteoutBaseRef()
