@@ -41,6 +41,8 @@ var (
 	copyLinkIntoDir = regexp.MustCompile(`\blkdir[0-9]+/|\blk[0-9]+/[pt]\b`)
 	// a directory the --link shape writes under, its owner rows only
 	copyLinkParentOwner = regexp.MustCompile(`\blk(s|[0-9]+)/(\S*/)?\s+(Uid|Gid) `)
+	// a runtime path of the executor under a copied stage root
+	stageRootRuntimePath = regexp.MustCompile(`^File\s+ex[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
 )
 
 // dockerKnownDivergences are the classes observed on the docker oracle. The cache
@@ -60,6 +62,14 @@ var dockerKnownDivergences = []knownDivergence{
 		flag: "",
 		match: func(row string) bool {
 			return copyLinkParentOwner.MatchString(row)
+		},
+	},
+	{
+		name: "save-stage-root-runtime-paths",
+		why:  "mz1387: COPY --from=<stage> / saves the live root, which drops the executor's mount points and keeps its /.dockerenv and /etc/nsswitch.conf",
+		flag: "",
+		match: func(row string) bool {
+			return stageRootRuntimePath.MatchString(row)
 		},
 	},
 	{

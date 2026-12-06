@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"os"
@@ -2405,6 +2406,28 @@ func provenanceOracle(seed int64, label, dir string, flags, envFlags []string, c
 	return nil
 }
 
+// hclString quotes s as an HCL string literal that evaluates to s, templates included.
+func hclString(s string) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for i, c := range s {
+		switch {
+		case c == '"' || c == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(c)
+		case (c == '$' || c == '%') && strings.HasPrefix(s[i+1:], "{"):
+			b.WriteRune(c)
+			b.WriteRune(c)
+		case c < 0x20 || c == 0x7f:
+			fmt.Fprintf(&b, "\\u%04x", c)
+		default:
+			b.WriteRune(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
 // bakeFinalStage names the final stage in the bake oracle's copy of the Dockerfile, a
 // bakefile target builds a stage by name.
 const bakeFinalStage = "fuzzfinal"
@@ -2452,10 +2475,25 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 			}
 		}
 	}
-	var buildArgs []string
-	for _, kv := range gen.buildArgs {
+	// The bakefile spells the same targets, build args and order in several ways, all of
+	// them resolving to the builds the standalone runs do.
+	r := rand.New(rand.NewPCG(uint64(seed), 0xba4e))
+	var hcl strings.Builder
+	var buildArgs, cliArgs []string
+	argForm := r.IntN(4)
+	for i, kv := range gen.buildArgs {
 		k, v, _ := strings.Cut(kv, "=")
-		buildArgs = append(buildArgs, fmt.Sprintf("%q = %q", k, v))
+		switch argForm {
+		case 0:
+			buildArgs = append(buildArgs, fmt.Sprintf("%q = %s", k, hclString(v)))
+		case 1:
+			fmt.Fprintf(&hcl, "variable \"BA%d\" {\n  default = %s\n}\n\n", i, hclString(v))
+			buildArgs = append(buildArgs, fmt.Sprintf("%q = BA%d", k, i))
+		case 2:
+			fmt.Fprintf(&hcl, "variable \"BA%d\" {\n  default = \"overridden\"\n}\n\n", i)
+			buildArgs = append(buildArgs, fmt.Sprintf("%q = \"${BA%d}\"", k, i))
+			cliArgs = append(cliArgs, "--var", fmt.Sprintf("BA%d=%s", i, v))
+		}
 	}
 
 	// Only stages a standalone build accepts are baked. A --target build never touches the
@@ -2490,11 +2528,76 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 	}
 	defer os.RemoveAll(bakeDir)
 	images := map[string]string{}
-	var hcl strings.Builder
+	var targets []string
+	prefix := strings.ToLower(config.imageRepo + kanikoPrefix + label + "-bake-")
 	for _, s := range stages {
 		if _, ok := compareTo[s]; ok {
-			images[s] = strings.ToLower(config.imageRepo + kanikoPrefix + label + "-bake-" + s)
-			fmt.Fprintf(&hcl, "target %q {\n  build_arg   = { %s }\n  destination = [%q]\n}\n\n", s, strings.Join(buildArgs, ", "), images[s])
+			images[s] = prefix + strings.ToLower(s)
+			targets = append(targets, s)
+		}
+	}
+	// a single target of the bake shows a group leaks nothing into it
+	if r.IntN(5) == 0 {
+		alone := bakeFinalStage
+		if gen.target != "" {
+			alone = gen.target
+		}
+		targets = []string{alone}
+		images = map[string]string{alone: images[alone]}
+	}
+	r.Shuffle(len(targets), func(i, j int) { targets[i], targets[j] = targets[j], targets[i] })
+	matrix := r.IntN(2) == 0
+	for _, s := range targets {
+		matrix = matrix && s == strings.ToLower(s)
+	}
+	argsAttr := strings.Join(buildArgs, ", ")
+	setDest := r.IntN(3) == 0
+	switch {
+	case matrix:
+		quoted := make([]string, len(targets))
+		for i, s := range targets {
+			quoted[i] = strconv.Quote(s)
+		}
+		dest := fmt.Sprintf("  destination = [\"%s${s}\"]\n", prefix)
+		if setDest {
+			dest = ""
+		}
+		fmt.Fprintf(&hcl, "target \"fuzzm\" {\n  name      = s\n  matrix    = { s = [%s] }\n  target    = s\n  build_arg = { %s }\n%s}\n\n", strings.Join(quoted, ", "), argsAttr, dest)
+	default:
+		for _, s := range targets {
+			dest := fmt.Sprintf("  destination = [%q]\n", images[s])
+			if setDest {
+				dest = ""
+			}
+			fmt.Fprintf(&hcl, "target %q {\n  build_arg = { %s }\n%s}\n\n", s, argsAttr, dest)
+		}
+	}
+	for _, s := range targets {
+		if setDest {
+			cliArgs = append(cliArgs, "--set", s+".destination="+images[s])
+		}
+		if argForm == 3 {
+			for _, kv := range gen.buildArgs {
+				k, v, _ := strings.Cut(kv, "=")
+				cliArgs = append(cliArgs, "--set", s+".build_arg."+k+"="+v)
+			}
+		}
+	}
+	var selection []string
+	quotedTargets := make([]string, len(targets))
+	for i, s := range targets {
+		quotedTargets[i] = strconv.Quote(s)
+	}
+	switch r.IntN(4) {
+	case 1:
+		fmt.Fprintf(&hcl, "group \"default\" {\n  targets = [%s]\n}\n", strings.Join(quotedTargets, ", "))
+	case 2:
+		fmt.Fprintf(&hcl, "group \"fuzzg\" {\n  targets = [%s]\n}\n", strings.Join(quotedTargets, ", "))
+		selection = []string{"fuzzg"}
+	case 3:
+		selection = targets
+		if matrix {
+			selection = []string{"fuzzm"}
 		}
 	}
 	if err := os.WriteFile(filepath.Join(bakeDir, "kaniko-bake.hcl"), []byte(hcl.String()), 0o644); err != nil {
@@ -2514,19 +2617,22 @@ func bakeOracle(seed int64, label, dir, freshImage string, gen genResult, covDir
 	if covDir != "" {
 		args = append(args, "-v", covDir+":/covdata", "-e", "GOCOVERDIR=/covdata")
 	}
-	args = append(args, ExecutorImage, "bake", "/bake/kaniko-bake.hcl", "-f", path.Join(buildContextPath, "Dockerfile"), "-c", buildContextPath)
+	args = append(args, ExecutorImage, "bake", "/bake/kaniko-bake.hcl")
+	args = append(args, selection...)
+	args = append(args, "-f", path.Join(buildContextPath, "Dockerfile"), "-c", buildContextPath)
+	args = append(args, cliArgs...)
 	out, berr := runFuzzBounded(exec.Command("docker", append(args, flags...)...))
 	if f := crashOr(string(out)); f != nil {
 		return f
 	}
 	if berr != nil {
-		return fail(sevInvarianceDiff, "bake failed on stages that build standalone", string(out))
+		return fail(sevInvarianceDiff, "bake failed on stages that build standalone", hcl.String()+"\n"+strings.Join(args, " ")+"\n"+string(out))
 	}
 
 	ignores := []string{"--ignore-image-name", "--ignore-image-timestamps", "--ignore-file-timestamps"}
 	for _, s := range stages {
 		alone, ok := compareTo[s]
-		if !ok {
+		if !ok || images[s] == "" {
 			continue
 		}
 		diff, same, _ := runFuzzDiffoci(alone, images[s], ignores)
