@@ -198,7 +198,7 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE`
 
 The cross-stage copy cache key erroneously considers exclusions from the `.dockerignore`, causing potential spurious cache collisions.
-Set this flag to `true` to stop considering the `.dockerignore` for cross-stage copy. Defaults to `false`.
+Set this flag to `true` to stop considering the `.dockerignore` in the cross-stage copy cache key. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_KEEP_DEST_OWNER`
