@@ -72,7 +72,10 @@ func parseACRRegistry(input string, strict bool) (string, bool) {
 
 func (a ACRCredHelper) Get(serverURL string) (string, string, error) {
 	host, ok := parseACRRegistry(serverURL, strictHostCheck)
-	if !ok {
+	switch {
+	case !ok && skipMCR:
+		return "", "", credentials.NewErrCredentialsNotFound()
+	case !ok:
 		return "", "", errors.New("serverURL does not refer to Azure Container Registry")
 	}
 
