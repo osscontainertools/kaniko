@@ -50,7 +50,7 @@ var (
 	// a path under the relative WorkingDir of the relwd base
 	relativeBaseWorkdir = regexp.MustCompile(`^File\s+relwd(/.*)? only appears in input [01]`)
 	// a runtime path of the executor under a copied stage root
-	stageRootRuntimePath = regexp.MustCompile(`^File\s+ex[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
+	stageRootRuntimePath = regexp.MustCompile(`^File\s+(ex|sd)[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
 )
 
 // dockerKnownDivergences are the classes observed on the docker oracle. The cache
