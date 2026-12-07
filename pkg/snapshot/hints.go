@@ -18,6 +18,7 @@ package snapshot
 
 import (
 	"archive/tar"
+	"bytes"
 	"fmt"
 	"io"
 	"maps"
@@ -27,6 +28,7 @@ import (
 	"strings"
 
 	units "github.com/docker/go-units"
+	"github.com/moby/go-archive/compression"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/sirupsen/logrus"
@@ -242,12 +244,25 @@ type LayerOrigin struct {
 }
 
 var removedLaterAdvice = advice{
-	SourceUnknown:   "remove them in the command that adds them",
-	SourceContext:   "use RUN --mount=type=bind for files only one RUN needs, or exclude them in .dockerignore",
-	SourceStage:     "use RUN --mount=type=bind,from=<stage> or remove them in that stage",
-	SourceImage:     "use RUN --mount=type=bind,from=<image>",
-	SourceRun:       "remove them in the same RUN",
-	SourceRemoteAdd: "download them in the RUN that uses them",
+	SourceUnknown:   "remove %[1]s in the command that adds %[1]s",
+	SourceContext:   "use RUN --mount=type=bind if only one RUN needs %[1]s, or exclude %[1]s in .dockerignore",
+	SourceStage:     "use RUN --mount=type=bind,from=<stage> or remove %[1]s in that stage",
+	SourceImage:     "use RUN --mount=type=bind,from=<image> instead of copying %[1]s",
+	SourceRun:       "remove %[1]s in the same RUN",
+	SourceRemoteAdd: "download %[1]s in the RUN that uses %[1]s",
+}
+
+var removedLaterArchiveAdvice = advice{
+	SourceContext:   "use ADD to unpack %[1]s, or RUN --mount=type=bind",
+	SourceRemoteAdd: "use ADD --unpack or download %[1]s in the RUN that uses %[1]s",
+}
+
+func isArchive(head []byte) bool {
+	if compression.Detect(head) != compression.None {
+		return true
+	}
+	_, err := tar.NewReader(bytes.NewReader(head)).Next()
+	return err == nil
 }
 
 func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOrigin) {
@@ -261,9 +276,12 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 			for _, file := range removed[tarPath] {
 				wanted[strings.TrimLeft(strings.TrimPrefix(file, config.RootDir), "/")] = file
 			}
-			var bytes int64
+			sniff := o.Source == SourceContext || o.Source == SourceRemoteAdd
+			var size int64
 			count := 0
+			archives := 0
 			common := ""
+			first := ""
 			f, err := os.Open(tarPath)
 			if err != nil {
 				logrus.Debugf("Reading layer %s for hints: %v", tarPath, err)
@@ -279,9 +297,19 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 					}
 					file, found := wanted[hdr.Name]
 					if found && hdr.Typeflag == tar.TypeReg {
-						bytes += hdr.Size
+						size += hdr.Size
 						count++
+						if sniff {
+							head := make([]byte, 512)
+							n, err := io.ReadFull(tr, head)
+							if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+								logrus.Debugf("Reading %s from layer %s for hints: %v", file, tarPath, err)
+							} else if isArchive(head[:n]) {
+								archives++
+							}
+						}
 						if count == 1 {
+							first = file
 							common = filepath.Dir(file)
 						} else {
 							for common != "/" && !strings.HasPrefix(file, common+"/") {
@@ -292,17 +320,28 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 				}
 				f.Close()
 			}
-			if bytes > 0 {
-				origin := fmt.Sprintf("added on line %d", o.Line)
+			if size > 0 {
+				origin := "added"
 				switch o.Source {
 				case SourceStage:
-					origin = fmt.Sprintf("copied from stage %s on line %d", o.From, o.Line)
+					origin = "copied from stage " + o.From
 				case SourceImage:
-					origin = fmt.Sprintf("copied from image %s on line %d", o.From, o.Line)
+					origin = "copied from image " + o.From
 				case SourceRemoteAdd:
-					origin = fmt.Sprintf("downloaded on line %d", o.Line)
+					origin = "downloaded"
 				}
-				hint.Report(hint.SnapshotRemovedLater, "%s in %d files under %s %s are deleted again and stay in that layer, %s", units.HumanSize(float64(bytes)), count, common, origin, removedLaterAdvice[o.Source])
+				if o.Line > 0 {
+					origin += fmt.Sprintf(" on line %d", o.Line)
+				}
+				fix := removedLaterAdvice[o.Source]
+				if archives == count && removedLaterArchiveAdvice[o.Source] != "" {
+					fix = removedLaterArchiveAdvice[o.Source]
+				}
+				if count == 1 {
+					hint.Report(hint.SnapshotRemovedLater, "%s in %s %s is deleted again and still takes space in the image, %s", units.HumanSize(float64(size)), first, origin, fmt.Sprintf(fix, "it"))
+				} else {
+					hint.Report(hint.SnapshotRemovedLater, "%s in %d files under %s %s are deleted again and still take space in the image, %s", units.HumanSize(float64(size)), count, common, origin, fmt.Sprintf(fix, "them"))
+				}
 			}
 		}
 	}

@@ -685,9 +685,10 @@ var outputChecks = map[string]func(string, []byte) error{
 	},
 	"Dockerfile_test_snapshot_hints_removed_later": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT SnapshotRemovedLater: 18B in 2 files under /tmp/dl added on line 5 are deleted again and stay in that layer, remove them in the same RUN",
-			"HINT SnapshotRemovedLater: 4B in 1 files under /tmp/ctx added on line 6 are deleted again and stay in that layer, use RUN --mount=type=bind for files only one RUN needs, or exclude them in .dockerignore",
-			"HINT SnapshotRemovedLater: 9B in 1 files under /tmp/build copied from stage build on line 7 are deleted again and stay in that layer, use RUN --mount=type=bind,from=<stage> or remove them in that stage",
+			"HINT SnapshotRemovedLater: 18B in 2 files under /tmp/dl added on line 5 are deleted again and still take space in the image, remove them in the same RUN",
+			"HINT SnapshotRemovedLater: 4B in /tmp/ctx/foo added on line 6 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore",
+			"HINT SnapshotRemovedLater: 9B in /tmp/build/tool.deb copied from stage build on line 7 is deleted again and still takes space in the image, use RUN --mount=type=bind,from=<stage> or remove it in that stage",
+			"HINT SnapshotRemovedLater: 113B in /tmp/arc/mz1122.tar.gz added on line 8 is deleted again and still takes space in the image, use ADD to unpack it, or RUN --mount=type=bind",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)

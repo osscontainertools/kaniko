@@ -13,7 +13,8 @@ A hint names the directory and its size, and ends with a fix for how the files g
 HINT SnapshotCacheDir: 2.1MB in 412 files under 97 __pycache__ directories in /usr/local/lib/python3.13/site-packages, set ARG PYTHONDONTWRITEBYTECODE=1
 HINT SnapshotCacheDir: 48MB in 1204 files under /root/.cache/pip, use RUN --mount=type=cache or remove it in the same RUN
 HINT SnapshotVCSDir: 3.2MB in 85 files under /app/.git, exclude it in .dockerignore
-HINT SnapshotRemovedLater: 31MB in 1 files under /tmp added on line 4 are deleted again and stay in that layer, use RUN --mount=type=bind for files only one RUN needs, or exclude them in .dockerignore
+HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
+HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 ```
 
 | Hint | Reported when |
