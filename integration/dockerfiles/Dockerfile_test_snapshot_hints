@@ -1,0 +1,38 @@
+FROM debian:13.7
+RUN mkdir -p \
+        /root/.cache/ty \
+        /root/.mypy_cache \
+        /root/.cache/uv \
+        /root/.cache/pypoetry \
+        /root/.cache/ms-playwright \
+        /root/.pnpm-store \
+        /root/.local/share/pnpm/store \
+        /root/.bun/install/cache \
+        /go/pkg/mod/cache \
+        /root/.cargo/git \
+        /var/cache/dnf \
+        /var/cache/yum \
+        /root/.bundle/cache \
+        /root/.cache/composer \
+        /app/a/__pycache__ \
+        /app/b/__pycache__ \
+        /.pytest_cache \
+    && for d in \
+        /root/.cache/ty \
+        /root/.mypy_cache \
+        /root/.cache/uv \
+        /root/.cache/pypoetry \
+        /root/.cache/ms-playwright \
+        /root/.pnpm-store \
+        /root/.local/share/pnpm/store \
+        /root/.bun/install/cache \
+        /go/pkg/mod/cache \
+        /root/.cargo/git \
+        /var/cache/dnf \
+        /var/cache/yum \
+        /root/.bundle/cache \
+        /root/.cache/composer \
+        /app/a/__pycache__ \
+        /app/b/__pycache__ \
+        /.pytest_cache \
+    ; do echo cache > "$d/index"; done

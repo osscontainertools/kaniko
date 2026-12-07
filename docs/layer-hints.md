@@ -2,9 +2,17 @@
 
 | Hint | Layer contains |
 | --- | --- |
-| `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists` |
+| `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`, and generated output, such as `__pycache__`, `.pytest_cache` |
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
+
+A hint names the directory and its size, and ends with a fix for how the files got into the layer:
+
+```
+HINT SnapshotCacheDir: 2.1MB in 412 files under 97 __pycache__ directories in /usr/local/lib/python3.13/site-packages, set ARG PYTHONDONTWRITEBYTECODE=1
+HINT SnapshotCacheDir: 48MB in 1204 files under /root/.cache/pip, use RUN --mount=type=cache or remove it in the same RUN
+HINT SnapshotVCSDir: 3.2MB in 85 files under /app/.git, exclude it in .dockerignore
+```
 
 | Hint | Reported when |
 | --- | --- |

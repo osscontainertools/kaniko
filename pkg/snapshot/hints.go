@@ -17,6 +17,7 @@ limitations under the License.
 package snapshot
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -36,6 +37,7 @@ const (
 	SourceStage
 	SourceImage
 	SourceRun
+	SourceRemoteAdd
 	sourceCount
 )
 
@@ -43,32 +45,52 @@ type advice [sourceCount]string
 
 var (
 	cacheAdvice = advice{
-		SourceUnknown: "use RUN --mount=type=cache or remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "use RUN --mount=type=cache or remove it in the same RUN",
+		SourceUnknown:   "use RUN --mount=type=cache or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use RUN --mount=type=cache or remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	apkAdvice = advice{
-		SourceUnknown: "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceUnknown:   "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	gitAdvice = advice{
-		SourceUnknown: "exclude it in .dockerignore for COPY, use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
+		SourceUnknown:   "exclude it in .dockerignore for COPY, use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	vcsAdvice = advice{
-		SourceUnknown: "exclude it in .dockerignore for COPY or remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "remove it in the same RUN",
+		SourceUnknown:   "exclude it in .dockerignore for COPY or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
+	buildOutputAdvice = advice{
+		SourceUnknown:   "remove it in the same RUN or build it in a separate stage",
+		SourceContext:   "exclude it in .dockerignore or copy a narrower path",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "remove it in the same RUN or build it in a separate stage",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
+	pycacheAdvice = advice{
+		SourceUnknown:   "set ARG PYTHONDONTWRITEBYTECODE=1",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "set ARG PYTHONDONTWRITEBYTECODE=1 in that stage",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "set ARG PYTHONDONTWRITEBYTECODE=1",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 )
 
@@ -93,13 +115,29 @@ var pathRules = []pathRule{
 	{hint.SnapshotCacheDir, "/var/lib/apt/lists/", true, cacheAdvice},
 	{hint.SnapshotCacheDir, "/var/cache/apk/", true, apkAdvice},
 	{hint.SnapshotCacheDir, "/etc/apk/cache/", true, apkAdvice},
+	{hint.SnapshotCacheDir, "/.cache/ty/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.mypy_cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/uv/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/pypoetry/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/ms-playwright/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.pnpm-store/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.local/share/pnpm/store/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.bun/install/cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/go/pkg/mod/cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cargo/git/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/cache/dnf/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/cache/yum/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.bundle/cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/composer/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/__pycache__/", false, pycacheAdvice},
+	{hint.SnapshotCacheDir, "/.pytest_cache/", false, buildOutputAdvice},
 	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
 	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice},
 	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
 }
 
-type dirUsage struct {
-	rule  *pathRule
+type ruleUsage struct {
+	dirs  map[string]bool
 	bytes int64
 	files int
 }
@@ -114,35 +152,52 @@ func ReportHints(files []string, source HintSource, from string) {
 		origin = "copied from stage " + from + ", "
 	case SourceImage:
 		origin = "copied from image " + from + ", "
+	case SourceRemoteAdd:
+		origin = "added from a remote URL, "
 	}
-	usage := map[string]dirUsage{}
+	usage := make([]ruleUsage, len(pathRules))
 	for _, file := range files {
 		for i := range pathRules {
-			dir := matchDir(file, &pathRules[i])
+			r := &pathRules[i]
+			dir := matchDir(file, r)
 			if dir != "" {
 				fi, err := os.Lstat(file)
 				if err == nil && fi.Mode().IsRegular() {
-					u := usage[dir]
-					u.rule = &pathRules[i]
+					u := &usage[i]
+					if u.dirs == nil {
+						u.dirs = map[string]bool{}
+					}
+					u.dirs[dir] = true
 					u.bytes += fi.Size()
 					u.files++
-					usage[dir] = u
 				}
 			}
 		}
 	}
-	for _, dir := range slices.Sorted(maps.Keys(usage)) {
-		u := usage[dir]
+	for i, u := range usage {
 		if u.bytes > 0 {
-			hint.Report(u.rule.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, dir, origin, u.rule.advice[source])
+			r := &pathRules[i]
+			dirs := slices.Sorted(maps.Keys(u.dirs))
+			where := dirs[0]
+			if len(dirs) > 1 {
+				common := filepath.Dir(dirs[0])
+				for _, dir := range dirs[1:] {
+					for common != "/" && !strings.HasPrefix(dir, common+"/") {
+						common = filepath.Dir(common)
+					}
+				}
+				where = fmt.Sprintf("%d %s directories in %s", len(dirs), strings.Trim(r.dir, "/"), common)
+			}
+			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
 		}
 	}
 }
 
 var unchangedAdvice = advice{
-	SourceContext: "exclude them in .dockerignore or copy a narrower path",
-	SourceStage:   "copy only what that stage changed",
-	SourceImage:   "copy a narrower path",
+	SourceContext:   "exclude them in .dockerignore or copy a narrower path",
+	SourceStage:     "copy only what that stage changed",
+	SourceImage:     "copy a narrower path",
+	SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 }
 
 func ReportUnchanged(files []string, source HintSource, from string) {
@@ -152,6 +207,8 @@ func ReportUnchanged(files []string, source HintSource, from string) {
 		origin = "copied from stage " + from + " "
 	case SourceImage:
 		origin = "copied from image " + from + " "
+	case SourceRemoteAdd:
+		origin = "added from a remote URL "
 	}
 	var bytes int64
 	count := 0

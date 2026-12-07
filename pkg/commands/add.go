@@ -23,6 +23,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
@@ -43,6 +44,7 @@ type AddCommand struct {
 	snapshotFiles []string
 	shdCache      bool
 	addCacheDir   string
+	remoteOnly    bool
 }
 
 // ExecuteCommand executes the ADD command
@@ -75,6 +77,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	if err != nil {
 		return err
 	}
+	a.remoteOnly = len(srcs) > 0 && !slices.ContainsFunc(srcs, func(src string) bool { return !util.IsSrcRemoteFileURL(src) })
 
 	var checksum digest.Digest
 	if kConfig.FF.AddChecksum && a.cmd.Checksum != "" {
@@ -359,6 +362,10 @@ func (a *AddCommand) FilesToSnapshot() []string {
 // String returns some information about the command for the image config
 func (a *AddCommand) String() string {
 	return a.cmd.String()
+}
+
+func (a *AddCommand) OnlyRemoteSources() bool {
+	return a.remoteOnly
 }
 
 func (a *AddCommand) CacheKey(replacementEnvs []string) (string, error) {

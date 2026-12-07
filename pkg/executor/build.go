@@ -941,7 +941,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from)
-			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage) {
+			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage || source == snapshot.SourceRemoteAdd) {
 				snapshot.ReportUnchanged(snapshotter.Unchanged(added), source, from)
 			}
 			snapshotted := len(added) + len(whiteouts)
@@ -1065,6 +1065,9 @@ func hintSource(command commands.DockerCommand, opts *config.KanikoOptions, stag
 			return snapshot.SourceStage, c.From()
 		}
 	case *commands.AddCommand:
+		if c.OnlyRemoteSources() {
+			return snapshot.SourceRemoteAdd, ""
+		}
 		return snapshot.SourceContext, ""
 	default:
 		return snapshot.SourceUnknown, ""
