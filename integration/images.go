@@ -242,6 +242,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_IGNORE_CACHE_DIR=1",
 	"FF_KANIKO_IMAGE_STAGES=1",
 	"FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY=1",
+	"FF_KANIKO_INHERIT_COMPRESSION=1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
 	"FF_KANIKO_LAYER_HINTS=1",
 	"FF_KANIKO_LITERAL_PATH_PREFIX=1",
@@ -1602,7 +1603,6 @@ func buildKanikoImage(
 	contextDir string,
 	tlsCACert string,
 	dockerConfig string,
-	extraEnv ...string,
 ) ([]byte, error) {
 	// build kaniko image
 	additionalFlags := append(buildArgs, kanikoArgs...)
@@ -1623,9 +1623,6 @@ func buildKanikoImage(
 		for _, envVariable := range env {
 			dockerRunFlags = append(dockerRunFlags, "-e", envVariable)
 		}
-	}
-	for _, envVariable := range extraEnv {
-		dockerRunFlags = append(dockerRunFlags, "-e", envVariable)
 	}
 
 	if dockerConfig != "" {

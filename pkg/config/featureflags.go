@@ -67,6 +67,7 @@ type FeatureFlags struct {
 	IgnoreCacheDir                 bool
 	ImageStages                    bool
 	InferCrossStageCacheKey        bool
+	InheritCompression             bool
 	IsolateCachePush               bool
 	LayerHints                     bool
 	LiteralPathPrefix              bool
@@ -119,7 +120,6 @@ type FeatureFlags struct {
 	WarmerExecutorParity           bool
 	WarmerFailOnError              bool
 	WarmerPredefinedArgs           bool
-	ZstdDefaultCompression         bool
 }
 
 var FF FeatureFlags
@@ -195,6 +195,7 @@ func InitFeatureFlags() {
 		IgnoreCacheDir:                 featureFlag("FF_KANIKO_IGNORE_CACHE_DIR", false),
 		ImageStages:                    featureFlag("FF_KANIKO_IMAGE_STAGES", true),
 		InferCrossStageCacheKey:        featureFlag("FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY", true),
+		InheritCompression:             featureFlag("FF_KANIKO_INHERIT_COMPRESSION", false),
 		IsolateCachePush:               featureFlag("FF_KANIKO_ISOLATE_CACHE_PUSH", false),
 		LayerHints:                     featureFlag("FF_KANIKO_LAYER_HINTS", true),
 		LiteralPathPrefix:              featureFlag("FF_KANIKO_LITERAL_PATH_PREFIX", false),
@@ -247,7 +248,6 @@ func InitFeatureFlags() {
 		WarmerExecutorParity:           featureFlag("FF_KANIKO_WARMER_EXECUTOR_PARITY", false),
 		WarmerFailOnError:              featureFlag("FF_KANIKO_WARMER_FAIL_ON_ERROR", false),
 		WarmerPredefinedArgs:           featureFlag("FF_KANIKO_WARMER_PREDEFINED_ARGS", false),
-		ZstdDefaultCompression:         featureFlag("FF_KANIKO_ZSTD_DEFAULT_COMPRESSION", false),
 	}
 
 	fields := reflect.TypeFor[FeatureFlags]().NumField()
