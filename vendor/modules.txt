@@ -644,8 +644,6 @@ github.com/klauspost/compress/zstd
 github.com/klauspost/compress/zstd/internal/xxhash
 # github.com/klauspost/cpuid/v2 v2.4.2
 ## explicit; go 1.24.0
-github.com/klauspost/cpuid/v2
-github.com/klauspost/cpuid/v2/topology
 # github.com/klauspost/pgzip v1.3.0
 ## explicit; go 1.25
 github.com/klauspost/pgzip
@@ -788,16 +786,20 @@ github.com/zclconf/go-cty/cty/json
 github.com/zclconf/go-cty/cty/set
 # github.com/zeebo/assert v1.3.1
 ## explicit; go 1.13
-# github.com/zeebo/blake3 v0.2.4
-## explicit; go 1.18
+# github.com/zeebo/blake3 v0.3.0
+## explicit; go 1.20
 github.com/zeebo/blake3
 github.com/zeebo/blake3/internal/alg
 github.com/zeebo/blake3/internal/alg/compress
+github.com/zeebo/blake3/internal/alg/compress/compress_avx512
 github.com/zeebo/blake3/internal/alg/compress/compress_pure
 github.com/zeebo/blake3/internal/alg/compress/compress_sse41
 github.com/zeebo/blake3/internal/alg/hash
 github.com/zeebo/blake3/internal/alg/hash/hash_avx2
+github.com/zeebo/blake3/internal/alg/hash/hash_avx512
+github.com/zeebo/blake3/internal/alg/hash/hash_neon
 github.com/zeebo/blake3/internal/alg/hash/hash_pure
+github.com/zeebo/blake3/internal/alg/hash/hash_sve2
 github.com/zeebo/blake3/internal/consts
 github.com/zeebo/blake3/internal/utils
 # go.opentelemetry.io/auto/sdk v1.2.2
