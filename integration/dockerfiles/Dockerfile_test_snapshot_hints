@@ -1,7 +1,4 @@
 FROM debian:13.7
-
-# Package/download caches and generated junk, created in a RUN. These fire for
-# every source, including SourceRun.
 RUN mkdir -p \
         /root/.cache/ty \
         /root/.mypy_cache \

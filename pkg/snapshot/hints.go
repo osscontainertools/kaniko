@@ -37,7 +37,7 @@ const (
 	SourceStage
 	SourceImage
 	SourceRun
-	SourceRemoteAdd // ADD from a remote URL: .dockerignore does not apply
+	SourceRemoteAdd
 	sourceCount
 )
 
@@ -76,9 +76,6 @@ var (
 		SourceRun:       "remove it in the same RUN",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
-	// buildOutputAdvice covers generated output and local junk that a cache mount
-	// cannot keep out of the layer: the bytes only disappear if the same RUN
-	// removes them or a separate stage builds them.
 	buildOutputAdvice = advice{
 		SourceUnknown:   "remove it before the layer is committed",
 		SourceContext:   "exclude it in .dockerignore or copy a narrower path",
@@ -106,7 +103,6 @@ type pathRule struct {
 }
 
 var pathRules = []pathRule{
-	// Package and download caches: a cache mount keeps these out of the layer.
 	{hint.SnapshotCacheDir, "/.cache/pip/", false, cacheAdvice},
 	{hint.SnapshotCacheDir, "/.cache/go-build/", false, cacheAdvice},
 	{hint.SnapshotCacheDir, "/.cache/yarn/", false, cacheAdvice},
@@ -133,7 +129,6 @@ var pathRules = []pathRule{
 	{hint.SnapshotCacheDir, "/var/cache/yum/", true, cacheAdvice},
 	{hint.SnapshotCacheDir, "/.bundle/cache/", false, cacheAdvice},
 	{hint.SnapshotCacheDir, "/.cache/composer/", false, cacheAdvice},
-	// Generated output and local junk that a cache mount cannot remove.
 	{hint.SnapshotCacheDir, "/target/", false, buildOutputAdvice},
 	{hint.SnapshotCacheDir, "/__pycache__/", false, pycacheAdvice},
 	{hint.SnapshotCacheDir, "/.pytest_cache/", false, buildOutputAdvice},

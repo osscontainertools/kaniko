@@ -362,9 +362,6 @@ func (a *AddCommand) String() string {
 	return a.cmd.String()
 }
 
-// OnlyRemoteSources reports whether every ADD source is remote
-// (util.IsSrcRemoteFileURL). Remote sources are not governed by .dockerignore,
-// so hints must not advise it.
 func (a *AddCommand) OnlyRemoteSources() bool {
 	return !slices.ContainsFunc(a.cmd.SourcePaths, func(src string) bool { return !util.IsSrcRemoteFileURL(src) })
 }
