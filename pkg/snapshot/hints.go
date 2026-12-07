@@ -207,6 +207,8 @@ func ReportUnchanged(files []string, source HintSource, from string) {
 		origin = "copied from stage " + from + " "
 	case SourceImage:
 		origin = "copied from image " + from + " "
+	case SourceRemoteAdd:
+		origin = "added from a remote URL "
 	}
 	var bytes int64
 	count := 0
