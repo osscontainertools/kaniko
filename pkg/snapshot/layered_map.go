@@ -59,16 +59,30 @@ func (l *LayeredMap) Snapshot(tar string) {
 func (l *LayeredMap) RemovedLater() map[string][]string {
 	assert.Assert("layeredmap.removedlater-after-snapshot", len(l.deletes) > 0, "LayeredMap.RemovedLater called before Snapshot()")
 	current := len(l.deletes) - 1
+	open := maps.Clone(l.deletes[current])
 	removed := map[string][]string{}
-	for f := range l.deletes[current] {
-		for i := current - 1; i >= 0; i-- {
-			_, ok := l.adds[i][f]
-			if ok {
-				if l.tars[i] != "" {
-					removed[l.tars[i]] = append(removed[l.tars[i]], f)
+	for i := current - 1; i >= 0 && len(open) > 0; i-- {
+		var found []string
+		if len(l.adds[i]) < len(open) {
+			for f := range l.adds[i] {
+				_, ok := open[f]
+				if ok {
+					found = append(found, f)
 				}
-				break
 			}
+		} else {
+			for f := range open {
+				_, ok := l.adds[i][f]
+				if ok {
+					found = append(found, f)
+				}
+			}
+		}
+		for _, f := range found {
+			delete(open, f)
+		}
+		if l.tars[i] != "" && len(found) > 0 {
+			removed[l.tars[i]] = found
 		}
 	}
 	return removed
