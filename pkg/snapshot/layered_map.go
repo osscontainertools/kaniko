@@ -27,6 +27,7 @@ import (
 type LayeredMap struct {
 	adds    []map[string]util.FileState // All layers with added files.
 	deletes []map[string]struct{}       // All layers with deleted files.
+	tars    []string                    // The tarball of each layer, empty for the initial scan.
 
 	currentImage        map[string]util.FileState // All files and hashes in the current image (up to the last layer).
 	isCurrentImageValid bool                      // If the currentImage is not out-of-date.
@@ -45,12 +46,32 @@ func NewLayeredMap(h func(string) (util.FileState, error)) *LayeredMap {
 }
 
 // Snapshot creates a new layer.
-func (l *LayeredMap) Snapshot() {
+func (l *LayeredMap) Snapshot(tar string) {
 	// Save current state of image
 	l.updateCurrentImage()
 
 	l.adds = append(l.adds, map[string]util.FileState{})
 	l.deletes = append(l.deletes, map[string]struct{}{})
+	l.tars = append(l.tars, tar)
+}
+
+// RemovedLater groups the files the current layer deletes by the tarball of the layer that added them.
+func (l *LayeredMap) RemovedLater() map[string][]string {
+	assert.Assert("layeredmap.removedlater-after-snapshot", len(l.deletes) > 0, "LayeredMap.RemovedLater called before Snapshot()")
+	current := len(l.deletes) - 1
+	removed := map[string][]string{}
+	for f := range l.deletes[current] {
+		for i := current - 1; i >= 0; i-- {
+			_, ok := l.adds[i][f]
+			if ok {
+				if l.tars[i] != "" {
+					removed[l.tars[i]] = append(removed[l.tars[i]], f)
+				}
+				break
+			}
+		}
+	}
+	return removed
 }
 
 // getCurrentImage returns the current image by merging the latest

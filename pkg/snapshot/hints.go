@@ -17,7 +17,9 @@ limitations under the License.
 package snapshot
 
 import (
+	"archive/tar"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -27,6 +29,7 @@ import (
 	units "github.com/docker/go-units"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/sirupsen/logrus"
 )
 
 type HintSource int
@@ -229,6 +232,79 @@ func ReportUnchanged(files []string, source HintSource, from string) {
 	}
 	if bytes > 0 {
 		hint.Report(hint.SnapshotUnchanged, "%s in %d files under %s %sare identical to the files already there, %s", units.HumanSize(float64(bytes)), count, common, origin, unchangedAdvice[source])
+	}
+}
+
+type LayerOrigin struct {
+	Source HintSource
+	From   string
+	Line   int
+}
+
+var removedLaterAdvice = advice{
+	SourceUnknown:   "remove them in the command that adds them",
+	SourceContext:   "use RUN --mount=type=bind for files only one RUN needs, or exclude them in .dockerignore",
+	SourceStage:     "use RUN --mount=type=bind,from=<stage> or remove them in that stage",
+	SourceImage:     "use RUN --mount=type=bind,from=<image>",
+	SourceRun:       "remove them in the same RUN",
+	SourceRemoteAdd: "download them in the RUN that uses them",
+}
+
+func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOrigin) {
+	tars := slices.SortedFunc(maps.Keys(removed), func(a, b string) int {
+		return origins[a].Line - origins[b].Line
+	})
+	for _, tarPath := range tars {
+		o, ok := origins[tarPath]
+		if ok {
+			wanted := map[string]string{}
+			for _, file := range removed[tarPath] {
+				wanted[strings.TrimLeft(strings.TrimPrefix(file, config.RootDir), "/")] = file
+			}
+			var bytes int64
+			count := 0
+			common := ""
+			f, err := os.Open(tarPath)
+			if err != nil {
+				logrus.Debugf("Reading layer %s for hints: %v", tarPath, err)
+			} else {
+				tr := tar.NewReader(f)
+				for {
+					hdr, err := tr.Next()
+					if err != nil {
+						if err != io.EOF {
+							logrus.Debugf("Reading layer %s for hints: %v", tarPath, err)
+						}
+						break
+					}
+					file, found := wanted[hdr.Name]
+					if found && hdr.Typeflag == tar.TypeReg {
+						bytes += hdr.Size
+						count++
+						if count == 1 {
+							common = filepath.Dir(file)
+						} else {
+							for common != "/" && !strings.HasPrefix(file, common+"/") {
+								common = filepath.Dir(common)
+							}
+						}
+					}
+				}
+				f.Close()
+			}
+			if bytes > 0 {
+				origin := fmt.Sprintf("added on line %d", o.Line)
+				switch o.Source {
+				case SourceStage:
+					origin = fmt.Sprintf("copied from stage %s on line %d", o.From, o.Line)
+				case SourceImage:
+					origin = fmt.Sprintf("copied from image %s on line %d", o.From, o.Line)
+				case SourceRemoteAdd:
+					origin = fmt.Sprintf("downloaded on line %d", o.Line)
+				}
+				hint.Report(hint.SnapshotRemovedLater, "%s in %d files under %s %s are deleted again and stay in that layer, %s", units.HumanSize(float64(bytes)), count, common, origin, removedLaterAdvice[o.Source])
+			}
+		}
 	}
 }
 

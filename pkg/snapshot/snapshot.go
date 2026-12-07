@@ -62,7 +62,7 @@ func (s *Snapshotter) Init() error {
 	assert.Assert("snapshot.init.layeredmap-set", s.l != nil, "Snapshotter.Init: layered map must be set")
 	assert.Assert("snapshot.init.directory-set", s.directory != "", "Snapshotter.Init: directory must be non-empty")
 	logrus.Info("Initializing snapshotter ...")
-	_, _, err := s.scanFullFilesystem()
+	_, _, err := s.scanFullFilesystem("")
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ func (s *Snapshotter) takeSnapshot(files []string, shdCheckDelete bool, deletedF
 	}
 	defer f.Close()
 
-	s.l.Snapshot()
+	s.l.Snapshot(f.Name())
 
 	filesToAdd, err := filesystem.ResolvePaths(files, s.ignorelist)
 	if err != nil {
@@ -164,6 +164,10 @@ func (s *Snapshotter) Unchanged(files []string) []string {
 	return s.l.Unchanged(files)
 }
 
+func (s *Snapshotter) RemovedLater() map[string][]string {
+	return s.l.RemovedLater()
+}
+
 // TakeSnapshotFS takes a snapshot of the filesystem, avoiding directories in the ignorelist, and creates
 // a tarball of the changed files. Returns the tarball path and the files added and whited out.
 func (s *Snapshotter) TakeSnapshotFS() (string, []string, []string, error) {
@@ -182,7 +186,7 @@ func (s *Snapshotter) TakeSnapshotFS() (string, []string, []string, error) {
 	t := util.NewTar(f)
 	defer t.Close()
 
-	filesToAdd, filesToWhiteOut, err := s.scanFullFilesystem()
+	filesToAdd, filesToWhiteOut, err := s.scanFullFilesystem(f.Name())
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -201,7 +205,7 @@ func (s *Snapshotter) getSnashotPathPrefix() string {
 	return snapshotPathPrefix
 }
 
-func (s *Snapshotter) scanFullFilesystem() ([]string, []string, error) {
+func (s *Snapshotter) scanFullFilesystem(tar string) ([]string, []string, error) {
 	logrus.Info("Taking snapshot of full filesystem...")
 
 	// Some of the operations that follow (e.g. hashing) depend on the file system being synced,
@@ -231,7 +235,7 @@ func (s *Snapshotter) scanFullFilesystem() ([]string, []string, error) {
 		syscall.Sync()
 	}
 
-	s.l.Snapshot()
+	s.l.Snapshot(tar)
 
 	logrus.Debugf("Current image filesystem: %v", s.l.currentImage)
 

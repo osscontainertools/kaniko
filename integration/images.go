@@ -683,6 +683,18 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_snapshot_hints_removed_later": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT SnapshotRemovedLater: 18B in 2 files under /tmp/dl added on line 5 are deleted again and stay in that layer, remove them in the same RUN",
+			"HINT SnapshotRemovedLater: 4B in 1 files under /tmp/ctx added on line 6 are deleted again and stay in that layer, use RUN --mount=type=bind for files only one RUN needs, or exclude them in .dockerignore",
+			"HINT SnapshotRemovedLater: 9B in 1 files under /tmp/build copied from stage build on line 7 are deleted again and stay in that layer, use RUN --mount=type=bind,from=<stage> or remove them in that stage",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		return nil
+	},
 	"Dockerfile_test_snapshotter_ignorelist": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"Adding whiteout for /dev",
