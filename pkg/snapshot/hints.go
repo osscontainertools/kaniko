@@ -87,6 +87,14 @@ var (
 		SourceRun:       "remove it in the same RUN or build it in a separate stage",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
+	pycacheAdvice = advice{
+		SourceUnknown:   "set ARG PYTHONDONTWRITEBYTECODE=1",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "set ARG PYTHONDONTWRITEBYTECODE=1 in that stage",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "set ARG PYTHONDONTWRITEBYTECODE=1",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
 )
 
 // anchored rules match from the filesystem root, the others under any directory.
@@ -127,7 +135,7 @@ var pathRules = []pathRule{
 	{hint.SnapshotCacheDir, "/.cache/composer/", false, cacheAdvice},
 	// Generated output and local junk that a cache mount cannot remove.
 	{hint.SnapshotCacheDir, "/target/", false, buildOutputAdvice},
-	{hint.SnapshotCacheDir, "/__pycache__/", false, buildOutputAdvice},
+	{hint.SnapshotCacheDir, "/__pycache__/", false, pycacheAdvice},
 	{hint.SnapshotCacheDir, "/.pytest_cache/", false, buildOutputAdvice},
 	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
 	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice},

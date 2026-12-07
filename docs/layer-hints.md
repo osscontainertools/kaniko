@@ -6,7 +6,7 @@
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 
-Each `SnapshotCacheDir` hint names the fix that fits the directory: download caches suggest `RUN --mount=type=cache`, generated output suggests removing it in the same `RUN` or building it in a separate stage. A remote `ADD <url>` never gets `.dockerignore` advice.
+Each `SnapshotCacheDir` hint names the fix that fits the directory: download caches suggest `RUN --mount=type=cache`, generated output suggests removing it in the same `RUN` or building it in a separate stage, and `__pycache__` suggests `ARG PYTHONDONTWRITEBYTECODE=1`. A remote `ADD <url>` never gets `.dockerignore` advice.
 
 | Hint | Reported when |
 | --- | --- |
