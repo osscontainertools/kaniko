@@ -56,6 +56,7 @@ type FeatureFlags struct {
 	DeprecateLayerlessCacheEntries bool
 	DisableHTTP2                   bool
 	ExpandHeredoc                  bool
+	ExtractFifos                   bool
 	FastSecureJoin                 bool
 	FormatIndependentCacheKey      bool
 	FromLexOnce                    bool
@@ -183,6 +184,7 @@ func InitFeatureFlags() {
 		DeprecateLayerlessCacheEntries: featureFlag("FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES", true),
 		DisableHTTP2:                   featureFlag("FF_KANIKO_DISABLE_HTTP2", false),
 		ExpandHeredoc:                  featureFlag("FF_KANIKO_EXPAND_HEREDOC", true),
+		ExtractFifos:                   featureFlag("FF_KANIKO_EXTRACT_FIFOS", false),
 		FastSecureJoin:                 featureFlag("FF_KANIKO_FAST_SECUREJOIN", false),
 		FormatIndependentCacheKey:      featureFlag("FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY", false),
 		FromLexOnce:                    featureFlag("FF_KANIKO_FROM_LEX_ONCE", false),

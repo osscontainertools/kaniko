@@ -21,6 +21,7 @@ FF_KANIKO_COPY_LINK=true
 FF_KANIKO_COPY_PARENTS=true
 FF_KANIKO_COPY_SUBDIR_MODE=true
 FF_KANIKO_DEFER_CACHE_PUSH=true
+FF_KANIKO_EXTRACT_FIFOS=true
 FF_KANIKO_FAST_SECUREJOIN=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_LEX_ONCE=true
@@ -271,6 +272,13 @@ Docker applies Dockerfile word-expansion to a `COPY` or `ADD` heredoc body when 
 Set this flag to `true` to expand build args and env in unquoted `COPY` and `ADD` heredoc bodies.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_EXTRACT_FIFOS`
+
+Supports named pipes in base images, cached layers and local tarballs for `ADD`.
+Set this flag to `true` to enable named pipe extraction.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_FAST_SECUREJOIN`
 
