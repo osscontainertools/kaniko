@@ -17,6 +17,7 @@ limitations under the License.
 package snapshot
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -133,8 +134,8 @@ var pathRules = []pathRule{
 	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
 }
 
-type dirUsage struct {
-	rule  *pathRule
+type ruleUsage struct {
+	dirs  map[string]bool
 	bytes int64
 	files int
 }
@@ -152,7 +153,7 @@ func ReportHints(files []string, source HintSource, from string) {
 	case SourceRemoteAdd:
 		origin = "added from a remote URL, "
 	}
-	usage := map[string]dirUsage{}
+	usage := make([]ruleUsage, len(pathRules))
 	for _, file := range files {
 		for i := range pathRules {
 			r := &pathRules[i]
@@ -160,19 +161,32 @@ func ReportHints(files []string, source HintSource, from string) {
 			if dir != "" {
 				fi, err := os.Lstat(file)
 				if err == nil && fi.Mode().IsRegular() {
-					u := usage[dir]
-					u.rule = r
+					u := &usage[i]
+					if u.dirs == nil {
+						u.dirs = map[string]bool{}
+					}
+					u.dirs[dir] = true
 					u.bytes += fi.Size()
 					u.files++
-					usage[dir] = u
 				}
 			}
 		}
 	}
-	for _, dir := range slices.Sorted(maps.Keys(usage)) {
-		u := usage[dir]
+	for i, u := range usage {
 		if u.bytes > 0 {
-			hint.Report(u.rule.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, dir, origin, u.rule.advice[source])
+			r := &pathRules[i]
+			dirs := slices.Sorted(maps.Keys(u.dirs))
+			where := dirs[0]
+			if len(dirs) > 1 {
+				common := filepath.Dir(dirs[0])
+				for _, dir := range dirs[1:] {
+					for common != "/" && !strings.HasPrefix(dir, common+"/") {
+						common = filepath.Dir(common)
+					}
+				}
+				where = fmt.Sprintf("%d %s directories in %s", len(dirs), strings.Trim(r.dir, "/"), common)
+			}
+			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
 		}
 	}
 }
