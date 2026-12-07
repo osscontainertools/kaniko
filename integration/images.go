@@ -669,7 +669,6 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/yum, use RUN --mount=type=cache or remove it in the same RUN",
 			"HINT SnapshotCacheDir: 6B in 1 files under /root/.bundle/cache, use RUN --mount=type=cache or remove it in the same RUN",
 			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/composer, use RUN --mount=type=cache or remove it in the same RUN",
-			"HINT SnapshotCacheDir: 6B in 1 files under /target, remove it in the same RUN or build it in a separate stage",
 			"HINT SnapshotCacheDir: 12B in 2 files under 2 __pycache__ directories in /app, set ARG PYTHONDONTWRITEBYTECODE=1",
 			"HINT SnapshotCacheDir: 6B in 1 files under /.pytest_cache, remove it in the same RUN or build it in a separate stage",
 		} {

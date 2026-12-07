@@ -14,7 +14,6 @@ RUN mkdir -p \
         /var/cache/yum \
         /root/.bundle/cache \
         /root/.cache/composer \
-        /target \
         /app/a/__pycache__ \
         /app/b/__pycache__ \
         /.pytest_cache \
@@ -33,7 +32,6 @@ RUN mkdir -p \
         /var/cache/yum \
         /root/.bundle/cache \
         /root/.cache/composer \
-        /target \
         /app/a/__pycache__ \
         /app/b/__pycache__ \
         /.pytest_cache \

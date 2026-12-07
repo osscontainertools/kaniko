@@ -129,7 +129,6 @@ var pathRules = []pathRule{
 	{hint.SnapshotCacheDir, "/var/cache/yum/", true, cacheAdvice},
 	{hint.SnapshotCacheDir, "/.bundle/cache/", false, cacheAdvice},
 	{hint.SnapshotCacheDir, "/.cache/composer/", false, cacheAdvice},
-	{hint.SnapshotCacheDir, "/target/", false, buildOutputAdvice},
 	{hint.SnapshotCacheDir, "/__pycache__/", false, pycacheAdvice},
 	{hint.SnapshotCacheDir, "/.pytest_cache/", false, buildOutputAdvice},
 	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
