@@ -62,27 +62,22 @@ func (l *LayeredMap) RemovedLater() map[string][]string {
 	open := maps.Clone(l.deletes[current])
 	removed := map[string][]string{}
 	for i := current - 1; i >= 0 && len(open) > 0; i-- {
-		var found []string
 		if len(l.adds[i]) < len(open) {
 			for f := range l.adds[i] {
 				_, ok := open[f]
 				if ok {
-					found = append(found, f)
+					removed[l.tars[i]] = append(removed[l.tars[i]], f)
+					delete(open, f)
 				}
 			}
 		} else {
 			for f := range open {
 				_, ok := l.adds[i][f]
 				if ok {
-					found = append(found, f)
+					removed[l.tars[i]] = append(removed[l.tars[i]], f)
+					delete(open, f)
 				}
 			}
-		}
-		for _, f := range found {
-			delete(open, f)
-		}
-		if l.tars[i] != "" && len(found) > 0 {
-			removed[l.tars[i]] = found
 		}
 	}
 	return removed
