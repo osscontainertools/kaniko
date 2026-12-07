@@ -1951,7 +1951,7 @@ func TestHintSourceAdd(t *testing.T) {
 		{
 			name: "mixed remote and local",
 			srcs: []string{"/foo", "https://example.com/a"},
-			want: snapshot.SourceRemoteAdd,
+			want: snapshot.SourceContext,
 		},
 	}
 
