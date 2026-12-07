@@ -5,10 +5,9 @@
 # unpacked instead of being squashed into final.
 ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox AS builder
-RUN mkfifo -m 640 /fifo
+RUN mkdir /d && mkfifo -m 640 /fifo && mkfifo -m 666 /d/fifo && touch -d "2000-01-01 00:00:00" /fifo /d/fifo
 
 FROM builder AS nosquash
 
 FROM builder AS final
-RUN test -p /fifo
-RUN test "$(stat -c %a /fifo)" = "640"
+RUN stat -c '%n %F %a %u:%g %Y' /fifo /d/fifo > /fifo.stat

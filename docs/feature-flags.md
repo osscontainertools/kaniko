@@ -275,8 +275,8 @@ Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_EXTRACT_FIFOS`
 
-Extracting a base image, a cached layer, or a local tarball for `ADD` drops named pipes. The unpack handles regular files, directories, hard links and symlinks and skips every other tar entry, so a fifo in the layer is missing from the filesystem. A later `RUN` cannot see it, and `COPY --from` of its directory leaves it out.
-Set this flag to `true` to recreate `tar.TypeFifo` entries with `mkfifo` and apply the header mode, owner and timestamps.
+Named pipes in a base image, a cached layer, or a local tarball for `ADD` are dropped, so a later `RUN` or `COPY --from` does not see them.
+Set this flag to `true` to keep named pipes.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

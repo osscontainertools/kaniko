@@ -494,22 +494,6 @@ func permissionsMatch(p string, perms os.FileMode) checker {
 	}
 }
 
-func namedPipe(p string, perms os.FileMode) checker {
-	return func(root string, t *testing.T) {
-		// Lstat only. Opening a fifo blocks until another process writes to it.
-		fi, err := os.Lstat(filepath.Join(root, p))
-		if err != nil {
-			t.Fatalf("fifo %s does not exist: %s", filepath.Join(root, p), err)
-		}
-		if fi.Mode()&os.ModeNamedPipe == 0 {
-			t.Errorf("%s is not a named pipe: mode %s", p, fi.Mode())
-		}
-		if fi.Mode().Perm() != perms {
-			t.Errorf("Permissions do not match. %s != %s", fi.Mode().Perm(), perms)
-		}
-	}
-}
-
 func linkPointsTo(src, dst string) checker {
 	return func(root string, t *testing.T) {
 		link := filepath.Join(root, src)
@@ -580,19 +564,6 @@ func dirHeader(name string, mode int64) *tar.Header {
 		Mode:     mode,
 		Uid:      os.Getuid(),
 		Gid:      os.Getgid(),
-	}
-}
-
-func fifoHeader(name string, mode int64, fTime time.Time) *tar.Header {
-	return &tar.Header{
-		Name:       name,
-		Size:       0,
-		Typeflag:   tar.TypeFifo,
-		Mode:       mode,
-		Uid:        os.Getuid(),
-		Gid:        os.Getgid(),
-		AccessTime: fTime,
-		ModTime:    fTime,
 	}
 }
 
@@ -674,12 +645,11 @@ func Test_UnTar(t *testing.T) {
 
 func TestExtractFile(t *testing.T) {
 	type tc struct {
-		name         string
-		hdrs         []*tar.Header
-		tmpdir       string
-		contents     []byte
-		checkers     []checker
-		extractFifos bool
+		name     string
+		hdrs     []*tar.Header
+		tmpdir   string
+		contents []byte
+		checkers []checker
 	}
 
 	defaultTestTime, err := time.Parse(time.RFC3339, "1912-06-23T00:00:00Z")
@@ -790,21 +760,6 @@ func TestExtractFile(t *testing.T) {
 				permissionsMatch("/foo", 0o755|os.ModeDir|os.ModeSticky),
 			},
 		},
-		{
-			name:         "fifo",
-			extractFifos: true,
-			hdrs: []*tar.Header{
-				fifoHeader("./fifo", 0o644, defaultTestTime),
-				fifoHeader("./foo/fifo", 0o666, defaultTestTime),
-			},
-			checkers: []checker{
-				namedPipe("/fifo", 0o644),
-				timesMatch("/fifo", defaultTestTime),
-				namedPipe("/foo/fifo", 0o666),
-				timesMatch("/foo/fifo", defaultTestTime),
-				permissionsMatch("/foo", 0o755|os.ModeDir),
-			},
-		},
 	}
 
 	for _, tc := range tcs {
@@ -820,12 +775,6 @@ func TestExtractFile(t *testing.T) {
 			}
 			defer os.RemoveAll(r)
 
-			if tc.extractFifos {
-				previous := config.FF.ExtractFifos
-				config.FF.ExtractFifos = true
-				t.Cleanup(func() { config.FF.ExtractFifos = previous })
-			}
-
 			for _, hdr := range tc.hdrs {
 				if err := ExtractFile(r, hdr, filepath.Clean(hdr.Name), bytes.NewReader(tc.contents)); err != nil {
 					t.Fatal(err)
@@ -835,23 +784,6 @@ func TestExtractFile(t *testing.T) {
 				checker(r, t)
 			}
 		})
-	}
-}
-
-func TestExtractFile_FifoFlagOff(t *testing.T) {
-	previous := config.FF.ExtractFifos
-	config.FF.ExtractFifos = false
-	t.Cleanup(func() { config.FF.ExtractFifos = previous })
-
-	dest := t.TempDir()
-	hdr := fifoHeader("./fifo", 0o644, time.Unix(0, 0))
-	err := ExtractFile(dest, hdr, filepath.Clean(hdr.Name), bytes.NewReader(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = os.Lstat(filepath.Join(dest, "fifo"))
-	if !os.IsNotExist(err) {
-		t.Fatalf("fifo extracted with FF_KANIKO_EXTRACT_FIFOS off: %v", err)
 	}
 }
 

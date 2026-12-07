@@ -375,7 +375,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_multistage_args_issue_1911": {"--target=base-custom2,nosquash1,nosquash2,nosquash3"},
 	"Dockerfile_test_cmd":                        {"--target=final,nosquash"},
 	"Dockerfile_test_issue_mz247":                {"--target=final,nosquash"},
-	"Dockerfile_test_issue_mz1648":               {"--target=final,nosquash"}, // second consumer, so the stage tarball is extracted
+	"Dockerfile_test_issue_mz1648":               {"--target=final,nosquash"},
 	"Dockerfile_test_issue_mz276":                {"--target=second,nosquash"},
 	"Dockerfile_test_pre_defined_build_args":     {"--target=final,nosquash"},
 	"Dockerfile_test_issue_1837":                 {"--target=final,nosquash"},
@@ -572,6 +572,8 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_pre_defined_build_args": {"--extra-ignore-file-content=false"},
 	// mz1548: the resolved ARG values are dumped to /out
 	"TestRun/test_Dockerfile_test_issue_mz1548": {"--extra-ignore-file-content=false"},
+	// mz1648: the extracted fifos are stat'ed into /fifo.stat
+	"TestRun/test_Dockerfile_test_issue_mz1648": {"--extra-ignore-file-content=false"},
 	// each matrix instance writes its variant to /variant
 	"TestBake/test_bake_matrix/app-slim": {"--extra-ignore-file-content=false"},
 	"TestBake/test_bake_matrix/app-full": {"--extra-ignore-file-content=false"},
