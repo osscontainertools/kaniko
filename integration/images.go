@@ -672,23 +672,9 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotCacheDir: 6B in 1 files under /target, remove it in the same RUN or build it in a separate stage",
 			"HINT SnapshotCacheDir: 6B in 1 files under /__pycache__, remove it in the same RUN or build it in a separate stage",
 			"HINT SnapshotCacheDir: 6B in 1 files under /.pytest_cache, remove it in the same RUN or build it in a separate stage",
-			"HINT SnapshotCacheDir: 4B in 1 files under /node_modules, exclude it in .dockerignore",
-			"HINT SnapshotCacheDir: 4B in 1 files under /.next, exclude it in .dockerignore",
-			"HINT SnapshotCacheDir: 4B in 1 files under /dist, exclude it in .dockerignore",
-			"HINT SnapshotCacheDir: 4B in 1 files under /build, exclude it in .dockerignore",
-			"HINT SnapshotCacheDir: 4B in 1 files under /.venv, exclude it in .dockerignore",
-			"HINT SnapshotCacheDir: 4B in 1 files under /venv, exclude it in .dockerignore",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
-			}
-		}
-		return nil
-	},
-	"Dockerfile_test_snapshot_hints_run": func(_ string, out []byte) error {
-		for _, dir := range []string{"/node_modules", "/.next", "/dist", "/build", "/.venv", "/venv"} {
-			if strings.Contains(string(out), "HINT SnapshotCacheDir: 6B in 1 files under "+dir+",") {
-				return fmt.Errorf("context-only hint must not fire for RUN-created %s", dir)
 			}
 		}
 		return nil

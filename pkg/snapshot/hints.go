@@ -90,56 +90,47 @@ var (
 
 // anchored rules match from the filesystem root, the others under any directory.
 type pathRule struct {
-	rule        hint.Rule
-	dir         string
-	anchored    bool
-	advice      advice
-	contextOnly bool
+	rule     hint.Rule
+	dir      string
+	anchored bool
+	advice   advice
 }
 
 var pathRules = []pathRule{
 	// Package and download caches: a cache mount keeps these out of the layer.
-	{hint.SnapshotCacheDir, "/.cache/pip/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.cache/go-build/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.cache/yarn/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.npm/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.m2/repository/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.gradle/caches/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.cargo/registry/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/usr/local/cargo/registry/", true, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/var/cache/apt/archives/", true, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/var/lib/apt/lists/", true, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/var/cache/apk/", true, apkAdvice, false},
-	{hint.SnapshotCacheDir, "/etc/apk/cache/", true, apkAdvice, false},
-	{hint.SnapshotCacheDir, "/.cache/ty/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.mypy_cache/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.cache/uv/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.cache/pypoetry/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.cache/ms-playwright/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.pnpm-store/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.local/share/pnpm/store/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.bun/install/cache/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/go/pkg/mod/cache/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.cargo/git/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/var/cache/dnf/", true, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/var/cache/yum/", true, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.bundle/cache/", false, cacheAdvice, false},
-	{hint.SnapshotCacheDir, "/.cache/composer/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.cache/pip/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/go-build/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/yarn/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.npm/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.m2/repository/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.gradle/caches/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cargo/registry/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/usr/local/cargo/registry/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/cache/apt/archives/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/lib/apt/lists/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/cache/apk/", true, apkAdvice},
+	{hint.SnapshotCacheDir, "/etc/apk/cache/", true, apkAdvice},
+	{hint.SnapshotCacheDir, "/.cache/ty/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.mypy_cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/uv/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/pypoetry/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/ms-playwright/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.pnpm-store/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.local/share/pnpm/store/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.bun/install/cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/go/pkg/mod/cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cargo/git/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/cache/dnf/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/cache/yum/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.bundle/cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/composer/", false, cacheAdvice},
 	// Generated output and local junk that a cache mount cannot remove.
-	{hint.SnapshotCacheDir, "/target/", false, buildOutputAdvice, false},
-	{hint.SnapshotCacheDir, "/__pycache__/", false, buildOutputAdvice, false},
-	{hint.SnapshotCacheDir, "/.pytest_cache/", false, buildOutputAdvice, false},
-	// Artifacts that are only a problem when copied from the build context:
-	// they are legitimate in the final image when built in-image.
-	{hint.SnapshotCacheDir, "/node_modules/", false, cacheAdvice, true},
-	{hint.SnapshotCacheDir, "/.next/", false, cacheAdvice, true},
-	{hint.SnapshotCacheDir, "/dist/", false, cacheAdvice, true},
-	{hint.SnapshotCacheDir, "/build/", false, cacheAdvice, true},
-	{hint.SnapshotCacheDir, "/.venv/", false, cacheAdvice, true},
-	{hint.SnapshotCacheDir, "/venv/", false, cacheAdvice, true},
-	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice, false},
-	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice, false},
-	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice, false},
+	{hint.SnapshotCacheDir, "/target/", false, buildOutputAdvice},
+	{hint.SnapshotCacheDir, "/__pycache__/", false, buildOutputAdvice},
+	{hint.SnapshotCacheDir, "/.pytest_cache/", false, buildOutputAdvice},
+	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
+	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice},
+	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
 }
 
 type dirUsage struct {
@@ -165,9 +156,6 @@ func ReportHints(files []string, source HintSource, from string) {
 	for _, file := range files {
 		for i := range pathRules {
 			r := &pathRules[i]
-			if r.contextOnly && source != SourceContext {
-				continue
-			}
 			dir := matchDir(file, r)
 			if dir != "" {
 				fi, err := os.Lstat(file)

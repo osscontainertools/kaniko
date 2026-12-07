@@ -39,11 +39,3 @@ RUN mkdir -p \
         /__pycache__ \
         /.pytest_cache \
     ; do echo cache > "$d/index"; done
-
-# Context-only artifact directories. These fire only for SourceContext.
-COPY context/foo /node_modules/
-COPY context/foo /.next/
-COPY context/foo /dist/
-COPY context/foo /build/
-COPY context/foo /.venv/
-COPY context/foo /venv/

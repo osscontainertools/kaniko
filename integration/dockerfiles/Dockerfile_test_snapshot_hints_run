@@ -1,6 +1,0 @@
-FROM debian:13.7
-
-# The same context-only directories as Dockerfile_test_snapshot_hints, but
-# created by RUN. They must not produce SnapshotCacheDir hints.
-RUN mkdir -p /node_modules /.next /dist /build /.venv /venv \
-    && for d in /node_modules /.next /dist /build /.venv /venv; do echo cache > "$d/index"; done

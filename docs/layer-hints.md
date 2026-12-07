@@ -2,11 +2,11 @@
 
 | Hint | Layer contains |
 | --- | --- |
-| `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`; generated output such as `target`, `__pycache__`, `.pytest_cache`; and dependency or build directories copied from the build context, such as `node_modules`, `.next`, `dist`, `build`, `.venv`, `venv` |
+| `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`, and generated output, such as `target`, `__pycache__`, `.pytest_cache` |
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 
-Each `SnapshotCacheDir` hint names the fix that fits the directory: download caches suggest `RUN --mount=type=cache`, generated output suggests removing it in the same `RUN` or building it in a separate stage, and context-only directories (`node_modules`, `.next`, `dist`, `build`, `.venv`, `venv`) suggest `.dockerignore`. Context-only directories are reported only for `COPY` and local `ADD`; a remote `ADD <url>` is reported separately and never gets `.dockerignore` advice.
+Each `SnapshotCacheDir` hint names the fix that fits the directory: download caches suggest `RUN --mount=type=cache`, generated output suggests removing it in the same `RUN` or building it in a separate stage. A remote `ADD <url>` never gets `.dockerignore` advice.
 
 | Hint | Reported when |
 | --- | --- |
