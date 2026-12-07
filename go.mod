@@ -44,7 +44,7 @@ require (
 	github.com/tonistiigi/dchapes-mode v0.0.0-20250318174251-73d941a28323
 	github.com/ulikunitz/xz v0.5.18
 	github.com/zclconf/go-cty v1.20.0
-	github.com/zeebo/blake3 v0.2.4
+	github.com/zeebo/blake3 v0.3.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
