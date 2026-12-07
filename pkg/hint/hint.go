@@ -33,6 +33,7 @@ const (
 	SnapshotVCSDir        Rule = "SnapshotVCSDir"
 	SnapshotSensitiveFile Rule = "SnapshotSensitiveFile"
 	SnapshotUnchanged     Rule = "SnapshotUnchanged"
+	SnapshotRemovedLater  Rule = "SnapshotRemovedLater"
 	RunApkCacheMount      Rule = "RunApkCacheMount"
 	WorkdirIgnored        Rule = "WorkdirIgnored"
 	EnvSecret             Rule = "EnvSecret"

@@ -1,0 +1,8 @@
+FROM debian:13.7 AS build
+RUN mkdir -p /out && echo artifact > /out/tool.deb
+
+FROM debian:13.7
+RUN mkdir -p /tmp/dl && echo download > /tmp/dl/a && echo download > /tmp/dl/b
+COPY context/foo /tmp/ctx/foo
+COPY --from=build /out /tmp/build
+RUN rm -rf /tmp/dl /tmp/ctx /tmp/build

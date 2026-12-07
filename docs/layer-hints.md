@@ -6,6 +6,7 @@
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
 | `SnapshotSensitiveFile` | credential files such as `~/.netrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.git-credentials` |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
+| `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
@@ -14,6 +15,7 @@ HINT SnapshotCacheDir: 2.1MB in 412 files under 97 __pycache__ directories in /u
 HINT SnapshotCacheDir: 48MB in 1204 files under /root/.cache/pip, use RUN --mount=type=cache or remove it in the same RUN
 HINT SnapshotVCSDir: 3.2MB in 85 files under /app/.git, exclude it in .dockerignore
 HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN
+HINT SnapshotRemovedLater: 31MB in 1 files under /tmp added on line 4 are deleted again and stay in that layer, use RUN --mount=type=bind for files only one RUN needs, or exclude them in .dockerignore
 ```
 
 | Hint | Reported when |
