@@ -77,7 +77,7 @@ var (
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	buildOutputAdvice = advice{
-		SourceUnknown:   "remove it before the layer is committed",
+		SourceUnknown:   "remove it in the same RUN or build it in a separate stage",
 		SourceContext:   "exclude it in .dockerignore or copy a narrower path",
 		SourceStage:     "remove it in that stage or copy a narrower path",
 		SourceImage:     "copy a narrower path",
