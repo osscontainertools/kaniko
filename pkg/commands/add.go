@@ -44,6 +44,7 @@ type AddCommand struct {
 	snapshotFiles []string
 	shdCache      bool
 	addCacheDir   string
+	remoteOnly    bool
 }
 
 // ExecuteCommand executes the ADD command
@@ -76,6 +77,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	if err != nil {
 		return err
 	}
+	a.remoteOnly = len(srcs) > 0 && !slices.ContainsFunc(srcs, func(src string) bool { return !util.IsSrcRemoteFileURL(src) })
 
 	var checksum digest.Digest
 	if kConfig.FF.AddChecksum && a.cmd.Checksum != "" {
@@ -363,7 +365,7 @@ func (a *AddCommand) String() string {
 }
 
 func (a *AddCommand) OnlyRemoteSources() bool {
-	return !slices.ContainsFunc(a.cmd.SourcePaths, func(src string) bool { return !util.IsSrcRemoteFileURL(src) })
+	return a.remoteOnly
 }
 
 func (a *AddCommand) CacheKey(replacementEnvs []string) (string, error) {
