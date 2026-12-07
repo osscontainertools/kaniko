@@ -1509,6 +1509,7 @@ RUN foobar
 				return nil
 			}
 			sb.cmds = tc.commands
+			sb.lines = make([]int, len(tc.commands))
 			for key, value := range tc.args {
 				sb.args.AddArg(key, &value)
 			}
