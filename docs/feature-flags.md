@@ -275,8 +275,8 @@ Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_EXTRACT_FIFOS`
 
-Named pipes in a base image, a cached layer, or a local tarball for `ADD` are dropped, so a later `RUN` or `COPY --from` does not see them.
-Set this flag to `true` to keep named pipes.
+Supports named pipes in base images, cached layers and local tarballs for `ADD`.
+Set this flag to `true` to enable named pipe extraction.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
