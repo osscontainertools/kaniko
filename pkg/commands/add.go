@@ -23,6 +23,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
@@ -359,6 +360,13 @@ func (a *AddCommand) FilesToSnapshot() []string {
 // String returns some information about the command for the image config
 func (a *AddCommand) String() string {
 	return a.cmd.String()
+}
+
+// HasRemoteSource reports whether any ADD source is remote
+// (util.IsSrcRemoteFileURL). Remote sources are not governed by .dockerignore,
+// so hints must not advise it.
+func (a *AddCommand) HasRemoteSource() bool {
+	return slices.ContainsFunc(a.cmd.SourcePaths, util.IsSrcRemoteFileURL)
 }
 
 func (a *AddCommand) CacheKey(replacementEnvs []string) (string, error) {

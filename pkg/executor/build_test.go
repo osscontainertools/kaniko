@@ -38,6 +38,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/commands"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/snapshot"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/testutil"
 	"go.opentelemetry.io/otel/trace"
@@ -1921,6 +1922,53 @@ func Test_stageBuilder_convertLayerMediaType(t *testing.T) {
 				if mt != tt.expectedMediaType {
 					t.Errorf("convertLayerMediaType() = %v, want %v", mt, tt.expectedMediaType)
 				}
+			}
+		})
+	}
+}
+
+func TestHintSourceAdd(t *testing.T) {
+	tests := []struct {
+		name string
+		srcs []string
+		want snapshot.HintSource
+	}{
+		{
+			name: "local path",
+			srcs: []string{"/foo"},
+			want: snapshot.SourceContext,
+		},
+		{
+			name: "remote https url",
+			srcs: []string{"https://example.com/a.tar.gz"},
+			want: snapshot.SourceRemoteAdd,
+		},
+		{
+			name: "remote git scheme",
+			srcs: []string{"git://example.com/repo"},
+			want: snapshot.SourceRemoteAdd,
+		},
+		{
+			name: "mixed remote and local",
+			srcs: []string{"/foo", "https://example.com/a"},
+			want: snapshot.SourceRemoteAdd,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd, err := commands.GetCommand(
+				&instructions.AddCommand{
+					SourcesAndDest: instructions.SourcesAndDest{SourcePaths: tt.srcs},
+				},
+				util.FileContext{}, config.SecretOptions{}, false, false, false, "",
+			)
+			if err != nil {
+				t.Fatalf("GetCommand() error = %v", err)
+			}
+			got, _ := hintSource(cmd, &config.KanikoOptions{}, nil)
+			if got != tt.want {
+				t.Errorf("hintSource() = %v, want %v", got, tt.want)
 			}
 		})
 	}

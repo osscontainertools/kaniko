@@ -1,0 +1,49 @@
+FROM debian:13.7
+
+# Package/download caches and generated junk, created in a RUN. These fire for
+# every source, including SourceRun.
+RUN mkdir -p \
+        /root/.cache/ty \
+        /root/.mypy_cache \
+        /root/.cache/uv \
+        /root/.cache/pypoetry \
+        /root/.cache/ms-playwright \
+        /root/.pnpm-store \
+        /root/.local/share/pnpm/store \
+        /root/.bun/install/cache \
+        /go/pkg/mod/cache \
+        /root/.cargo/git \
+        /var/cache/dnf \
+        /var/cache/yum \
+        /root/.bundle/cache \
+        /root/.cache/composer \
+        /target \
+        /__pycache__ \
+        /.pytest_cache \
+    && for d in \
+        /root/.cache/ty \
+        /root/.mypy_cache \
+        /root/.cache/uv \
+        /root/.cache/pypoetry \
+        /root/.cache/ms-playwright \
+        /root/.pnpm-store \
+        /root/.local/share/pnpm/store \
+        /root/.bun/install/cache \
+        /go/pkg/mod/cache \
+        /root/.cargo/git \
+        /var/cache/dnf \
+        /var/cache/yum \
+        /root/.bundle/cache \
+        /root/.cache/composer \
+        /target \
+        /__pycache__ \
+        /.pytest_cache \
+    ; do echo cache > "$d/index"; done
+
+# Context-only artifact directories. These fire only for SourceContext.
+COPY context/foo /node_modules/
+COPY context/foo /.next/
+COPY context/foo /dist/
+COPY context/foo /build/
+COPY context/foo /.venv/
+COPY context/foo /venv/

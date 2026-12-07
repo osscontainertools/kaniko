@@ -36,6 +36,7 @@ const (
 	SourceStage
 	SourceImage
 	SourceRun
+	SourceRemoteAdd // ADD from a remote URL: .dockerignore does not apply
 	sourceCount
 )
 
@@ -43,59 +44,102 @@ type advice [sourceCount]string
 
 var (
 	cacheAdvice = advice{
-		SourceUnknown: "use RUN --mount=type=cache or remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "use RUN --mount=type=cache or remove it in the same RUN",
+		SourceUnknown:   "use RUN --mount=type=cache or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use RUN --mount=type=cache or remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	apkAdvice = advice{
-		SourceUnknown: "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceUnknown:   "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	gitAdvice = advice{
-		SourceUnknown: "exclude it in .dockerignore for COPY, use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
+		SourceUnknown:   "exclude it in .dockerignore for COPY, use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	vcsAdvice = advice{
-		SourceUnknown: "exclude it in .dockerignore for COPY or remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "remove it in the same RUN",
+		SourceUnknown:   "exclude it in .dockerignore for COPY or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
+	// buildOutputAdvice covers generated output and local junk that a cache mount
+	// cannot keep out of the layer: the bytes only disappear if the same RUN
+	// removes them or a separate stage builds them.
+	buildOutputAdvice = advice{
+		SourceUnknown:   "remove it before the layer is committed",
+		SourceContext:   "exclude it in .dockerignore or copy a narrower path",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "remove it in the same RUN or build it in a separate stage",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 )
 
 // anchored rules match from the filesystem root, the others under any directory.
 type pathRule struct {
-	rule     hint.Rule
-	dir      string
-	anchored bool
-	advice   advice
+	rule        hint.Rule
+	dir         string
+	anchored    bool
+	advice      advice
+	contextOnly bool
 }
 
 var pathRules = []pathRule{
-	{hint.SnapshotCacheDir, "/.cache/pip/", false, cacheAdvice},
-	{hint.SnapshotCacheDir, "/.cache/go-build/", false, cacheAdvice},
-	{hint.SnapshotCacheDir, "/.cache/yarn/", false, cacheAdvice},
-	{hint.SnapshotCacheDir, "/.npm/", false, cacheAdvice},
-	{hint.SnapshotCacheDir, "/.m2/repository/", false, cacheAdvice},
-	{hint.SnapshotCacheDir, "/.gradle/caches/", false, cacheAdvice},
-	{hint.SnapshotCacheDir, "/.cargo/registry/", false, cacheAdvice},
-	{hint.SnapshotCacheDir, "/usr/local/cargo/registry/", true, cacheAdvice},
-	{hint.SnapshotCacheDir, "/var/cache/apt/archives/", true, cacheAdvice},
-	{hint.SnapshotCacheDir, "/var/lib/apt/lists/", true, cacheAdvice},
-	{hint.SnapshotCacheDir, "/var/cache/apk/", true, apkAdvice},
-	{hint.SnapshotCacheDir, "/etc/apk/cache/", true, apkAdvice},
-	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
-	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice},
-	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
+	// Package and download caches: a cache mount keeps these out of the layer.
+	{hint.SnapshotCacheDir, "/.cache/pip/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.cache/go-build/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.cache/yarn/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.npm/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.m2/repository/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.gradle/caches/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.cargo/registry/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/usr/local/cargo/registry/", true, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/var/cache/apt/archives/", true, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/var/lib/apt/lists/", true, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/var/cache/apk/", true, apkAdvice, false},
+	{hint.SnapshotCacheDir, "/etc/apk/cache/", true, apkAdvice, false},
+	{hint.SnapshotCacheDir, "/.cache/ty/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.mypy_cache/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.cache/uv/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.cache/pypoetry/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.cache/ms-playwright/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.pnpm-store/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.local/share/pnpm/store/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.bun/install/cache/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/go/pkg/mod/cache/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.cargo/git/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/var/cache/dnf/", true, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/var/cache/yum/", true, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.bundle/cache/", false, cacheAdvice, false},
+	{hint.SnapshotCacheDir, "/.cache/composer/", false, cacheAdvice, false},
+	// Generated output and local junk that a cache mount cannot remove.
+	{hint.SnapshotCacheDir, "/target/", false, buildOutputAdvice, false},
+	{hint.SnapshotCacheDir, "/__pycache__/", false, buildOutputAdvice, false},
+	{hint.SnapshotCacheDir, "/.pytest_cache/", false, buildOutputAdvice, false},
+	// Artifacts that are only a problem when copied from the build context:
+	// they are legitimate in the final image when built in-image.
+	{hint.SnapshotCacheDir, "/node_modules/", false, cacheAdvice, true},
+	{hint.SnapshotCacheDir, "/.next/", false, cacheAdvice, true},
+	{hint.SnapshotCacheDir, "/dist/", false, cacheAdvice, true},
+	{hint.SnapshotCacheDir, "/build/", false, cacheAdvice, true},
+	{hint.SnapshotCacheDir, "/.venv/", false, cacheAdvice, true},
+	{hint.SnapshotCacheDir, "/venv/", false, cacheAdvice, true},
+	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice, false},
+	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice, false},
+	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice, false},
 }
 
 type dirUsage struct {
@@ -114,16 +158,22 @@ func ReportHints(files []string, source HintSource, from string) {
 		origin = "copied from stage " + from + ", "
 	case SourceImage:
 		origin = "copied from image " + from + ", "
+	case SourceRemoteAdd:
+		origin = "added from a remote URL, "
 	}
 	usage := map[string]dirUsage{}
 	for _, file := range files {
 		for i := range pathRules {
-			dir := matchDir(file, &pathRules[i])
+			r := &pathRules[i]
+			if r.contextOnly && source != SourceContext {
+				continue
+			}
+			dir := matchDir(file, r)
 			if dir != "" {
 				fi, err := os.Lstat(file)
 				if err == nil && fi.Mode().IsRegular() {
 					u := usage[dir]
-					u.rule = &pathRules[i]
+					u.rule = r
 					u.bytes += fi.Size()
 					u.files++
 					usage[dir] = u
@@ -140,9 +190,10 @@ func ReportHints(files []string, source HintSource, from string) {
 }
 
 var unchangedAdvice = advice{
-	SourceContext: "exclude them in .dockerignore or copy a narrower path",
-	SourceStage:   "copy only what that stage changed",
-	SourceImage:   "copy a narrower path",
+	SourceContext:   "exclude them in .dockerignore or copy a narrower path",
+	SourceStage:     "copy only what that stage changed",
+	SourceImage:     "copy a narrower path",
+	SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 }
 
 func ReportUnchanged(files []string, source HintSource, from string) {

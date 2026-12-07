@@ -1065,6 +1065,9 @@ func hintSource(command commands.DockerCommand, opts *config.KanikoOptions, stag
 			return snapshot.SourceStage, c.From()
 		}
 	case *commands.AddCommand:
+		if c.HasRemoteSource() {
+			return snapshot.SourceRemoteAdd, ""
+		}
 		return snapshot.SourceContext, ""
 	default:
 		return snapshot.SourceUnknown, ""
