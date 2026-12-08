@@ -689,6 +689,7 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotRemovedLater: 4B in /tmp/ctx/foo added on line 6 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore",
 			"HINT SnapshotRemovedLater: 9B in /tmp/build/tool.deb copied from stage build on line 7 is deleted again and still takes space in the image, use RUN --mount=type=bind,from=<stage> or remove it in that stage",
 			"HINT SnapshotRemovedLater: 113B in /tmp/arc/mz1122.tar.gz added on line 8 is deleted again and still takes space in the image, use ADD to unpack it, or RUN --mount=type=bind",
+			"HINT SnapshotRemovedLater: 27B in /tmp/gz/mz1122.txt.gz added on line 9 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)

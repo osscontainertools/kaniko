@@ -18,7 +18,6 @@ package snapshot
 
 import (
 	"archive/tar"
-	"bytes"
 	"fmt"
 	"io"
 	"maps"
@@ -28,9 +27,9 @@ import (
 	"strings"
 
 	units "github.com/docker/go-units"
-	"github.com/moby/go-archive/compression"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
 
@@ -257,14 +256,6 @@ var removedLaterArchiveAdvice = advice{
 	SourceRemoteAdd: "use ADD --unpack or download %[1]s in the RUN that uses %[1]s",
 }
 
-func isArchive(head []byte) bool {
-	if compression.Detect(head) != compression.None {
-		return true
-	}
-	_, err := tar.NewReader(bytes.NewReader(head)).Next()
-	return err == nil
-}
-
 func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOrigin) {
 	tars := slices.SortedFunc(maps.Keys(removed), func(a, b string) int {
 		return origins[a].Line - origins[b].Line
@@ -299,14 +290,8 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 					if found && hdr.Typeflag == tar.TypeReg {
 						size += hdr.Size
 						count++
-						if sniff {
-							head := make([]byte, 512)
-							n, err := io.ReadFull(tr, head)
-							if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
-								logrus.Debugf("Reading %s from layer %s for hints: %v", file, tarPath, err)
-							} else if isArchive(head[:n]) {
-								archives++
-							}
+						if sniff && util.IsTarArchive(tr) {
+							archives++
 						}
 						if count == 1 {
 							first = file
