@@ -534,7 +534,6 @@ func pushLayerToCache(opts *config.KanikoOptions, cacheKey string, tarPath strin
 	return errors.Join(errs...)
 }
 
-// cacheLayerImage wraps the layer at tarPath in the single-layer image a cache entry holds
 func cacheLayerImage(opts *config.KanikoOptions, tarPath string, createdBy string) (v1.Image, error) {
 	var layerOpts []tarball.LayerOption
 	if opts.CompressedCaching {
