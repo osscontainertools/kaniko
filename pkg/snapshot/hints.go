@@ -97,7 +97,7 @@ var (
 		SourceContext:   "exclude it in .dockerignore or provide it with RUN --mount=type=secret",
 		SourceStage:     "don't copy it from that stage or remove it in that stage",
 		SourceImage:     "copy a narrower path",
-		SourceRun:       "use RUN --mount=type=secret and remove it in the same RUN",
+		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 )
