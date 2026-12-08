@@ -962,6 +962,15 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 				// Push layer to cache (in parallel) now along with new config file
 				if command.ShouldCacheOutput() && len(opts.CacheTo) > 0 {
+					memo, ok := layerCache.(*memoizedLayerCache)
+					if config.FF.SharedLayerCache && ok {
+						// later stages of this build read the layer from disk instead of the registry
+						img, err := cacheLayerImage(opts, tarPath, command.String())
+						if err != nil {
+							return false, err
+						}
+						memo.images[ck] = img
+					}
 					cacheGroup.Go(func() error {
 						return pushCache(opts, ck, tarPath, command.String(), s.span)
 					})
