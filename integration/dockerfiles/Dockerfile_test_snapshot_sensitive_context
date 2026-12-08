@@ -1,2 +1,3 @@
-FROM debian:13.7
-COPY context/credentials/npmrc /root/.npmrc
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+COPY context/credentials/netrc /root/.netrc

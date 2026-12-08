@@ -4,10 +4,10 @@
 | --- | --- |
 | `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`, and generated output, such as `__pycache__`, `.pytest_cache` |
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
-| `SnapshotSensitiveFile` | credential files such as `~/.npmrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.git-credentials` |
+| `SnapshotSensitiveFile` | credential files such as `~/.netrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.git-credentials` |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 
-A hint names the directory and its size, or the credential file, and ends with a fix for how the files got into the layer:
+A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
 ```
 HINT SnapshotCacheDir: 2.1MB in 412 files under 97 __pycache__ directories in /usr/local/lib/python3.13/site-packages, set ARG PYTHONDONTWRITEBYTECODE=1
@@ -15,8 +15,6 @@ HINT SnapshotCacheDir: 48MB in 1204 files under /root/.cache/pip, use RUN --moun
 HINT SnapshotVCSDir: 3.2MB in 85 files under /app/.git, exclude it in .dockerignore
 HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN
 ```
-
-`SnapshotSensitiveFile` matches known credential paths by name, never by file content. It only reports files added by the command that produced the current layer, so a secret added and removed in the same `RUN` is not reported.
 
 | Hint | Reported when |
 | --- | --- |

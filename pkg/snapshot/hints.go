@@ -95,7 +95,7 @@ var (
 	sensitiveAdvice = advice{
 		SourceUnknown:   "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceContext:   "exclude it in .dockerignore or provide it with RUN --mount=type=secret",
-		SourceStage:     "don't copy it from that stage or remove it in that stage",
+		SourceStage:     "copy a narrower path",
 		SourceImage:     "copy a narrower path",
 		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
@@ -144,10 +144,7 @@ var pathRules = []pathRule{
 	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
 }
 
-// sensitivePaths are suffix-matched against files added by a command.
-// Detection is name-based; file contents are never read.
 var sensitivePaths = []string{
-	"/.npmrc",
 	"/.pypirc",
 	"/.netrc",
 	"/.aws/credentials",
