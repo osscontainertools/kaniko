@@ -27,6 +27,7 @@ import (
 	units "github.com/docker/go-units"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/sirupsen/logrus"
 )
 
 type HintSource int
@@ -95,8 +96,8 @@ var (
 	sensitiveAdvice = advice{
 		SourceUnknown:   "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceContext:   "exclude it in .dockerignore or provide it with RUN --mount=type=secret",
-		SourceStage:     "copy a narrower path",
-		SourceImage:     "copy a narrower path",
+		SourceStage:     "leave it out of the copy and use RUN --mount=type=secret",
+		SourceImage:     "leave it out of the copy and use RUN --mount=type=secret",
 		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
@@ -198,7 +199,9 @@ func ReportHints(files []string, source HintSource, from string) {
 		for _, p := range sensitivePaths {
 			if strings.HasSuffix(file, p) {
 				fi, err := os.Lstat(file)
-				if err == nil && fi.Mode().IsRegular() && fi.Size() > 0 {
+				if err != nil {
+					logrus.Debugf("Checking %s for hints: %v", file, err)
+				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
 					hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
 				}
 			}
