@@ -103,7 +103,15 @@ type stageBuilder struct {
 	span            trace.Span
 	stageNames      map[int]string
 	plannedUnpack   *bool
+	layerActions    map[int]layerAction
 }
+
+type layerAction int
+
+const (
+	layerStore layerAction = iota + 1
+	layerLoad
+)
 
 type stageCacheInfo struct {
 	redirectKeys []string
@@ -753,6 +761,14 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}()
 
+		if s.layerActions[index] == layerLoad {
+			assert.Assert("executor.build.shared-layer-load", isCacheCommand, "planned load of %q must be a cache hit", command.String())
+			_, err := os.Stat(filepath.Join(config.KanikoLayersDir, ci.cacheKeys[index]))
+			if err != nil {
+				return false, fmt.Errorf("loading stored layer of %q: %w", command.String(), err)
+			}
+		}
+
 		marker, isMarker := command.(*commands.RunMarkerCommand)
 		ownDeletes := isMarker && config.FF.NewRunDeletes
 		if !initSnapshotTaken && !isCacheCommand && (!command.ProvidesFilesToSnapshot() || (command.ShouldDetectDeletedFiles() && !ownDeletes)) {
@@ -883,6 +899,19 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			if err != nil {
 				return false, fmt.Errorf("%s: %w", command.String(), err)
 			}
+			memo, ok := layerCache.(*memoizedLayerCache)
+			if s.layerActions[index] == layerStore && layer != nil && ok {
+				stored, err := storeCachedLayer(layer, filepath.Join(config.KanikoLayersDir, ci.cacheKeys[index]))
+				if err != nil {
+					return false, fmt.Errorf("storing layer: %w", err)
+				}
+				img, err := mutate.AppendLayers(empty.Image, stored)
+				if err != nil {
+					return false, err
+				}
+				memo.images[ci.cacheKeys[index]] = img
+				layer = stored
+			}
 			if layer != nil && (!config.FF.ImageStages || unpacked) {
 				logrus.Infof("Extracting cached layer to filesystem")
 				t := timing.StartCounted("Extracting cached layer")
@@ -963,9 +992,13 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				// Push layer to cache (in parallel) now along with new config file
 				if command.ShouldCacheOutput() && len(opts.CacheTo) > 0 {
 					memo, ok := layerCache.(*memoizedLayerCache)
-					if config.FF.SharedLayerCache && ok {
-						// later stages of this build read the layer from disk instead of the registry
-						img, err := cacheLayerImage(opts, tarPath, command.String())
+					if s.layerActions[index] == layerStore && ok {
+						stored := filepath.Join(config.KanikoLayersDir, ck)
+						err := os.Link(tarPath, stored)
+						if err != nil {
+							return false, fmt.Errorf("storing layer: %w", err)
+						}
+						img, err := cacheLayerImage(opts, stored, command.String())
 						if err != nil {
 							return false, err
 						}
@@ -1114,6 +1147,41 @@ func saveSnapshotToImage(image v1.Image, createdBy string, tarPath string, opts 
 	}
 
 	return saveLayerToImage(image, layer, createdBy, opts)
+}
+
+// storeCachedLayer keeps the blob compressed, so the stored layer keeps the digest the cache serves it under
+func storeCachedLayer(layer v1.Layer, path string) (v1.Layer, error) {
+	mediaType, err := layer.MediaType()
+	if err != nil {
+		return nil, err
+	}
+	rc, err := layer.Compressed()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	err = os.MkdirAll(filepath.Dir(path), 0o755)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	_, err = io.Copy(f, rc)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := tarball.LayerFromFile(path, tarball.WithMediaType(mediaType))
+	if err != nil {
+		return nil, err
+	}
+	ml, ok := layer.(*ggcrremote.MountableLayer)
+	if ok {
+		return &ggcrremote.MountableLayer{Layer: stored, Reference: ml.Reference}, nil
+	}
+	return stored, nil
 }
 
 func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *config.KanikoOptions) (v1.Layer, error) {
@@ -1521,7 +1589,7 @@ type pushedLayer struct {
 	origin *name.Repository
 }
 
-func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCacheInfo, opts *config.KanikoOptions, fileContext util.FileContext, crossStageDependencies map[int][]string, mountDependencies map[int][]string, layerCache *memoizedLayerCache, externalImageDigests map[string]string, sharedRemote map[string]bool) (retErr error) {
+func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCacheInfo, opts *config.KanikoOptions, fileContext util.FileContext, crossStageDependencies map[int][]string, mountDependencies map[int][]string, layerCache *memoizedLayerCache, externalImageDigests map[string]string, sharedRemote map[string]bool, layerActions map[int]map[int]layerAction) (retErr error) {
 	printf := func(format string, args ...any) {
 		if retErr == nil {
 			_, retErr = fmt.Fprintf(w, format, args...)
@@ -1617,8 +1685,9 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 				continue
 			}
 			printf("%s\n", command)
+			action := layerActions[s.Index][jdx]
 			cached := opts.Cache && config.FF.CacheLookahead && cacheInfo[s.Index].cacheHits[jdx]
-			if !cached && command.RequiresUnpackedFS() {
+			if !cached && action != layerLoad && command.RequiresUnpackedFS() {
 				needsRootFS = true
 			}
 			snapshots := shouldTakeSnapshot(command.MetadataOnly(), jdx == len(s.Commands)-1, opts)
@@ -1639,8 +1708,13 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			if opts.Cache && config.FF.CacheLookahead {
 				ci := cacheInfo[s.Index]
 				if ck := ci.cacheKeys[jdx]; ck != "" {
+					stored := filepath.Join(config.KanikoLayersDir, ck)
 					if ci.cacheHits[jdx] {
-						printf("  CACHE HIT: %s\n", ck)
+						if action == layerLoad {
+							printf("  LOAD %s\n", stored)
+						} else {
+							printf("  CACHE HIT: %s\n", ck)
+						}
 						cached, err := layerCache.RetrieveLayer(ck)
 						if err == nil {
 							cachedLayers, err := cached.Layers()
@@ -1650,6 +1724,11 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 									return err
 								}
 							}
+						}
+					} else if action == layerLoad {
+						printf("  LOAD %s\n", stored)
+						if snapshots {
+							key = mounts.PlannedDigest(ck)
 						}
 					} else {
 						printf("  CACHE MISS: %s\n", ck)
@@ -1667,6 +1746,9 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 							}
 							sources[key] = repos
 						}
+					}
+					if action == layerStore {
+						printf("  STORE %s\n", stored)
 					}
 				}
 			}
@@ -1924,6 +2006,14 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		kanikoStages = onlyUsedStages
 	}
 
+	var layerActions map[int]map[int]layerAction
+	if opts.Cache && config.FF.CacheLookahead && config.FF.SharedLayerCache {
+		layerActions, err = sharedLayers(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, opts, fileContext)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	var sharedRemote map[string]bool
 	var plannedUnpack map[int]bool
 	if config.FF.SharedBaseCache {
@@ -1947,7 +2037,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		sinks = append(sinks, &plan)
 	}
 	if len(sinks) > 0 {
-		err := RenderStages(io.MultiWriter(sinks...), kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, externalImageDigests, sharedRemote)
+		err := RenderStages(io.MultiWriter(sinks...), kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, externalImageDigests, sharedRemote, layerActions)
 		if err != nil {
 			return nil, err
 		}
@@ -2077,6 +2167,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if ok {
 			sb.plannedUnpack = &planned
 		}
+		sb.layerActions = layerActions[stage.Index]
 		logrus.Infof("Building stage '%v' [idx: '%v', base-idx: '%v']",
 			stage.BaseName, stage.Index, stage.BaseImageIndex)
 
@@ -2641,6 +2732,74 @@ func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cross
 		}
 	}
 	return unpacks, nil
+}
+
+func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, crossStageDependencies map[int][]string, mountDependencies map[int][]string, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]map[int]layerAction, error) {
+	type use struct {
+		key   string
+		stage int
+		cmd   int
+		hit   bool
+	}
+	uses := map[string][]use{}
+	for _, s := range stages {
+		ci := cacheInfo[s.Index]
+		// sync with shouldUnpack and unpacked in stageBuilder.build
+		unpack := len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0 || (s.Final && opts.Materialize) || (s.Index == 0 && opts.InitialFSUnpacked)
+		// sync with stopCache in stageBuilder.optimize
+		stopCache := false
+		var stageUses []use
+		for jdx, c := range s.Commands {
+			command, err := commands.GetCommand(c, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers, "")
+			if err != nil {
+				return nil, err
+			}
+			if command == nil {
+				continue
+			}
+			ck := ci.cacheKeys[jdx]
+			eligible := ck != "" && command.ShouldCacheOutput()
+			hit := ci.cacheHits[jdx]
+			load := eligible && !hit && len(uses[ck]) > 0 && (!stopCache || command.HasIndependentCacheKey())
+			if !hit && !load && command.RequiresUnpackedFS() {
+				unpack = true
+			}
+			switch {
+			case hit || load:
+				stageUses = append(stageUses, use{key: ck, stage: s.Index, cmd: jdx, hit: hit})
+			case eligible:
+				if !config.FF.CacheProbeAfterMiss {
+					stopCache = true
+				}
+				if shouldTakeSnapshot(command.MetadataOnly(), jdx == len(s.Commands)-1, opts) && len(opts.CacheTo) > 0 {
+					stageUses = append(stageUses, use{key: ck, stage: s.Index, cmd: jdx})
+				}
+			}
+		}
+		// the build pass looks up a whole stage before running it, so a layer serves later stages only
+		for _, u := range stageUses {
+			// sync with the extraction of cached layers in stageBuilder.build
+			if !u.hit || !config.FF.ImageStages || unpack {
+				uses[u.key] = append(uses[u.key], u)
+			}
+		}
+	}
+	actions := map[int]map[int]layerAction{}
+	for _, us := range uses {
+		if len(us) > 1 {
+			for i, u := range us {
+				if actions[u.stage] == nil {
+					actions[u.stage] = map[int]layerAction{}
+				}
+				if i == 0 {
+					actions[u.stage][u.cmd] = layerStore
+				} else {
+					actions[u.stage][u.cmd] = layerLoad
+				}
+			}
+		}
+	}
+	return actions, nil
 }
 
 func pushStageRereadsBase(stage config.KanikoStage, opts *config.KanikoOptions) (bool, error) {

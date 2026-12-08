@@ -636,8 +636,8 @@ Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SHARED_LAYER_CACHE`
 
-When two stages run the same command on the same base, the second stage downloads the layer the first stage just pushed to the cache. With `FF_KANIKO_DEFER_CACHE_PUSH` the upload may not have landed yet, so the command runs again.
-Set this flag to `true` to read such layers from disk instead.
+When two stages run the same command on the same base, each downloads the cached layer, or the second downloads the layer the first just pushed to the cache. With `FF_KANIKO_DEFER_CACHE_PUSH` that upload may not have landed yet, so the command runs again.
+Set this flag to `true` to store such a layer under `/kaniko/layers` the first time and load it from there afterwards.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
