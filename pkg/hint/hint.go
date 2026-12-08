@@ -35,6 +35,7 @@ const (
 	SnapshotUnchanged     Rule = "SnapshotUnchanged"
 	RunApkCacheMount      Rule = "RunApkCacheMount"
 	WorkdirIgnored        Rule = "WorkdirIgnored"
+	EnvSecret             Rule = "EnvSecret"
 )
 
 var ignoredHints map[Rule]struct{}
