@@ -675,9 +675,9 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/composer, use RUN --mount=type=cache or remove it in the same RUN",
 			"HINT SnapshotCacheDir: 12B in 2 files under 2 __pycache__ directories in /app, set ARG PYTHONDONTWRITEBYTECODE=1",
 			"HINT SnapshotCacheDir: 6B in 1 files under /.pytest_cache, remove it in the same RUN or build it in a separate stage",
-			"HINT SnapshotSensitiveFile: 3B in 1 files under /root/.npmrc, use RUN --mount=type=secret or remove it in the same RUN",
-			"HINT SnapshotSensitiveFile: 3B in 1 files under /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN",
-			"HINT SnapshotSensitiveFile: 3B in 1 files under /root/.ssh/id_rsa, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.npmrc, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.ssh/id_rsa, use RUN --mount=type=secret or remove it in the same RUN",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
@@ -691,7 +691,7 @@ var outputChecks = map[string]func(string, []byte) error{
 		return nil
 	},
 	"Dockerfile_test_snapshot_sensitive_context": func(_ string, out []byte) error {
-		s := "HINT SnapshotSensitiveFile: 3B in 1 files under /root/.npmrc, exclude it in .dockerignore or provide it with RUN --mount=type=secret"
+		s := "HINT SnapshotSensitiveFile: /root/.npmrc, exclude it in .dockerignore or provide it with RUN --mount=type=secret"
 		if !strings.Contains(string(out), s) {
 			return fmt.Errorf("output must contain %s", s)
 		}

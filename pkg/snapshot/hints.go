@@ -167,30 +167,6 @@ type ruleUsage struct {
 	files int
 }
 
-func addUsage(u *ruleUsage, key string, size int64) {
-	if u.dirs == nil {
-		u.dirs = map[string]bool{}
-	}
-	u.dirs[key] = true
-	u.bytes += size
-	u.files++
-}
-
-func usageWhere(u *ruleUsage, label, kind string) string {
-	dirs := slices.Sorted(maps.Keys(u.dirs))
-	where := dirs[0]
-	if len(dirs) > 1 {
-		common := filepath.Dir(dirs[0])
-		for _, dir := range dirs[1:] {
-			for common != "/" && !strings.HasPrefix(dir, common+"/") {
-				common = filepath.Dir(common)
-			}
-		}
-		where = fmt.Sprintf("%d %s %s in %s", len(dirs), label, kind, common)
-	}
-	return where
-}
-
 func ReportHints(files []string, source HintSource, from string) {
 	if !config.FF.LayerHints {
 		return
@@ -205,8 +181,6 @@ func ReportHints(files []string, source HintSource, from string) {
 		origin = "added from a remote URL, "
 	}
 	usage := make([]ruleUsage, len(pathRules))
-	sensitiveUsage := make([]ruleUsage, len(sensitivePaths))
-	seenSensitive := map[string]struct{}{}
 	for _, file := range files {
 		for i := range pathRules {
 			r := &pathRules[i]
@@ -214,34 +188,40 @@ func ReportHints(files []string, source HintSource, from string) {
 			if dir != "" {
 				fi, err := os.Lstat(file)
 				if err == nil && fi.Mode().IsRegular() {
-					addUsage(&usage[i], dir, fi.Size())
+					u := &usage[i]
+					if u.dirs == nil {
+						u.dirs = map[string]bool{}
+					}
+					u.dirs[dir] = true
+					u.bytes += fi.Size()
+					u.files++
 				}
 			}
 		}
-		if _, seen := seenSensitive[file]; seen {
-			continue
-		}
-		for i, sensitivePath := range sensitivePaths {
-			if !strings.HasSuffix(file, sensitivePath) {
-				continue
+		for _, p := range sensitivePaths {
+			if strings.HasSuffix(file, p) {
+				fi, err := os.Lstat(file)
+				if err == nil && fi.Mode().IsRegular() && fi.Size() > 0 {
+					hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
+				}
 			}
-			fi, err := os.Lstat(file)
-			if err == nil && fi.Mode().IsRegular() && fi.Size() > 0 {
-				addUsage(&sensitiveUsage[i], file, fi.Size())
-				seenSensitive[file] = struct{}{}
-			}
-			break
 		}
 	}
 	for i, u := range usage {
 		if u.bytes > 0 {
 			r := &pathRules[i]
-			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, usageWhere(&u, strings.Trim(r.dir, "/"), "directories"), origin, r.advice[source])
-		}
-	}
-	for i, u := range sensitiveUsage {
-		if u.bytes > 0 {
-			hint.Report(hint.SnapshotSensitiveFile, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, usageWhere(&u, strings.Trim(sensitivePaths[i], "/"), "files"), origin, sensitiveAdvice[source])
+			dirs := slices.Sorted(maps.Keys(u.dirs))
+			where := dirs[0]
+			if len(dirs) > 1 {
+				common := filepath.Dir(dirs[0])
+				for _, dir := range dirs[1:] {
+					for common != "/" && !strings.HasPrefix(dir, common+"/") {
+						common = filepath.Dir(common)
+					}
+				}
+				where = fmt.Sprintf("%d %s directories in %s", len(dirs), strings.Trim(r.dir, "/"), common)
+			}
+			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
 		}
 	}
 }
