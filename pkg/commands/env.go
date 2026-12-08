@@ -71,14 +71,20 @@ func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	}
 	if kConfig.FF.LayerHints {
 		for _, keyVal := range newEnvs {
+			key, err := util.ResolveEnvironmentReplacement(keyVal.Key, replacementEnvs, false)
+			if err != nil {
+				return err
+			}
 			value, err := util.ResolveEnvironmentReplacement(keyVal.Value, replacementEnvs, false)
-			if err == nil {
-				if slices.ContainsFunc(tokenFormats, func(re *regexp.Regexp) bool {
-					m := re.FindStringSubmatch(value)
-					return m != nil && shannonEntropy(m[1]) >= minTokenEntropy
-				}) {
-					hint.Report(hint.EnvSecret, "%s holds a token and is stored in the image config, use RUN --mount=type=secret,env=%s", keyVal.Key, keyVal.Key)
-				}
+			if err != nil {
+				return err
+			}
+			if slices.ContainsFunc(tokenFormats, func(re *regexp.Regexp) bool {
+				return slices.ContainsFunc(re.FindAllStringSubmatch(value, -1), func(m []string) bool {
+					return shannonEntropy(m[1]) >= minTokenEntropy
+				})
+			}) {
+				hint.Report(hint.EnvSecret, "%s holds a token and is stored in the image config, use RUN --mount=type=secret,env=%s", key, key)
 			}
 		}
 	}
