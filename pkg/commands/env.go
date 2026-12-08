@@ -17,11 +17,45 @@ limitations under the License.
 package commands
 
 import (
+	"math"
+	"regexp"
+	"slices"
+
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/util"
 )
+
+// tokenFormats capture the random part of vendor tokens, which must also pass minTokenEntropy.
+var tokenFormats = []*regexp.Regexp{
+	regexp.MustCompile(`\bgh[pousr]_([A-Za-z0-9]{36})\b`),
+	regexp.MustCompile(`\bgithub_pat_([A-Za-z0-9_]{82})\b`),
+	regexp.MustCompile(`\bglpat-([A-Za-z0-9_-]{20,})`),
+	regexp.MustCompile(`\bnpm_([A-Za-z0-9]{36})\b`),
+	regexp.MustCompile(`\bpypi-AgE([A-Za-z0-9_-]{50,})`),
+	regexp.MustCompile(`\bxox[bp]-([0-9A-Za-z-]{20,})`),
+	regexp.MustCompile(`\bsk-ant-([A-Za-z0-9_-]{32,})`),
+	regexp.MustCompile(`\bsk-proj-([A-Za-z0-9_-]{32,})`),
+}
+
+const minTokenEntropy = 3.0
+
+func shannonEntropy(s string) float64 {
+	counts := map[rune]int{}
+	for _, r := range s {
+		counts[r]++
+	}
+	n := float64(len(s))
+	h := 0.0
+	for _, c := range counts {
+		p := float64(c) / n
+		h -= p * math.Log2(p)
+	}
+	return h
+}
 
 type EnvCommand struct {
 	BaseCommand
@@ -34,6 +68,19 @@ func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	err := util.UpdateConfigEnv(newEnvs, config, replacementEnvs)
 	if err != nil {
 		return err
+	}
+	if kConfig.FF.LayerHints {
+		for _, keyVal := range newEnvs {
+			value, err := util.ResolveEnvironmentReplacement(keyVal.Value, replacementEnvs, false)
+			if err == nil {
+				if slices.ContainsFunc(tokenFormats, func(re *regexp.Regexp) bool {
+					m := re.FindStringSubmatch(value)
+					return m != nil && shannonEntropy(m[1]) >= minTokenEntropy
+				}) {
+					hint.Report(hint.EnvSecret, "%s holds a token and is stored in the image config, use RUN --mount=type=secret,env=%s", keyVal.Key, keyVal.Key)
+				}
+			}
+		}
 	}
 	// 3344: An ENV declared after an ARG of the same name overrides it.
 	for _, keyVal := range newEnvs {
