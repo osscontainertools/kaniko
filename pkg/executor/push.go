@@ -507,45 +507,9 @@ func writeImageOutputs(image v1.Image, destRefs []name.Tag) error {
 func pushLayerToCache(opts *config.KanikoOptions, cacheKey string, tarPath string, createdBy string, parent trace.Span) error {
 	t := timing.StartChild(parent, "Pushing cached layer")
 	defer t.End()
-	var layerOpts []tarball.LayerOption
-	if opts.CompressedCaching {
-		layerOpts = append(layerOpts, tarball.WithCompressedCaching)
-	}
-
-	if opts.CompressionLevelSet {
-		layerOpts = append(layerOpts, tarball.WithCompressionLevel(opts.CompressionLevel))
-	}
-
-	switch opts.Compression {
-	case config.ZStd:
-		layerOpts = append(layerOpts, tarball.WithCompression("zstd"), tarball.WithMediaType(types.OCILayerZStd))
-
-	case config.GZip:
-		// layer already gzipped by default
-	}
-
-	layer, err := tarball.LayerFromFile(tarPath, layerOpts...)
+	empty, err := cacheLayerImage(opts, tarPath, createdBy)
 	if err != nil {
 		return err
-	}
-
-	empty := empty.Image
-	empty, err = mutate.CreatedAt(empty, v1.Time{Time: time.Now()})
-	if err != nil {
-		return fmt.Errorf("setting empty image created time: %w", err)
-	}
-
-	empty, err = mutate.Append(empty,
-		mutate.Addendum{
-			Layer: layer,
-			History: v1.History{
-				Author:    constants.Author,
-				CreatedBy: createdBy,
-			},
-		},
-	)
-	if err != nil {
-		return fmt.Errorf("appending layer onto empty image: %w", err)
 	}
 	var errs []error
 	for _, repo := range opts.CacheTo {
@@ -568,6 +532,51 @@ func pushLayerToCache(opts *config.KanikoOptions, cacheKey string, tarPath strin
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// cacheLayerImage wraps the layer at tarPath in the single-layer image a cache entry holds
+func cacheLayerImage(opts *config.KanikoOptions, tarPath string, createdBy string) (v1.Image, error) {
+	var layerOpts []tarball.LayerOption
+	if opts.CompressedCaching {
+		layerOpts = append(layerOpts, tarball.WithCompressedCaching)
+	}
+
+	if opts.CompressionLevelSet {
+		layerOpts = append(layerOpts, tarball.WithCompressionLevel(opts.CompressionLevel))
+	}
+
+	switch opts.Compression {
+	case config.ZStd:
+		layerOpts = append(layerOpts, tarball.WithCompression("zstd"), tarball.WithMediaType(types.OCILayerZStd))
+
+	case config.GZip:
+		// layer already gzipped by default
+	}
+
+	layer, err := tarball.LayerFromFile(tarPath, layerOpts...)
+	if err != nil {
+		return nil, err
+	}
+
+	empty := empty.Image
+	empty, err = mutate.CreatedAt(empty, v1.Time{Time: time.Now()})
+	if err != nil {
+		return nil, fmt.Errorf("setting empty image created time: %w", err)
+	}
+
+	empty, err = mutate.Append(empty,
+		mutate.Addendum{
+			Layer: layer,
+			History: v1.History{
+				Author:    constants.Author,
+				CreatedBy: createdBy,
+			},
+		},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("appending layer onto empty image: %w", err)
+	}
+	return empty, nil
 }
 
 const cachePointerLabel = "kaniko.cache.pointer-target"
