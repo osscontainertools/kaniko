@@ -1,0 +1,2 @@
+FROM debian:13.7
+COPY context/credentials/npmrc /root/.npmrc

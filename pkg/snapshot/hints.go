@@ -92,6 +92,14 @@ var (
 		SourceRun:       "set ARG PYTHONDONTWRITEBYTECODE=1",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
+	sensitiveAdvice = advice{
+		SourceUnknown:   "use RUN --mount=type=secret or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore or provide it with RUN --mount=type=secret",
+		SourceStage:     "don't copy it from that stage or remove it in that stage",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use RUN --mount=type=secret and remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
 )
 
 // anchored rules match from the filesystem root, the others under any directory.
@@ -136,10 +144,53 @@ var pathRules = []pathRule{
 	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
 }
 
+// sensitivePaths are suffix-matched against files added by a command.
+// Detection is name-based; file contents are never read.
+var sensitivePaths = []string{
+	"/.npmrc",
+	"/.pypirc",
+	"/.netrc",
+	"/.aws/credentials",
+	"/.docker/config.json",
+	"/.git-credentials",
+	"/.pgpass",
+	"/.kube/config",
+	"/.config/gcloud/application_default_credentials.json",
+	"/.ssh/id_rsa",
+	"/.ssh/id_ed25519",
+	"/.ssh/id_ecdsa",
+	"/.cargo/credentials.toml",
+	"/.gem/credentials",
+}
+
 type ruleUsage struct {
 	dirs  map[string]bool
 	bytes int64
 	files int
+}
+
+func addUsage(u *ruleUsage, key string, size int64) {
+	if u.dirs == nil {
+		u.dirs = map[string]bool{}
+	}
+	u.dirs[key] = true
+	u.bytes += size
+	u.files++
+}
+
+func usageWhere(u *ruleUsage, label, kind string) string {
+	dirs := slices.Sorted(maps.Keys(u.dirs))
+	where := dirs[0]
+	if len(dirs) > 1 {
+		common := filepath.Dir(dirs[0])
+		for _, dir := range dirs[1:] {
+			for common != "/" && !strings.HasPrefix(dir, common+"/") {
+				common = filepath.Dir(common)
+			}
+		}
+		where = fmt.Sprintf("%d %s %s in %s", len(dirs), label, kind, common)
+	}
+	return where
 }
 
 func ReportHints(files []string, source HintSource, from string) {
@@ -156,6 +207,8 @@ func ReportHints(files []string, source HintSource, from string) {
 		origin = "added from a remote URL, "
 	}
 	usage := make([]ruleUsage, len(pathRules))
+	sensitiveUsage := make([]ruleUsage, len(sensitivePaths))
+	seenSensitive := map[string]struct{}{}
 	for _, file := range files {
 		for i := range pathRules {
 			r := &pathRules[i]
@@ -163,32 +216,34 @@ func ReportHints(files []string, source HintSource, from string) {
 			if dir != "" {
 				fi, err := os.Lstat(file)
 				if err == nil && fi.Mode().IsRegular() {
-					u := &usage[i]
-					if u.dirs == nil {
-						u.dirs = map[string]bool{}
-					}
-					u.dirs[dir] = true
-					u.bytes += fi.Size()
-					u.files++
+					addUsage(&usage[i], dir, fi.Size())
 				}
 			}
+		}
+		if _, seen := seenSensitive[file]; seen {
+			continue
+		}
+		for i, sensitivePath := range sensitivePaths {
+			if !strings.HasSuffix(file, sensitivePath) {
+				continue
+			}
+			fi, err := os.Lstat(file)
+			if err == nil && fi.Mode().IsRegular() && fi.Size() > 0 {
+				addUsage(&sensitiveUsage[i], file, fi.Size())
+				seenSensitive[file] = struct{}{}
+			}
+			break
 		}
 	}
 	for i, u := range usage {
 		if u.bytes > 0 {
 			r := &pathRules[i]
-			dirs := slices.Sorted(maps.Keys(u.dirs))
-			where := dirs[0]
-			if len(dirs) > 1 {
-				common := filepath.Dir(dirs[0])
-				for _, dir := range dirs[1:] {
-					for common != "/" && !strings.HasPrefix(dir, common+"/") {
-						common = filepath.Dir(common)
-					}
-				}
-				where = fmt.Sprintf("%d %s directories in %s", len(dirs), strings.Trim(r.dir, "/"), common)
-			}
-			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
+			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, usageWhere(&u, strings.Trim(r.dir, "/"), "directories"), origin, r.advice[source])
+		}
+	}
+	for i, u := range sensitiveUsage {
+		if u.bytes > 0 {
+			hint.Report(hint.SnapshotSensitiveFile, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, usageWhere(&u, strings.Trim(sensitivePaths[i], "/"), "files"), origin, sensitiveAdvice[source])
 		}
 	}
 }
