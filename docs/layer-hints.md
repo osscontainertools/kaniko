@@ -4,7 +4,7 @@
 | --- | --- |
 | `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`, and generated output, such as `__pycache__`, `.pytest_cache` |
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
-| `SnapshotSensitiveFile` | credential files such as `~/.npmrc`, `~/.aws/credentials`, `~/.ssh/id_rsa`, `~/.kube/config` or `~/.git-credentials` |
+| `SnapshotSensitiveFile` | credential files such as `~/.npmrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.git-credentials` |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 
 A hint names the directory or file and its size, and ends with a fix for how the files got into the layer:
