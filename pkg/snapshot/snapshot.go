@@ -168,6 +168,10 @@ func (s *Snapshotter) RemovedLater() map[string][]string {
 	return s.l.RemovedLater()
 }
 
+func (s *Snapshotter) MetadataRewritten(files []string) []string {
+	return s.l.MetadataRewritten(files)
+}
+
 // TakeSnapshotFS takes a snapshot of the filesystem, avoiding directories in the ignorelist, and creates
 // a tarball of the changed files. Returns the tarball path and the files added and whited out.
 func (s *Snapshotter) TakeSnapshotFS() (string, []string, []string, error) {

@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	units "github.com/docker/go-units"
@@ -32,6 +33,32 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
+
+// Defaults for the SnapshotMetadataRewrite hint. Overridable with
+// KANIKO_LAYER_HINTS_THRESHOLD (e.g. "5MB") and KANIKO_LAYER_HINTS_COUNT.
+var (
+	metadataRewriteThreshold int64 = 1 << 20
+	metadataRewriteCount           = 1000
+)
+
+func init() {
+	if val := os.Getenv("KANIKO_LAYER_HINTS_THRESHOLD"); val != "" {
+		size, err := units.FromHumanSize(val)
+		if err != nil {
+			logrus.Warnf("ignoring invalid KANIKO_LAYER_HINTS_THRESHOLD %q: %v", val, err)
+		} else {
+			metadataRewriteThreshold = size
+		}
+	}
+	if val := os.Getenv("KANIKO_LAYER_HINTS_COUNT"); val != "" {
+		count, err := strconv.Atoi(val)
+		if err != nil || count < 0 {
+			logrus.Warnf("ignoring invalid KANIKO_LAYER_HINTS_COUNT %q", val)
+		} else {
+			metadataRewriteCount = count
+		}
+	}
+}
 
 type HintSource int
 
@@ -330,6 +357,46 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 			}
 		}
 	}
+}
+
+var metadataRewriteAdvice = advice{
+	SourceRun: "use COPY --chown=... --chmod=... for copied files, or set ownership/permissions when creating them",
+}
+
+func ReportMetadataRewrite(files []string, source HintSource, from string) {
+	if !config.FF.LayerHints || len(files) == 0 {
+		return
+	}
+	origin := ""
+	switch source {
+	case SourceStage:
+		origin = "copied from stage " + from + " "
+	case SourceImage:
+		origin = "copied from image " + from + " "
+	case SourceRemoteAdd:
+		origin = "added from a remote URL "
+	}
+	var bytes int64
+	count := 0
+	common := ""
+	for _, file := range files {
+		fi, err := os.Lstat(file)
+		if err == nil && fi.Mode().IsRegular() {
+			bytes += fi.Size()
+			count++
+			if count == 1 {
+				common = filepath.Dir(file)
+			} else {
+				for common != "/" && !strings.HasPrefix(file, common+"/") {
+					common = filepath.Dir(common)
+				}
+			}
+		}
+	}
+	if count == 0 || (bytes <= metadataRewriteThreshold && count < metadataRewriteCount) {
+		return
+	}
+	hint.Report(hint.SnapshotMetadataRewrite, "%s in %d files under %s %shad their metadata (mode/owner) rewritten, %s", units.HumanSize(float64(bytes)), count, common, origin, metadataRewriteAdvice[source])
 }
 
 func matchDir(file string, r *pathRule) string {

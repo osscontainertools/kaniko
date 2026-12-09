@@ -29,12 +29,13 @@ import (
 type Rule string
 
 const (
-	SnapshotCacheDir     Rule = "SnapshotCacheDir"
-	SnapshotVCSDir       Rule = "SnapshotVCSDir"
-	SnapshotUnchanged    Rule = "SnapshotUnchanged"
-	SnapshotRemovedLater Rule = "SnapshotRemovedLater"
-	RunApkCacheMount     Rule = "RunApkCacheMount"
-	WorkdirIgnored       Rule = "WorkdirIgnored"
+	SnapshotCacheDir        Rule = "SnapshotCacheDir"
+	SnapshotVCSDir          Rule = "SnapshotVCSDir"
+	SnapshotUnchanged       Rule = "SnapshotUnchanged"
+	SnapshotRemovedLater    Rule = "SnapshotRemovedLater"
+	SnapshotMetadataRewrite Rule = "SnapshotMetadataRewrite"
+	RunApkCacheMount        Rule = "RunApkCacheMount"
+	WorkdirIgnored          Rule = "WorkdirIgnored"
 )
 
 var ignoredHints map[Rule]struct{}

@@ -153,6 +153,20 @@ func (l *LayeredMap) Unchanged(files []string) []string {
 	return unchanged
 }
 
+func (l *LayeredMap) MetadataRewritten(files []string) []string {
+	assert.Assert("layeredmap.metadata-rewritten-after-snapshot", len(l.adds) > 0, "LayeredMap.MetadataRewritten called before Snapshot()")
+	added := l.adds[len(l.adds)-1]
+	var rewritten []string
+	for _, f := range files {
+		oldV, ok := l.currentImage[f]
+		newV := added[f]
+		if ok && oldV.Content == newV.Content && oldV.Mode.Type() == newV.Mode.Type() && (oldV.Mode != newV.Mode || oldV.UID != newV.UID || oldV.GID != newV.GID) {
+			rewritten = append(rewritten, f)
+		}
+	}
+	return rewritten
+}
+
 // AddDelete will delete the specific files in the current layer.
 func (l *LayeredMap) AddDelete(s string) error {
 	// A layer must exist before files can be deleted.

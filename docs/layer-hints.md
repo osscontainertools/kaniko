@@ -6,6 +6,7 @@
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
+| `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
 
 A hint names the directory and its size, and ends with a fix for how the files got into the layer:
 
@@ -15,11 +16,14 @@ HINT SnapshotCacheDir: 48MB in 1204 files under /root/.cache/pip, use RUN --moun
 HINT SnapshotVCSDir: 3.2MB in 85 files under /app/.git, exclude it in .dockerignore
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
+HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app, use COPY --chown=... --chmod=... for copied files, or set ownership/permissions when creating them
 ```
 
 | Hint | Reported when |
 | --- | --- |
 | `RunApkCacheMount` | `RUN --mount=type=cache,target=/var/cache/apk` while `/etc/apk/cache` does not resolve to the mount, so only the package index is cached |
 | `WorkdirIgnored` | `WORKDIR` is inside a mount point, an `--ignore-path` or `/kaniko`, so files written there are not added to the image |
+
+`SnapshotMetadataRewrite` reports once the rewritten files exceed 1 MiB or reach 1000 files. Tune the cutoffs with `KANIKO_LAYER_HINTS_THRESHOLD` (for example `5MB`) and `KANIKO_LAYER_HINTS_COUNT`.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).
