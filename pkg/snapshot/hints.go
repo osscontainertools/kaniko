@@ -27,6 +27,7 @@ import (
 	units "github.com/docker/go-units"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/sirupsen/logrus"
 )
 
 type HintSource int
@@ -92,6 +93,14 @@ var (
 		SourceRun:       "set ARG PYTHONDONTWRITEBYTECODE=1",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
+	sensitiveAdvice = advice{
+		SourceUnknown:   "use RUN --mount=type=secret or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore or provide it with RUN --mount=type=secret",
+		SourceStage:     "leave it out of the copy and use RUN --mount=type=secret",
+		SourceImage:     "leave it out of the copy and use RUN --mount=type=secret",
+		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
 )
 
 // anchored rules match from the filesystem root, the others under any directory.
@@ -136,6 +145,20 @@ var pathRules = []pathRule{
 	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
 }
 
+var sensitivePaths = []string{
+	"/.pypirc",
+	"/.netrc",
+	"/.aws/credentials",
+	"/.git-credentials",
+	"/.pgpass",
+	"/.config/gcloud/application_default_credentials.json",
+	"/.ssh/id_rsa",
+	"/.ssh/id_ed25519",
+	"/.ssh/id_ecdsa",
+	"/.cargo/credentials.toml",
+	"/.gem/credentials",
+}
+
 type ruleUsage struct {
 	dirs  map[string]bool
 	bytes int64
@@ -170,6 +193,16 @@ func ReportHints(files []string, source HintSource, from string) {
 					u.dirs[dir] = true
 					u.bytes += fi.Size()
 					u.files++
+				}
+			}
+		}
+		for _, p := range sensitivePaths {
+			if strings.HasSuffix(file, p) {
+				fi, err := os.Lstat(file)
+				if err != nil {
+					logrus.Debugf("Checking %s for hints: %v", file, err)
+				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
+					hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
 				}
 			}
 		}

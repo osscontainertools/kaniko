@@ -36,3 +36,10 @@ RUN mkdir -p \
         /app/b/__pycache__ \
         /.pytest_cache \
     ; do echo cache > "$d/index"; done
+
+# Credential files, including a zero-byte one that must not be reported.
+RUN mkdir -p /root/.aws /root/.ssh \
+    && printf 'git' > /root/.git-credentials \
+    && printf 'aws' > /root/.aws/credentials \
+    && printf 'key' > /root/.ssh/id_rsa \
+    && : > /root/.netrc
