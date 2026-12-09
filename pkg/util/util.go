@@ -19,6 +19,7 @@ package util
 import (
 	"crypto/md5"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -52,18 +53,18 @@ var copyBufPool = sync.Pool{
 	},
 }
 
-type Digest [highwayhash.Size]byte
+type Digest [highwayhash.Size128]byte
 
 func (d Digest) String() string {
 	return hex.EncodeToString(d[:])
 }
 
-// Each snapshot mode fills only the fields it compares. Without
-// FF_KANIKO_SNAPSHOT_FILE_STATE every mode hashes into Content alone.
+// Each snapshot mode fills only the fields it compares, redo mode stores the
+// file size in Content. Without FF_KANIKO_SNAPSHOT_FILE_STATE every mode hashes
+// into Content alone.
 type FileState struct {
 	Content Digest
 	Mtime   int64
-	Size    int64
 	Mode    os.FileMode
 	UID     uint32
 	GID     uint32
@@ -71,14 +72,14 @@ type FileState struct {
 
 // MtimeHasher and RedoHasher sum md5 into Content with h.Sum(s.Content[:0]). A
 // larger sum would reallocate and leave it zero, so every file would hash the same.
-var _ [highwayhash.Size - md5.Size]byte
+var _ [highwayhash.Size128 - md5.Size]byte
 
 // Hasher returns a hash function, used in snapshotting to determine if a file has changed
 func Hasher() func(string) (FileState, error) {
 	key := make([]byte, highwayhash.Size)
 	hasher := func(p string) (FileState, error) {
 		var s FileState
-		h, _ := highwayhash.New(key)
+		h, _ := highwayhash.New128(key)
 		fi, err := os.Lstat(p)
 		if err != nil {
 			return s, err
@@ -220,7 +221,7 @@ func RedoHasher() func(string) (FileState, error) {
 		if config.FF.SnapshotFileState {
 			s.Mode = fi.Mode()
 			s.Mtime = fi.ModTime().UnixNano()
-			s.Size = fi.Size()
+			binary.LittleEndian.PutUint64(s.Content[:8], uint64(fi.Size()))
 			s.UID = fi.Sys().(*syscall.Stat_t).Uid
 			s.GID = fi.Sys().(*syscall.Stat_t).Gid
 		} else {
