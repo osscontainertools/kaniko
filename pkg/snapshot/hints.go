@@ -34,8 +34,6 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// Defaults for the SnapshotMetadataRewrite hint. Overridable with
-// KANIKO_LAYER_HINTS_THRESHOLD (e.g. "5MB") and KANIKO_LAYER_HINTS_COUNT.
 var (
 	metadataRewriteThreshold int64 = 1 << 20
 	metadataRewriteCount           = 1000

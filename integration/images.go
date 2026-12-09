@@ -691,8 +691,6 @@ var outputChecks = map[string]func(string, []byte) error{
 		if strings.Contains(string(out), "HINT SnapshotSensitiveFile: /root/.netrc") {
 			return fmt.Errorf("zero-byte /root/.netrc must not produce a hint")
 		}
-		// Only the chmod/chown layer rewrites metadata; the content change
-		// must not be reported as a metadata rewrite.
 		if n := strings.Count(string(out), "HINT SnapshotMetadataRewrite:"); n != 1 {
 			return fmt.Errorf("output must contain exactly one SnapshotMetadataRewrite hint, got %d", n)
 		}
