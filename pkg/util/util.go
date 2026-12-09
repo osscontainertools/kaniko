@@ -59,9 +59,7 @@ func (d Digest) String() string {
 	return hex.EncodeToString(d[:])
 }
 
-// Each snapshot mode fills only the fields it compares, redo mode stores the
-// file size in Content. Without FF_KANIKO_SNAPSHOT_FILE_STATE every mode hashes
-// into Content alone.
+// Redo mode stores the file size in Content.
 type FileState struct {
 	Content Digest
 	Mtime   int64
