@@ -2751,7 +2751,7 @@ func storeImage(digest string, img v1.Image) (v1.Image, error) {
 	return stored, nil
 }
 
-func getHasher(snapshotMode string) (func(string) (string, error), error) {
+func getHasher(snapshotMode string) (func(string) (util.Digest, error), error) {
 	switch snapshotMode {
 	case constants.SnapshotModeTime:
 		logrus.Info("Only file modification time will be considered when snapshotting")
