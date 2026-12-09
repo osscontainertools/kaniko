@@ -17,7 +17,9 @@ limitations under the License.
 package snapshot
 
 import (
+	"archive/tar"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -27,6 +29,8 @@ import (
 	units "github.com/docker/go-units"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/osscontainertools/kaniko/pkg/util"
+	"github.com/sirupsen/logrus"
 )
 
 type HintSource int
@@ -229,6 +233,102 @@ func ReportUnchanged(files []string, source HintSource, from string) {
 	}
 	if bytes > 0 {
 		hint.Report(hint.SnapshotUnchanged, "%s in %d files under %s %sare identical to the files already there, %s", units.HumanSize(float64(bytes)), count, common, origin, unchangedAdvice[source])
+	}
+}
+
+type LayerOrigin struct {
+	Source HintSource
+	From   string
+	Line   int
+}
+
+var removedLaterAdvice = advice{
+	SourceUnknown:   "remove %[1]s in the command that adds %[1]s",
+	SourceContext:   "use RUN --mount=type=bind if only one RUN needs %[1]s, or exclude %[1]s in .dockerignore",
+	SourceStage:     "use RUN --mount=type=bind,from=<stage> or remove %[1]s in that stage",
+	SourceImage:     "use RUN --mount=type=bind,from=<image> instead of copying %[1]s",
+	SourceRun:       "remove %[1]s in the same RUN",
+	SourceRemoteAdd: "download %[1]s in the RUN that uses %[1]s",
+}
+
+var removedLaterArchiveAdvice = advice{
+	SourceContext:   "use ADD to unpack %[1]s, or RUN --mount=type=bind",
+	SourceRemoteAdd: "use ADD --unpack or download %[1]s in the RUN that uses %[1]s",
+}
+
+func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOrigin) {
+	tars := slices.SortedFunc(maps.Keys(removed), func(a, b string) int {
+		return origins[a].Line - origins[b].Line
+	})
+	for _, tarPath := range tars {
+		o, ok := origins[tarPath]
+		if ok {
+			wanted := map[string]string{}
+			for _, file := range removed[tarPath] {
+				wanted[strings.TrimLeft(strings.TrimPrefix(file, config.RootDir), "/")] = file
+			}
+			sniff := o.Source == SourceContext || o.Source == SourceRemoteAdd
+			var size int64
+			count := 0
+			archives := 0
+			common := ""
+			first := ""
+			f, err := os.Open(tarPath)
+			if err != nil {
+				logrus.Debugf("Reading layer %s for hints: %v", tarPath, err)
+			} else {
+				tr := tar.NewReader(f)
+				for {
+					hdr, err := tr.Next()
+					if err != nil {
+						if err != io.EOF {
+							logrus.Debugf("Reading layer %s for hints: %v", tarPath, err)
+						}
+						break
+					}
+					file, found := wanted[hdr.Name]
+					if found && hdr.Typeflag == tar.TypeReg {
+						size += hdr.Size
+						count++
+						if sniff && util.IsTarArchive(tr) {
+							archives++
+						}
+						if count == 1 {
+							first = file
+							common = filepath.Dir(file)
+						} else {
+							for common != "/" && !strings.HasPrefix(file, common+"/") {
+								common = filepath.Dir(common)
+							}
+						}
+					}
+				}
+				f.Close()
+			}
+			if size > 0 {
+				origin := "added"
+				switch o.Source {
+				case SourceStage:
+					origin = "copied from stage " + o.From
+				case SourceImage:
+					origin = "copied from image " + o.From
+				case SourceRemoteAdd:
+					origin = "downloaded"
+				}
+				if o.Line > 0 {
+					origin += fmt.Sprintf(" on line %d", o.Line)
+				}
+				fix := removedLaterAdvice[o.Source]
+				if archives == count && removedLaterArchiveAdvice[o.Source] != "" {
+					fix = removedLaterArchiveAdvice[o.Source]
+				}
+				if count == 1 {
+					hint.Report(hint.SnapshotRemovedLater, "%s in %s %s is deleted again and still takes space in the image, %s", units.HumanSize(float64(size)), first, origin, fmt.Sprintf(fix, "it"))
+				} else {
+					hint.Report(hint.SnapshotRemovedLater, "%s in %d files under %s %s are deleted again and still take space in the image, %s", units.HumanSize(float64(size)), count, common, origin, fmt.Sprintf(fix, "them"))
+				}
+			}
+		}
 	}
 }
 
