@@ -680,9 +680,7 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotSensitiveFile: /root/.git-credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.ssh/id_rsa, use RUN --mount=type=secret or remove it in the same RUN",
-			"HINT SnapshotMetadataRewrite:",
-			"in 1 files under /app had their metadata (mode/owner) rewritten",
-			"use COPY --chown=... --chmod=... for copied files, or set ownership/permissions when creating them",
+			"HINT SnapshotMetadataRewrite: 2.097MB in /app/metadata-rewrite.bin added on line 46 had its metadata (mode/owner) rewritten, set ownership and permissions in the RUN that creates it",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
