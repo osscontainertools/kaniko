@@ -109,6 +109,7 @@ type FeatureFlags struct {
 	SkipRelabelRecompress          bool
 	SkipUnsetBuildArgs             bool
 	SkipWriteWhiteouts             bool
+	SnapshotFileState              bool
 	SnapshotTrackCachedLayers      bool
 	SnapshotVolumes                bool
 	StrictWhiteouts                bool
@@ -237,6 +238,7 @@ func InitFeatureFlags() {
 		SkipRelabelRecompress:          featureFlag("FF_KANIKO_SKIP_RELABEL_RECOMPRESS", true),
 		SkipUnsetBuildArgs:             featureFlag("FF_KANIKO_SKIP_UNSET_BUILD_ARGS", false),
 		SkipWriteWhiteouts:             featureFlag("FF_KANIKO_SKIP_WRITE_WHITEOUTS", true),
+		SnapshotFileState:              featureFlag("FF_KANIKO_SNAPSHOT_FILE_STATE", false),
 		SnapshotTrackCachedLayers:      featureFlag("FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS", false),
 		SnapshotVolumes:                featureFlag("FF_KANIKO_SNAPSHOT_VOLUMES", false),
 		StrictWhiteouts:                featureFlag("FF_KANIKO_STRICT_WHITEOUTS", false),
