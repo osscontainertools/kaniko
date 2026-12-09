@@ -52,14 +52,25 @@ var copyBufPool = sync.Pool{
 	},
 }
 
+type Digest [highwayhash.Size]byte
+
+// MtimeHasher and RedoHasher sum md5 into a Digest with h.Sum(d[:0]). A larger
+// sum would reallocate and leave d zero, so every file would hash the same.
+var _ [highwayhash.Size - md5.Size]byte
+
+func (d Digest) String() string {
+	return hex.EncodeToString(d[:])
+}
+
 // Hasher returns a hash function, used in snapshotting to determine if a file has changed
-func Hasher() func(string) (string, error) {
+func Hasher() func(string) (Digest, error) {
 	key := make([]byte, highwayhash.Size)
-	hasher := func(p string) (string, error) {
+	hasher := func(p string) (Digest, error) {
+		var d Digest
 		h, _ := highwayhash.New(key)
 		fi, err := os.Lstat(p)
 		if err != nil {
-			return "", err
+			return d, err
 		}
 		h.Write([]byte(fi.Mode().String()))
 		h.Write([]byte(fi.ModTime().String()))
@@ -75,7 +86,7 @@ func Hasher() func(string) (string, error) {
 			}
 			f, err := FSys.Open(p)
 			if err != nil {
-				return "", err
+				return d, err
 			}
 			defer f.Close()
 			buf := copyBufPool.Get().(*[]byte)
@@ -83,19 +94,20 @@ func Hasher() func(string) (string, error) {
 			// hide f's WriterTo, otherwise CopyBuffer ignores buf
 			n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf)
 			if err != nil {
-				return "", err
+				return d, err
 			}
 			timing.BytesHashed.Add(n)
 		} else if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
 			linkPath, err := os.Readlink(p)
 			if err != nil {
-				return "", err
+				return d, err
 			}
 			h.Write([]byte(linkPath))
 		}
 
 		timing.FilesHashed.Add(1)
-		return hex.EncodeToString(h.Sum(nil)), nil
+		h.Sum(d[:0])
+		return d, nil
 	}
 	return hasher
 }
@@ -150,28 +162,31 @@ func CacheHasher() func(string) (string, error) {
 
 // MtimeHasher returns a hash function, which only looks at mtime to determine if a file has changed.
 // Note that the mtime can lag, so it's possible that a file will have changed but the mtime may look the same.
-func MtimeHasher() func(string) (string, error) {
-	hasher := func(p string) (string, error) {
+func MtimeHasher() func(string) (Digest, error) {
+	hasher := func(p string) (Digest, error) {
+		var d Digest
 		h := md5.New()
 		fi, err := os.Lstat(p)
 		if err != nil {
-			return "", err
+			return d, err
 		}
 		h.Write([]byte(fi.ModTime().String()))
 		timing.FilesHashed.Add(1)
-		return hex.EncodeToString(h.Sum(nil)), nil
+		h.Sum(d[:0])
+		return d, nil
 	}
 	return hasher
 }
 
 // RedoHasher returns a hash function, which looks at mtime, size, filemode, owner uid and gid
 // Note that the mtime can lag, so it's possible that a file will have changed but the mtime may look the same.
-func RedoHasher() func(string) (string, error) {
-	hasher := func(p string) (string, error) {
+func RedoHasher() func(string) (Digest, error) {
+	hasher := func(p string) (Digest, error) {
+		var d Digest
 		h := md5.New()
 		fi, err := os.Lstat(p)
 		if err != nil {
-			return "", err
+			return d, err
 		}
 
 		if logrus.IsLevelEnabled(logrus.DebugLevel) {
@@ -189,7 +204,8 @@ func RedoHasher() func(string) (string, error) {
 		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
 
 		timing.FilesHashed.Add(1)
-		return hex.EncodeToString(h.Sum(nil)), nil
+		h.Sum(d[:0])
+		return d, nil
 	}
 	return hasher
 }
