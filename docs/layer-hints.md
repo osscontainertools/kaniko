@@ -18,7 +18,7 @@ HINT SnapshotVCSDir: 3.2MB in 85 files under /app/.git, exclude it in .dockerign
 HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
-HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app, use COPY --chown=... --chmod=... for copied files, or set ownership/permissions when creating them
+HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app had their metadata (mode/owner) rewritten, use COPY --chown=... --chmod=... for copied files, or set ownership/permissions when creating them
 ```
 
 | Hint | Reported when |
@@ -28,6 +28,6 @@ HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app, use COPY --chown=..
 | `EnvSecret` | `ENV` sets a value that contains a random-looking token in a known format, such as `ghp_`, `glpat-` or `npm_` tokens, the password in a `scheme://user:password@host` URL, or a PEM private key, so the token is stored in the image config |
 | `ArgSecret` | `ARG` resolves, from its default or a `--build-arg`, to a value that contains such a token. docker stores ARG values in the image history, and so does kaniko for a literal default when `--single-snapshot` makes the ARG the snapshotted command |
 
-`SnapshotMetadataRewrite` reports once the rewritten files exceed 1 MiB or reach 1000 files. Tune the cutoffs with `KANIKO_LAYER_HINTS_THRESHOLD` (for example `5MB`) and `KANIKO_LAYER_HINTS_COUNT`.
+`SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). It reports once the rewritten files exceed 1 MiB or reach 1000 files. Tune the cutoffs with `KANIKO_LAYER_HINTS_THRESHOLD` (for example `5MB`) and `KANIKO_LAYER_HINTS_COUNT`.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).
