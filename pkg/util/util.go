@@ -54,7 +54,8 @@ var copyBufPool = sync.Pool{
 
 type Digest [highwayhash.Size]byte
 
-// fails to compile if an md5 sum does not fit into a Digest
+// MtimeHasher and RedoHasher sum md5 into a Digest with h.Sum(d[:0]). A larger
+// sum would reallocate and leave d zero, so every file would hash the same.
 var _ [highwayhash.Size - md5.Size]byte
 
 func (d Digest) String() string {
