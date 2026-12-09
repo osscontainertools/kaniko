@@ -62,6 +62,10 @@ func (f *fakeSnapShotter) RemovedLater() map[string][]string {
 	return nil
 }
 
+func (f *fakeSnapShotter) MetadataRewritten(_ []string) []string {
+	return nil
+}
+
 func (f *fakeSnapShotter) Reset() {}
 
 type MockDockerCommand struct {

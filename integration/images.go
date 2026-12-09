@@ -680,6 +680,9 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotSensitiveFile: /root/.git-credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.ssh/id_rsa, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotMetadataRewrite:",
+			"in 1 files under /app had their metadata (mode/owner) rewritten",
+			"use COPY --chown=... --chmod=... for copied files, or set ownership/permissions when creating them",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
@@ -687,6 +690,11 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		if strings.Contains(string(out), "HINT SnapshotSensitiveFile: /root/.netrc") {
 			return fmt.Errorf("zero-byte /root/.netrc must not produce a hint")
+		}
+		// Only the chmod/chown layer rewrites metadata; the content change
+		// must not be reported as a metadata rewrite.
+		if n := strings.Count(string(out), "HINT SnapshotMetadataRewrite:"); n != 1 {
+			return fmt.Errorf("output must contain exactly one SnapshotMetadataRewrite hint, got %d", n)
 		}
 		return nil
 	},
