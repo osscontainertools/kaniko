@@ -168,7 +168,7 @@ func (s *Snapshotter) RemovedLater() map[string][]string {
 	return s.l.RemovedLater()
 }
 
-func (s *Snapshotter) MetadataRewritten(files []string) []string {
+func (s *Snapshotter) MetadataRewritten(files []string) map[string]Rewritten {
 	return s.l.MetadataRewritten(files)
 }
 

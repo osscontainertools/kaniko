@@ -24,7 +24,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	units "github.com/docker/go-units"
@@ -33,30 +32,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
-
-var (
-	metadataRewriteThreshold int64 = 1 << 20
-	metadataRewriteCount           = 1000
-)
-
-func init() {
-	if val := os.Getenv("KANIKO_LAYER_HINTS_THRESHOLD"); val != "" {
-		size, err := units.FromHumanSize(val)
-		if err != nil {
-			logrus.Warnf("ignoring invalid KANIKO_LAYER_HINTS_THRESHOLD %q: %v", val, err)
-		} else {
-			metadataRewriteThreshold = size
-		}
-	}
-	if val := os.Getenv("KANIKO_LAYER_HINTS_COUNT"); val != "" {
-		count, err := strconv.Atoi(val)
-		if err != nil || count < 0 {
-			logrus.Warnf("ignoring invalid KANIKO_LAYER_HINTS_COUNT %q", val)
-		} else {
-			metadataRewriteCount = count
-		}
-	}
-}
 
 type HintSource int
 
@@ -331,18 +306,7 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 				f.Close()
 			}
 			if size > 0 {
-				origin := "added"
-				switch o.Source {
-				case SourceStage:
-					origin = "copied from stage " + o.From
-				case SourceImage:
-					origin = "copied from image " + o.From
-				case SourceRemoteAdd:
-					origin = "downloaded"
-				}
-				if o.Line > 0 {
-					origin += fmt.Sprintf(" on line %d", o.Line)
-				}
+				origin := originText(o)
 				fix := removedLaterAdvice[o.Source]
 				if archives == count && removedLaterArchiveAdvice[o.Source] != "" {
 					fix = removedLaterArchiveAdvice[o.Source]
@@ -357,44 +321,74 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 	}
 }
 
-var metadataRewriteAdvice = advice{
-	SourceRun: "use COPY --chown=... --chmod=... for copied files, or set ownership/permissions when creating them",
+func originText(o LayerOrigin) string {
+	origin := "added"
+	switch o.Source {
+	case SourceStage:
+		origin = "copied from stage " + o.From
+	case SourceImage:
+		origin = "copied from image " + o.From
+	case SourceRemoteAdd:
+		origin = "downloaded"
+	}
+	if o.Line > 0 {
+		origin += fmt.Sprintf(" on line %d", o.Line)
+	}
+	return origin
 }
 
-func ReportMetadataRewrite(files []string, source HintSource, from string) {
-	if !config.FF.LayerHints || len(files) == 0 {
-		return
-	}
-	origin := ""
-	switch source {
-	case SourceStage:
-		origin = "copied from stage " + from + " "
-	case SourceImage:
-		origin = "copied from image " + from + " "
-	case SourceRemoteAdd:
-		origin = "added from a remote URL "
-	}
-	var bytes int64
-	count := 0
-	common := ""
-	for _, file := range files {
-		fi, err := os.Lstat(file)
-		if err == nil && fi.Mode().IsRegular() {
-			bytes += fi.Size()
-			count++
-			if count == 1 {
-				common = filepath.Dir(file)
-			} else {
-				for common != "/" && !strings.HasPrefix(file, common+"/") {
-					common = filepath.Dir(common)
+var metadataRewriteAdvice = advice{
+	SourceUnknown:   "set ownership and permissions in the command that adds %[1]s",
+	SourceContext:   "use COPY --chown and --chmod",
+	SourceStage:     "use COPY --chown and --chmod",
+	SourceImage:     "use COPY --chown and --chmod",
+	SourceRun:       "set ownership and permissions in the RUN that creates %[1]s",
+	SourceRemoteAdd: "use ADD --chown and --chmod",
+}
+
+var metadataRewritePartialAdvice = advice{
+	SourceContext: "set the mode in the build context, or COPY %[1]s on its own with --chown and --chmod",
+	SourceStage:   "set ownership and permissions in that stage, or COPY %[1]s on its own with --chown and --chmod",
+	SourceImage:   "COPY %[1]s on its own with --chown and --chmod",
+}
+
+func ReportMetadataRewrite(rewritten map[string]Rewritten, origins map[string]LayerOrigin) {
+	tars := slices.SortedFunc(maps.Keys(rewritten), func(a, b string) int {
+		return origins[a].Line - origins[b].Line
+	})
+	for _, tarPath := range tars {
+		o, ok := origins[tarPath]
+		if ok {
+			var size int64
+			count := 0
+			common := ""
+			first := ""
+			for _, file := range rewritten[tarPath].Files {
+				fi, err := os.Lstat(file)
+				if err == nil && fi.Mode().IsRegular() {
+					size += fi.Size()
+					count++
+					if count == 1 {
+						first = file
+						common = filepath.Dir(file)
+					} else {
+						for common != "/" && !strings.HasPrefix(file, common+"/") {
+							common = filepath.Dir(common)
+						}
+					}
 				}
+			}
+			fix := metadataRewriteAdvice[o.Source]
+			if !rewritten[tarPath].AllOfLayer && metadataRewritePartialAdvice[o.Source] != "" {
+				fix = metadataRewritePartialAdvice[o.Source]
+			}
+			if count == 1 {
+				hint.Report(hint.SnapshotMetadataRewrite, "%s in %s %s had its metadata (mode/owner) rewritten, %s", units.HumanSize(float64(size)), first, originText(o), fmt.Sprintf(fix, "it"))
+			} else if count > 1 {
+				hint.Report(hint.SnapshotMetadataRewrite, "%s in %d files under %s %s had their metadata (mode/owner) rewritten, %s", units.HumanSize(float64(size)), count, common, originText(o), fmt.Sprintf(fix, "them"))
 			}
 		}
 	}
-	if count == 0 || (bytes <= metadataRewriteThreshold && count < metadataRewriteCount) {
-		return
-	}
-	hint.Report(hint.SnapshotMetadataRewrite, "%s in %d files under %s %shad their metadata (mode/owner) rewritten, %s", units.HumanSize(float64(bytes)), count, common, origin, metadataRewriteAdvice[source])
 }
 
 func matchDir(file string, r *pathRule) string {

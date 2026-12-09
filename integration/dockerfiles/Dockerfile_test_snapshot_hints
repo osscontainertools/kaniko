@@ -39,4 +39,4 @@ RUN mkdir -p \
 RUN mkdir -p /app && dd if=/dev/zero of=/app/metadata-rewrite.bin bs=1M count=2
 RUN mkdir -p /srv && dd if=/dev/zero of=/srv/content-change.bin bs=1M count=2
 RUN echo x >> /srv/content-change.bin
-RUN chmod 600 /app/metadata-rewrite.bin && chown 1000:1000 /app/metadata-rewrite.bin
+RUN chmod 600 /app/metadata-rewrite.bin /etc/debian_version && chown 1000:1000 /app/metadata-rewrite.bin
