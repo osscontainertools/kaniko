@@ -50,6 +50,7 @@ FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
 FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
+FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_UNPACK_XZ=true
@@ -659,6 +660,13 @@ Becomes default in `v1.30.0`.
 When kaniko extracts a cached layer it applies the layer's whiteouts by deleting the target files, but it also writes the `.wh.<name>` marker files onto the working filesystem. With `--cache-copy-layers` a later cross-stage `COPY --from=<stage>` copies such a marker verbatim and commits it as a real whiteout, so a cache-hit build deletes a file that the cache-miss build kept.
 Set this flag to `true` to skip writing the marker files, the deletion alone already applies the whiteout. Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_SNAPSHOT_FILE_STATE`
+
+After each `RUN`, kaniko formats every file's metadata as text and hashes it to find what changed.
+Set this flag to `true` to compare the metadata directly.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS`
 

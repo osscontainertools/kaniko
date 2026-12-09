@@ -58,7 +58,8 @@ func (d Digest) String() string {
 	return hex.EncodeToString(d[:])
 }
 
-// Each snapshot mode fills only the fields it compares.
+// Each snapshot mode fills only the fields it compares. Without
+// FF_KANIKO_SNAPSHOT_FILE_STATE every mode hashes into Content alone.
 type FileState struct {
 	Content Digest
 	Mtime   int64
@@ -67,6 +68,10 @@ type FileState struct {
 	UID     uint32
 	GID     uint32
 }
+
+// MtimeHasher and RedoHasher sum md5 into Content with h.Sum(s.Content[:0]). A
+// larger sum would reallocate and leave it zero, so every file would hash the same.
+var _ [highwayhash.Size - md5.Size]byte
 
 // Hasher returns a hash function, used in snapshotting to determine if a file has changed
 func Hasher() func(string) (FileState, error) {
@@ -78,10 +83,19 @@ func Hasher() func(string) (FileState, error) {
 		if err != nil {
 			return s, err
 		}
-		s.Mode = fi.Mode()
-		s.Mtime = fi.ModTime().UnixNano()
-		s.UID = fi.Sys().(*syscall.Stat_t).Uid
-		s.GID = fi.Sys().(*syscall.Stat_t).Gid
+		if config.FF.SnapshotFileState {
+			s.Mode = fi.Mode()
+			s.Mtime = fi.ModTime().UnixNano()
+			s.UID = fi.Sys().(*syscall.Stat_t).Uid
+			s.GID = fi.Sys().(*syscall.Stat_t).Gid
+		} else {
+			h.Write([]byte(fi.Mode().String()))
+			h.Write([]byte(fi.ModTime().String()))
+
+			h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Uid), 36)))
+			h.Write([]byte(","))
+			h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
+		}
 
 		if fi.Mode().IsRegular() {
 			capability, _ := Lgetxattr(p, "security.capability")
@@ -173,7 +187,13 @@ func MtimeHasher() func(string) (FileState, error) {
 		if err != nil {
 			return s, err
 		}
-		s.Mtime = fi.ModTime().UnixNano()
+		if config.FF.SnapshotFileState {
+			s.Mtime = fi.ModTime().UnixNano()
+		} else {
+			h := md5.New()
+			h.Write([]byte(fi.ModTime().String()))
+			h.Sum(s.Content[:0])
+		}
 		timing.FilesHashed.Add(1)
 		return s, nil
 	}
@@ -197,11 +217,22 @@ func RedoHasher() func(string) (FileState, error) {
 				[]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
 		}
 
-		s.Mode = fi.Mode()
-		s.Mtime = fi.ModTime().UnixNano()
-		s.Size = fi.Size()
-		s.UID = fi.Sys().(*syscall.Stat_t).Uid
-		s.GID = fi.Sys().(*syscall.Stat_t).Gid
+		if config.FF.SnapshotFileState {
+			s.Mode = fi.Mode()
+			s.Mtime = fi.ModTime().UnixNano()
+			s.Size = fi.Size()
+			s.UID = fi.Sys().(*syscall.Stat_t).Uid
+			s.GID = fi.Sys().(*syscall.Stat_t).Gid
+		} else {
+			h := md5.New()
+			h.Write([]byte(fi.Mode().String()))
+			h.Write([]byte(fi.ModTime().String()))
+			h.Write([]byte(strconv.FormatInt(fi.Size(), 16)))
+			h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Uid), 36)))
+			h.Write([]byte(","))
+			h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
+			h.Sum(s.Content[:0])
+		}
 
 		timing.FilesHashed.Add(1)
 		return s, nil
