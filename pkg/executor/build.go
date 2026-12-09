@@ -86,6 +86,7 @@ type snapShotter interface {
 	TakeSnapshotDeleted([]string, map[string]struct{}) (string, []string, []string, error)
 	Unchanged([]string) []string
 	RemovedLater() map[string][]string
+	MetadataRewritten([]string) map[string]snapshot.Rewritten
 	Reset()
 }
 
@@ -945,6 +946,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			snapshot.ReportHints(added, source, from)
 			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage || source == snapshot.SourceRemoteAdd) {
 				snapshot.ReportUnchanged(snapshotter.Unchanged(added), source, from)
+			}
+			if config.FF.LayerHints && config.FF.SnapshotFileState && opts.SnapshotMode == constants.SnapshotModeFull && source == snapshot.SourceRun {
+				snapshot.ReportMetadataRewrite(snapshotter.MetadataRewritten(added), origins)
 			}
 			if config.FF.LayerHints {
 				snapshot.ReportRemovedLater(snapshotter.RemovedLater(), origins)

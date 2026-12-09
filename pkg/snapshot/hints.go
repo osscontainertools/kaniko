@@ -306,18 +306,7 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 				f.Close()
 			}
 			if size > 0 {
-				origin := "added"
-				switch o.Source {
-				case SourceStage:
-					origin = "copied from stage " + o.From
-				case SourceImage:
-					origin = "copied from image " + o.From
-				case SourceRemoteAdd:
-					origin = "downloaded"
-				}
-				if o.Line > 0 {
-					origin += fmt.Sprintf(" on line %d", o.Line)
-				}
+				origin := originText(o)
 				fix := removedLaterAdvice[o.Source]
 				if archives == count && removedLaterArchiveAdvice[o.Source] != "" {
 					fix = removedLaterArchiveAdvice[o.Source]
@@ -327,6 +316,76 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 				} else {
 					hint.Report(hint.SnapshotRemovedLater, "%s in %d files under %s %s are deleted again and still take space in the image, %s", units.HumanSize(float64(size)), count, common, origin, fmt.Sprintf(fix, "them"))
 				}
+			}
+		}
+	}
+}
+
+func originText(o LayerOrigin) string {
+	origin := "added"
+	switch o.Source {
+	case SourceStage:
+		origin = "copied from stage " + o.From
+	case SourceImage:
+		origin = "copied from image " + o.From
+	case SourceRemoteAdd:
+		origin = "downloaded"
+	}
+	if o.Line > 0 {
+		origin += fmt.Sprintf(" on line %d", o.Line)
+	}
+	return origin
+}
+
+var metadataRewriteAdvice = advice{
+	SourceUnknown:   "set ownership and permissions in the command that adds %[1]s",
+	SourceContext:   "use COPY --chown and --chmod",
+	SourceStage:     "use COPY --chown and --chmod",
+	SourceImage:     "use COPY --chown and --chmod",
+	SourceRun:       "set ownership and permissions in the RUN that creates %[1]s",
+	SourceRemoteAdd: "use ADD --chown and --chmod",
+}
+
+var metadataRewritePartialAdvice = advice{
+	SourceContext: "set the mode in the build context, or COPY %[1]s on its own with --chown and --chmod",
+	SourceStage:   "set ownership and permissions in that stage, or COPY %[1]s on its own with --chown and --chmod",
+	SourceImage:   "COPY %[1]s on its own with --chown and --chmod",
+}
+
+func ReportMetadataRewrite(rewritten map[string]Rewritten, origins map[string]LayerOrigin) {
+	tars := slices.SortedFunc(maps.Keys(rewritten), func(a, b string) int {
+		return origins[a].Line - origins[b].Line
+	})
+	for _, tarPath := range tars {
+		o, ok := origins[tarPath]
+		if ok {
+			var size int64
+			count := 0
+			common := ""
+			first := ""
+			for _, file := range rewritten[tarPath].Files {
+				fi, err := os.Lstat(file)
+				if err == nil && fi.Mode().IsRegular() {
+					size += fi.Size()
+					count++
+					if count == 1 {
+						first = file
+						common = filepath.Dir(file)
+					} else {
+						for common != "/" && !strings.HasPrefix(file, common+"/") {
+							common = filepath.Dir(common)
+						}
+					}
+				}
+			}
+			fix := metadataRewriteAdvice[o.Source]
+			if !rewritten[tarPath].AllOfLayer && metadataRewritePartialAdvice[o.Source] != "" {
+				fix = metadataRewritePartialAdvice[o.Source]
+			}
+			if count == 1 {
+				hint.Report(hint.SnapshotMetadataRewrite, "%s in %s %s had its metadata (mode/owner) rewritten, %s", units.HumanSize(float64(size)), first, originText(o), fmt.Sprintf(fix, "it"))
+			} else if count > 1 {
+				hint.Report(hint.SnapshotMetadataRewrite, "%s in %d files under %s %s had their metadata (mode/owner) rewritten, %s", units.HumanSize(float64(size)), count, common, originText(o), fmt.Sprintf(fix, "them"))
 			}
 		}
 	}

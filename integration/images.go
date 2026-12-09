@@ -676,10 +676,14 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/composer, use RUN --mount=type=cache or remove it in the same RUN",
 			"HINT SnapshotCacheDir: 12B in 2 files under 2 __pycache__ directories in /app, set ARG PYTHONDONTWRITEBYTECODE=1",
 			"HINT SnapshotCacheDir: 6B in 1 files under /.pytest_cache, remove it in the same RUN or build it in a separate stage",
+			"HINT SnapshotMetadataRewrite: 2.097MB in /app/metadata-rewrite.bin added on line 39 had its metadata (mode/owner) rewritten, set ownership and permissions in the RUN that creates it",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
 			}
+		}
+		if n := strings.Count(string(out), "HINT SnapshotMetadataRewrite:"); n != 1 {
+			return fmt.Errorf("output must contain exactly one SnapshotMetadataRewrite hint, got %d", n)
 		}
 		return nil
 	},

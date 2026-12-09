@@ -59,14 +59,18 @@ func (l *LayeredMap) Snapshot(tar string) {
 func (l *LayeredMap) RemovedLater() map[string][]string {
 	assert.Assert("layeredmap.removedlater-after-snapshot", len(l.deletes) > 0, "LayeredMap.RemovedLater called before Snapshot()")
 	current := len(l.deletes) - 1
-	open := maps.Clone(l.deletes[current])
-	removed := map[string][]string{}
+	return l.addedBy(maps.Clone(l.deletes[current]), current)
+}
+
+// Consumes open.
+func (l *LayeredMap) addedBy(open map[string]struct{}, current int) map[string][]string {
+	added := map[string][]string{}
 	for i := current - 1; i >= 0 && len(open) > 0; i-- {
 		if len(l.adds[i]) < len(open) {
 			for f := range l.adds[i] {
 				_, ok := open[f]
 				if ok {
-					removed[l.tars[i]] = append(removed[l.tars[i]], f)
+					added[l.tars[i]] = append(added[l.tars[i]], f)
 					delete(open, f)
 				}
 			}
@@ -74,13 +78,13 @@ func (l *LayeredMap) RemovedLater() map[string][]string {
 			for f := range open {
 				_, ok := l.adds[i][f]
 				if ok {
-					removed[l.tars[i]] = append(removed[l.tars[i]], f)
+					added[l.tars[i]] = append(added[l.tars[i]], f)
 					delete(open, f)
 				}
 			}
 		}
 	}
-	return removed
+	return added
 }
 
 // getCurrentImage returns the current image by merging the latest
@@ -151,6 +155,33 @@ func (l *LayeredMap) Unchanged(files []string) []string {
 		}
 	}
 	return unchanged
+}
+
+type Rewritten struct {
+	Files      []string
+	AllOfLayer bool
+}
+
+func (l *LayeredMap) MetadataRewritten(files []string) map[string]Rewritten {
+	assert.Assert("layeredmap.metadata-rewritten-after-snapshot", len(l.adds) > 0, "LayeredMap.MetadataRewritten called before Snapshot()")
+	current := len(l.adds) - 1
+	open := map[string]struct{}{}
+	for _, f := range files {
+		oldV, ok := l.currentImage[f]
+		newV := l.adds[current][f]
+		if ok && oldV.Content == newV.Content && oldV.Mode.Type() == newV.Mode.Type() && (oldV.Mode != newV.Mode || oldV.UID != newV.UID || oldV.GID != newV.GID) {
+			open[f] = struct{}{}
+		}
+	}
+	added := l.addedBy(open, current)
+	rewritten := map[string]Rewritten{}
+	for i := 0; i < current; i++ {
+		fs, ok := added[l.tars[i]]
+		if ok {
+			rewritten[l.tars[i]] = Rewritten{Files: fs, AllOfLayer: len(fs) == len(l.adds[i])}
+		}
+	}
+	return rewritten
 }
 
 // AddDelete will delete the specific files in the current layer.
