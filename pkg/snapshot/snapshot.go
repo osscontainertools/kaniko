@@ -132,8 +132,8 @@ func (s *Snapshotter) takeSnapshot(files []string, shdCheckDelete bool, deletedF
 	var filesToWhiteout []string
 	if shdCheckDelete && deletedFiles == nil {
 		assert.Assert("snapshot.takesnapshot.synced", s.synced, "Snapshotter.TakeSnapshot: layered map must be synced with the filesystem before detecting deletes")
-		_, _, deletedFiles, err = util.WalkFS(s.directory, s.l.GetCurrentPaths(), func(_ string) (util.Digest, bool, error) {
-			return util.Digest{}, true, nil
+		_, _, deletedFiles, err = util.WalkFS(s.directory, s.l.GetCurrentPaths(), func(_ string) (util.FileState, bool, error) {
+			return util.FileState{}, true, nil
 		}, 0)
 		if err != nil {
 			return "", nil, nil, err
