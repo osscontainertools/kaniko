@@ -52,9 +52,10 @@ var copyBufPool = sync.Pool{
 	},
 }
 
-// Digest is the snapshot hash of a file. MtimeHasher and RedoHasher fill only
-// the first md5.Size bytes.
 type Digest [highwayhash.Size]byte
+
+// fails to compile if an md5 sum does not fit into a Digest
+var _ [highwayhash.Size - md5.Size]byte
 
 func (d Digest) String() string {
 	return hex.EncodeToString(d[:])
