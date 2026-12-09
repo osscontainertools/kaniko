@@ -49,6 +49,7 @@ FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=true
 FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
 FF_KANIKO_SHALLOW_SUBMODULES=true
+FF_KANIKO_SHARED_LAYER_CACHE=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
@@ -632,6 +633,13 @@ When several stages build on the same remote base image, kaniko downloads that b
 Stored bases stay in `/kaniko/bases` after the build, `--cleanup` does not remove them. A long-lived executor that runs many builds therefore accumulates every base it ever downloaded.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_SHARED_LAYER_CACHE`
+
+When two stages run the same command on the same base, each downloads the cached layer, or the second downloads the layer the first just pushed to the cache. With `FF_KANIKO_DEFER_CACHE_PUSH` that upload may not have landed yet, so the command runs again.
+Set this flag to `true` to store such a layer under `/kaniko/layers` the first time and load it from there afterwards.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SKIP_CACHED_STAGES`
 

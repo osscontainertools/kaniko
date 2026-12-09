@@ -105,6 +105,7 @@ type FeatureFlags struct {
 	ScopedRegistryCertificates     bool
 	ShallowSubmodules              bool
 	SharedBaseCache                bool
+	SharedLayerCache               bool
 	SkipCachedStages               bool
 	SkipRelabelRecompress          bool
 	SkipUnsetBuildArgs             bool
@@ -233,6 +234,7 @@ func InitFeatureFlags() {
 		ScopedRegistryCertificates:     featureFlag("FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES", true),
 		ShallowSubmodules:              featureFlag("FF_KANIKO_SHALLOW_SUBMODULES", false),
 		SharedBaseCache:                featureFlag("FF_KANIKO_SHARED_BASE_CACHE", true),
+		SharedLayerCache:               featureFlag("FF_KANIKO_SHARED_LAYER_CACHE", false),
 		SkipCachedStages:               featureFlag("FF_KANIKO_SKIP_CACHED_STAGES", true),
 		SkipRelabelRecompress:          featureFlag("FF_KANIKO_SKIP_RELABEL_RECOMPRESS", true),
 		SkipUnsetBuildArgs:             featureFlag("FF_KANIKO_SKIP_UNSET_BUILD_ARGS", false),

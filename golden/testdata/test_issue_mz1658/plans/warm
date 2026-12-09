@@ -1,0 +1,36 @@
+FROM busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d AS a
+  FETCH busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
+  UNPACK busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
+RUN echo shared > /shared
+  CACHE HIT: ed6de4645dcd3dec6b4dcb2d74dfb311d377364aa5969a5888c92315f5c6eb60
+  STORE /kaniko/layers/ed6de4645dcd3dec6b4dcb2d74dfb311d377364aa5969a5888c92315f5c6eb60
+RUN echo a > /out
+  CACHE HIT: ba660c9ec6c2faec5f8d465a8fff75c230c30a325c4192fa5f7f715793907bc0
+COPY --link <<EOF /link
+  CACHE HIT: 890a5269aa6ee90019da8883542833d3830ed44eeb36e11fcdede57809dd6e35
+  STORE /kaniko/layers/890a5269aa6ee90019da8883542833d3830ed44eeb36e11fcdede57809dd6e35
+SAVE FILES [/out] /kaniko/deps/0
+CLEAN
+
+FROM busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d AS b
+  FETCH busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
+  UNPACK busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
+RUN echo shared > /shared
+  LOAD /kaniko/layers/ed6de4645dcd3dec6b4dcb2d74dfb311d377364aa5969a5888c92315f5c6eb60
+RUN echo b > /out
+  CACHE HIT: 777656aeb0d85eaa0036b3f918c971fa0736cd4c1ff25daf9aa02304e3f98098
+COPY --link <<EOF /link
+  LOAD /kaniko/layers/890a5269aa6ee90019da8883542833d3830ed44eeb36e11fcdede57809dd6e35
+SAVE FILES [/out] /kaniko/deps/1
+CLEAN
+
+FROM busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
+  FETCH busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
+  UNPACK busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
+COPY --from=a /out /a
+  CACHE REDIRECT MISS: cea085dee0b573f4b141d912fba750b6099f496e9dc157447a30876372d73dfb
+COPY --from=b /out /b
+PUSH [example.com/img:latest]
+  UPLOAD sha256:b05093807bb0294152bb9cf86d64da722732dddaf7f8882fa1f120477dbc4db3
+  UPLOAD COPY --from=a /out /a
+  UPLOAD COPY --from=b /out /b
