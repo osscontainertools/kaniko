@@ -30,6 +30,7 @@ FF_KANIKO_FROM_PREDEFINED_ARGS=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
 FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_IGNORE_CACHE_DIR=true
+FF_KANIKO_INHERIT_COMPRESSION=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
@@ -358,6 +359,13 @@ When a multi-stage build uses `COPY --from=<stage>`, kaniko normally hashes the 
 Set this flag to `true` to add additional cache entries for the shortcuts, currently they do not yet allow optimization.
 Requires `--cache-copy-layers`. Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_INHERIT_COMPRESSION`
+
+Without `--compression`, layers are compressed with gzip, even on a base image whose layers are zstd.
+Set this flag to `true` to compress the layers of a stage with zstd when its base image has zstd layers and the output is OCI. Otherwise gzip stays the default. An explicit `--compression` always wins.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_ISOLATE_CACHE_PUSH`
 

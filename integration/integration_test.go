@@ -2288,6 +2288,30 @@ func TestCompressionLevel(t *testing.T) {
 	}
 }
 
+func TestInheritCompression(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := GetKanikoImage(config.imageRepo, "inherit-compression-base")
+	_, err = buildKanikoImage(t, "testdata", "Dockerfile_test_issue_mz1484", []string{"--build-arg", "BASE=" + config.busyboxBaseImage},
+		[]string{"--image-format=oci", "--compression=zstd"}, base, cwd, "", "")
+	if err != nil {
+		t.Fatalf("building zstd base: %v", err)
+	}
+	child := GetKanikoImage(config.imageRepo, "inherit-compression-child")
+	_, err = buildKanikoImage(t, "testdata", "Dockerfile_test_issue_mz1484", []string{"--build-arg", "BASE=" + base},
+		nil, child, cwd, "", "")
+	if err != nil {
+		t.Fatalf("building on zstd base: %v", err)
+	}
+
+	mediaTypes := manifestMediaTypes(t, child)
+	testutil.CheckDeepEqual(t, ggcrtypes.OCILayerZStd, mediaTypes[len(mediaTypes)-1])
+}
+
 func lastLayerSize(t *testing.T, image string) int64 {
 	t.Helper()
 	img, err := getImage(image)

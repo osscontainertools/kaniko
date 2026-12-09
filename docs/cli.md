@@ -99,7 +99,7 @@ Defaults to `false`. Can also be set via the `KANIKO_CLEANUP` environment variab
 
 ## Flag `--compression`
 
-Use this flag to select the compression algorithm `[gzip, zstd]`. Defaults to `gzip`.
+Use this flag to select the compression algorithm `[gzip, zstd]`. Defaults to `gzip`. With `FF_KANIKO_INHERIT_COMPRESSION`, defaults to `zstd` when the base image has zstd layers and the output is OCI.
 
 ## Flag `--compression-level`
 

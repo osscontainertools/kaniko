@@ -2108,9 +2108,33 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			}
 		}
 
+		stageOpts := opts
+		if config.FF.InheritCompression && opts.Compression == "" && opts.TarPath == "" {
+			outMediaType, err := sb.image.MediaType()
+			if err != nil {
+				return nil, err
+			}
+			if extractMediaTypeVendor(outMediaType) == types.OCIVendorPrefix {
+				baseManifest, err := baseImage.Manifest()
+				if err != nil {
+					return nil, err
+				}
+				// zstd only when consumers of the base already need zstd support
+				baseHasZstd := slices.ContainsFunc(baseManifest.Layers, func(l v1.Descriptor) bool {
+					return layerCompression(l.MediaType) == config.ZStd
+				})
+				if baseHasZstd {
+					logrus.Infof("Compressing layers of stage %d with zstd like its base image", stage.Index)
+					inherited := *opts
+					inherited.Compression = config.ZStd
+					stageOpts = &inherited
+				}
+			}
+		}
+
 		stageArgs[stage.Index] = sb.args
 		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
-		needsRootFS, err := sb.build(*compositeKey, opts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
@@ -2178,11 +2202,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 				}
 				switch {
 				case skipBaseRewrite && config.FF.ReproduciblePreserveFormat:
-					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, opts)...)
+					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, stageOpts)...)
 				case skipBaseRewrite:
 					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index])
 				case config.FF.ReproduciblePreserveFormat:
-					sourceImage, err = mutate.Canonical(sourceImage, getLayerOptionsForImage(outMediaType, opts)...)
+					sourceImage, err = mutate.Canonical(sourceImage, getLayerOptionsForImage(outMediaType, stageOpts)...)
 				default:
 					sourceImage, err = mutate.Canonical(sourceImage)
 				}
