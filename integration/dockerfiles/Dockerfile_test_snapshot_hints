@@ -36,10 +36,7 @@ RUN mkdir -p \
         /app/b/__pycache__ \
         /.pytest_cache \
     ; do echo cache > "$d/index"; done
-# SnapshotMetadataRewrite: a later RUN rewrites only the metadata of a large
-# file, which would otherwise duplicate its contents in a new layer.
 RUN mkdir -p /app && dd if=/dev/zero of=/app/metadata-rewrite.bin bs=1M count=2
-# Changing the contents must not be reported as a metadata rewrite.
 RUN mkdir -p /srv && dd if=/dev/zero of=/srv/content-change.bin bs=1M count=2
 RUN echo x >> /srv/content-change.bin
 RUN chmod 600 /app/metadata-rewrite.bin && chown 1000:1000 /app/metadata-rewrite.bin
