@@ -25,22 +25,22 @@ import (
 )
 
 type LayeredMap struct {
-	adds    []map[string]util.Digest // All layers with added files.
-	deletes []map[string]struct{}    // All layers with deleted files.
+	adds    []map[string]util.FileState // All layers with added files.
+	deletes []map[string]struct{}       // All layers with deleted files.
 
-	currentImage        map[string]util.Digest // All files and hashes in the current image (up to the last layer).
-	isCurrentImageValid bool                   // If the currentImage is not out-of-date.
+	currentImage        map[string]util.FileState // All files and hashes in the current image (up to the last layer).
+	isCurrentImageValid bool                      // If the currentImage is not out-of-date.
 
-	hasher func(string) (util.Digest, error)
+	hasher func(string) (util.FileState, error)
 }
 
 // NewLayeredMap creates a new layered map which keeps track of adds and deletes.
-func NewLayeredMap(h func(string) (util.Digest, error)) *LayeredMap {
+func NewLayeredMap(h func(string) (util.FileState, error)) *LayeredMap {
 	l := LayeredMap{
 		hasher: h,
 	}
 
-	l.currentImage = map[string]util.Digest{}
+	l.currentImage = map[string]util.FileState{}
 	return &l
 }
 
@@ -49,19 +49,19 @@ func (l *LayeredMap) Snapshot() {
 	// Save current state of image
 	l.updateCurrentImage()
 
-	l.adds = append(l.adds, map[string]util.Digest{})
+	l.adds = append(l.adds, map[string]util.FileState{})
 	l.deletes = append(l.deletes, map[string]struct{}{})
 }
 
 // getCurrentImage returns the current image by merging the latest
 // adds and deletes on to the current image (if its not yet valid.)
-func (l *LayeredMap) getCurrentImage() map[string]util.Digest {
+func (l *LayeredMap) getCurrentImage() map[string]util.FileState {
 	if l.isCurrentImageValid || len(l.adds) == 0 {
 		// No layers yet or current image is valid.
 		return l.currentImage
 	}
 
-	current := map[string]util.Digest{}
+	current := map[string]util.FileState{}
 
 	// Copy current image paths/hashes.
 	maps.Copy(current, l.currentImage)
@@ -92,7 +92,7 @@ func (l *LayeredMap) updateCurrentImage() {
 }
 
 // get returns the current hash in the current image `l.currentImage`.
-func (l *LayeredMap) get(s string) (util.Digest, bool) {
+func (l *LayeredMap) get(s string) (util.FileState, bool) {
 	h, ok := l.currentImage[s]
 	return h, ok
 }
@@ -134,7 +134,7 @@ func (l *LayeredMap) AddDelete(s string) error {
 }
 
 // Add will add the specified file s with its hash to the current layer.
-func (l *LayeredMap) Add(s string, hash util.Digest) {
+func (l *LayeredMap) Add(s string, hash util.FileState) {
 	// A layer must exist before files can be added.
 	assert.Assert("layeredmap.add-before-snapshot", len(l.adds) > 0, "LayeredMap.Add called before Snapshot()")
 	l.isCurrentImageValid = false
@@ -146,7 +146,7 @@ func (l *LayeredMap) Add(s string, hash util.Digest) {
 // from the current layered map by its hashing function.
 // If the file does not exist, an error is returned.
 // Returns true if the file is changed.
-func (l *LayeredMap) CheckFileChange(s string) (util.Digest, bool, error) {
+func (l *LayeredMap) CheckFileChange(s string) (util.FileState, bool, error) {
 	t := timing.Start("Hashing files")
 	defer t.End()
 

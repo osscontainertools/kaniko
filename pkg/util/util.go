@@ -54,30 +54,34 @@ var copyBufPool = sync.Pool{
 
 type Digest [highwayhash.Size]byte
 
-// MtimeHasher and RedoHasher sum md5 into a Digest with h.Sum(d[:0]). A larger
-// sum would reallocate and leave d zero, so every file would hash the same.
-var _ [highwayhash.Size - md5.Size]byte
-
 func (d Digest) String() string {
 	return hex.EncodeToString(d[:])
 }
 
+// Each snapshot mode fills only the fields it compares.
+type FileState struct {
+	Content Digest
+	Mtime   int64
+	Size    int64
+	Mode    os.FileMode
+	UID     uint32
+	GID     uint32
+}
+
 // Hasher returns a hash function, used in snapshotting to determine if a file has changed
-func Hasher() func(string) (Digest, error) {
+func Hasher() func(string) (FileState, error) {
 	key := make([]byte, highwayhash.Size)
-	hasher := func(p string) (Digest, error) {
-		var d Digest
+	hasher := func(p string) (FileState, error) {
+		var s FileState
 		h, _ := highwayhash.New(key)
 		fi, err := os.Lstat(p)
 		if err != nil {
-			return d, err
+			return s, err
 		}
-		h.Write([]byte(fi.Mode().String()))
-		h.Write([]byte(fi.ModTime().String()))
-
-		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Uid), 36)))
-		h.Write([]byte(","))
-		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
+		s.Mode = fi.Mode()
+		s.Mtime = fi.ModTime().UnixNano()
+		s.UID = fi.Sys().(*syscall.Stat_t).Uid
+		s.GID = fi.Sys().(*syscall.Stat_t).Gid
 
 		if fi.Mode().IsRegular() {
 			capability, _ := Lgetxattr(p, "security.capability")
@@ -86,7 +90,7 @@ func Hasher() func(string) (Digest, error) {
 			}
 			f, err := FSys.Open(p)
 			if err != nil {
-				return d, err
+				return s, err
 			}
 			defer f.Close()
 			buf := copyBufPool.Get().(*[]byte)
@@ -94,20 +98,20 @@ func Hasher() func(string) (Digest, error) {
 			// hide f's WriterTo, otherwise CopyBuffer ignores buf
 			n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf)
 			if err != nil {
-				return d, err
+				return s, err
 			}
 			timing.BytesHashed.Add(n)
 		} else if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
 			linkPath, err := os.Readlink(p)
 			if err != nil {
-				return d, err
+				return s, err
 			}
 			h.Write([]byte(linkPath))
 		}
 
 		timing.FilesHashed.Add(1)
-		h.Sum(d[:0])
-		return d, nil
+		h.Sum(s.Content[:0])
+		return s, nil
 	}
 	return hasher
 }
@@ -162,31 +166,28 @@ func CacheHasher() func(string) (string, error) {
 
 // MtimeHasher returns a hash function, which only looks at mtime to determine if a file has changed.
 // Note that the mtime can lag, so it's possible that a file will have changed but the mtime may look the same.
-func MtimeHasher() func(string) (Digest, error) {
-	hasher := func(p string) (Digest, error) {
-		var d Digest
-		h := md5.New()
+func MtimeHasher() func(string) (FileState, error) {
+	hasher := func(p string) (FileState, error) {
+		var s FileState
 		fi, err := os.Lstat(p)
 		if err != nil {
-			return d, err
+			return s, err
 		}
-		h.Write([]byte(fi.ModTime().String()))
+		s.Mtime = fi.ModTime().UnixNano()
 		timing.FilesHashed.Add(1)
-		h.Sum(d[:0])
-		return d, nil
+		return s, nil
 	}
 	return hasher
 }
 
 // RedoHasher returns a hash function, which looks at mtime, size, filemode, owner uid and gid
 // Note that the mtime can lag, so it's possible that a file will have changed but the mtime may look the same.
-func RedoHasher() func(string) (Digest, error) {
-	hasher := func(p string) (Digest, error) {
-		var d Digest
-		h := md5.New()
+func RedoHasher() func(string) (FileState, error) {
+	hasher := func(p string) (FileState, error) {
+		var s FileState
 		fi, err := os.Lstat(p)
 		if err != nil {
-			return d, err
+			return s, err
 		}
 
 		if logrus.IsLevelEnabled(logrus.DebugLevel) {
@@ -196,16 +197,14 @@ func RedoHasher() func(string) (Digest, error) {
 				[]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
 		}
 
-		h.Write([]byte(fi.Mode().String()))
-		h.Write([]byte(fi.ModTime().String()))
-		h.Write([]byte(strconv.FormatInt(fi.Size(), 16)))
-		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Uid), 36)))
-		h.Write([]byte(","))
-		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
+		s.Mode = fi.Mode()
+		s.Mtime = fi.ModTime().UnixNano()
+		s.Size = fi.Size()
+		s.UID = fi.Sys().(*syscall.Stat_t).Uid
+		s.GID = fi.Sys().(*syscall.Stat_t).Gid
 
 		timing.FilesHashed.Add(1)
-		h.Sum(d[:0])
-		return d, nil
+		return s, nil
 	}
 	return hasher
 }
