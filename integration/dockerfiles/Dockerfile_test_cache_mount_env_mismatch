@@ -1,0 +1,21 @@
+FROM busybox:1.36
+WORKDIR /app
+# Relative path and build-arg expansion, checked against two mounts in one RUN.
+ARG PIP_CACHE=../var/cache/pip
+ARG GO_CACHE=/go/cache
+ENV PIP_CACHE_DIR=$PIP_CACHE
+ENV GOCACHE=$GO_CACHE
+RUN --mount=type=cache,target=/root/.cache/pip --mount=type=cache,target=/root/.cache/go-build echo mismatch > /tmp/mismatch
+
+# No false positive when the env path is inside the mount.
+ENV UV_CACHE_DIR=/root/.cache/uv
+RUN --mount=type=cache,target=/root/.cache/uv echo uv > /tmp/uv
+
+# No false positive when the other tool's env var does not match the mount.
+ENV GOCACHE=/root/.cache/go-build
+RUN --mount=type=cache,target=/root/.cache/go-build echo other > /tmp/other
+
+# The target resolves to the same location as the env var before the mount swap.
+RUN mkdir -p /realcache && ln -s /realcache /cache-link
+ENV PIP_CACHE_DIR=/realcache GOCACHE= UV_CACHE_DIR=
+RUN --mount=type=cache,target=/cache-link echo symlink > /tmp/symlink
