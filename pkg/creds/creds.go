@@ -84,8 +84,14 @@ func parseDockerAuthConfig(raw string) error {
 		if entry.Auth == "" {
 			return fmt.Errorf("missing key `auth` for %s (only `auth` is accepted; username/password are not)", addr)
 		}
-		if _, err := base64.StdEncoding.DecodeString(entry.Auth); err != nil {
+		decoded, err := base64.StdEncoding.DecodeString(entry.Auth)
+		if err != nil {
 			return fmt.Errorf("invalid `auth` for %s: %w", addr, err)
+		}
+		// Mirror vendored decodeAuth: `auth` must decode to user:password.
+		user, _, found := strings.Cut(string(decoded), ":")
+		if !found || user == "" {
+			return fmt.Errorf("invalid `auth` for %s: decoded value is not user:password", addr)
 		}
 	}
 	return nil
