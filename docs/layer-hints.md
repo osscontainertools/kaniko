@@ -17,6 +17,7 @@ HINT SnapshotVCSDir: 3.2MB in 85 files under /app/.git, exclude it in .dockerign
 | Hint | Reported when |
 | --- | --- |
 | `RunApkCacheMount` | `RUN --mount=type=cache,target=/var/cache/apk` while `/etc/apk/cache` does not resolve to the mount, so only the package index is cached |
+| `RunCacheMountMismatch` | `RUN --mount=type=cache,target=...` but a known tool cache env var (for example `PIP_CACHE_DIR`, `GOCACHE`, `GOMODCACHE`, `CARGO_HOME`, `NPM_CONFIG_CACHE`, `UV_CACHE_DIR`) resolves to a path outside the mount target, so the mount may not cache what the tool uses. Point the env var under the mount target, or mount the path the tool actually uses. |
 | `WorkdirIgnored` | `WORKDIR` is inside a mount point, an `--ignore-path` or `/kaniko`, so files written there are not added to the image |
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).

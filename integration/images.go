@@ -682,6 +682,25 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_cache_mount_env_mismatch": func(_ string, out []byte) error {
+		outStr := string(out)
+		for _, s := range []string{
+			"HINT RunCacheMountMismatch: cache mount at /root/.cache/pip may be ineffective because PIP_CACHE_DIR=../var/cache/pip points outside the mount target",
+			"HINT RunCacheMountMismatch: cache mount at /root/.cache/go-build may be ineffective because GOCACHE=/go/cache points outside the mount target",
+		} {
+			if !strings.Contains(outStr, s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		if strings.Contains(outStr, "HINT RunCacheMountMismatch:") && strings.Contains(outStr, "because UV_CACHE_DIR=") {
+			return fmt.Errorf("output must not report RunCacheMountMismatch for UV_CACHE_DIR inside mount target")
+		}
+		// Ensure we don't report unrelated env/mount pairings (e.g. PIP_CACHE_DIR vs go-build mount).
+		if strings.Count(outStr, "RunCacheMountMismatch") != 2 {
+			return fmt.Errorf("output must contain exactly 2 RunCacheMountMismatch hints, got %d: %s", strings.Count(outStr, "RunCacheMountMismatch"), outStr)
+		}
+		return nil
+	},
 	"Dockerfile_test_snapshotter_ignorelist": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"Adding whiteout for /dev",

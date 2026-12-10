@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -103,6 +104,9 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 					defer assignIfNil(&reterr, func() error {
 						return removeEmptyDirs(m.Target, created)
 					})
+				}
+				if kConfig.FF.LayerHints {
+					reportCacheMountEnvMismatch(m.Target, config.WorkingDir, replacementEnvs)
 				}
 				err = swapDir(cacheDir, m.Target)
 				if err != nil {
@@ -365,6 +369,132 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 		}
 	}
 	return runCommandInExec(config, buildArgs, cmdRun, secretEnvs)
+}
+
+type cacheMountEnvMismatchVar struct {
+	name          string
+	mountPatterns []string
+}
+
+var cacheMountEnvMismatchVars = []cacheMountEnvMismatchVar{
+	{name: "PIP_CACHE_DIR", mountPatterns: []string{"/pip"}},
+	{name: "UV_CACHE_DIR", mountPatterns: []string{"/uv"}},
+	{name: "GOCACHE", mountPatterns: []string{"/go-build"}},
+	{name: "GOMODCACHE", mountPatterns: []string{"/pkg/mod", "/gomodcache", "/gomod"}},
+	{name: "CARGO_HOME", mountPatterns: []string{"/.cargo"}},
+	{name: "NPM_CONFIG_CACHE", mountPatterns: []string{"/.npm", "/npm"}},
+	{name: "npm_config_cache", mountPatterns: []string{"/.npm", "/npm"}},
+	{name: "YARN_CACHE_FOLDER", mountPatterns: []string{"/yarn"}},
+	{name: "PNPM_STORE_PATH", mountPatterns: []string{"/pnpm"}},
+	{name: "BUNDLE_PATH", mountPatterns: []string{"/bundle"}},
+	{name: "CCACHE_DIR", mountPatterns: []string{"/ccache"}},
+}
+
+func reportCacheMountEnvMismatch(target, workdir string, envs []string) {
+	mountTarget := resolveHintPath(target, workdir)
+	if mountTarget == "" {
+		return
+	}
+	seen := make(map[string]struct{})
+	for _, v := range cacheMountEnvMismatchVars {
+		if _, ok := seen[v.name]; ok {
+			continue
+		}
+		seen[v.name] = struct{}{}
+		if !mountRelevantToCacheEnvVar(mountTarget, v.mountPatterns) {
+			continue
+		}
+		val, ok := envValue(envs, v.name)
+		if !ok || strings.TrimSpace(val) == "" {
+			continue
+		}
+		resolvedVal, err := util.ResolveEnvironmentReplacement(val, envs, false)
+		if err == nil && resolvedVal != "" {
+			val = resolvedVal
+		}
+		envPath := resolveHintPath(val, workdir)
+		if envPath == "" {
+			continue
+		}
+		if pathWithin(mountTarget, envPath) {
+			continue
+		}
+		hint.Report(hint.RunCacheMountMismatch,
+			"cache mount at %s may be ineffective because %s=%s points outside the mount target; mount %s or set %s to a path under the mount target",
+			filepath.Clean(target), v.name, val, envPath, v.name)
+	}
+}
+
+func mountRelevantToCacheEnvVar(mountTarget string, patterns []string) bool {
+	mt := filepath.Clean(mountTarget)
+	// If this mount clearly belongs to a different known cache tool, skip.
+	matchesOther := false
+	for _, other := range cacheMountEnvMismatchVars {
+		if mountMatchesPatterns(mt, other.mountPatterns) {
+			if mountMatchesPatterns(mt, patterns) {
+				return true
+			}
+			matchesOther = true
+		}
+	}
+	if matchesOther {
+		return false
+	}
+	// Generic mount target (e.g. /cache, /root/.cache): allow comparison.
+	return true
+}
+
+func mountMatchesPatterns(mountTarget string, patterns []string) bool {
+	for _, pattern := range patterns {
+		p := filepath.Clean(pattern)
+		if mountTarget == p || strings.HasSuffix(mountTarget, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func envValue(envs []string, key string) (string, bool) {
+	for _, env := range slices.Backward(envs) {
+		k, v, ok := strings.Cut(env, "=")
+		if ok && k == key {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+func resolveHintPath(path, workdir string) string {
+	if strings.TrimSpace(path) == "" {
+		return ""
+	}
+	abs := ToAbsPath(path, workdir)
+	cleaned := filepath.Clean(abs)
+	resolved, err := filepath.EvalSymlinks(cleaned)
+	if err == nil {
+		return filepath.Clean(resolved)
+	}
+	// If the full path doesn't exist, try resolving the deepest existing parent.
+	parent := filepath.Dir(cleaned)
+	base := filepath.Base(cleaned)
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err == nil {
+		return filepath.Clean(filepath.Join(resolvedParent, base))
+	}
+	return cleaned
+}
+
+func pathWithin(base, target string) bool {
+	base = filepath.Clean(base)
+	target = filepath.Clean(target)
+	if base == target {
+		return true
+	}
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, secretEnvs []string) error {
