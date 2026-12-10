@@ -16,6 +16,9 @@ func TestParseDockerAuthConfig(t *testing.T) {
 		wantErr bool
 	}{
 		{"empty is ok", ``, false},
+		{"json whitespace is ok", " \t\r\n", false},
+		{"nbsp only rejected", "\u00a0", true},
+		{"nbsp before json rejected", "\u00a0{\"auths\":{}}", true},
 		{"auth form ok", `{"auths":{"registry.example":{"auth":"dXNlcjpwYXNz"}}}`, false},
 		{"username/password rejected", `{"auths":{"registry.example":{"username":"u","password":"p"}}}`, true},
 		{"missing auth rejected", `{"auths":{"registry.example":{}}}`, true},

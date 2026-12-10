@@ -20,7 +20,9 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -68,13 +70,17 @@ type envAuthConfig struct {
 }
 
 func parseDockerAuthConfig(raw string) error {
-	if strings.TrimSpace(raw) == "" {
-		return nil
-	}
 	var cfg envAuthConfig
 	dec := json.NewDecoder(bytes.NewReader([]byte(raw)))
 	dec.DisallowUnknownFields()
+	// JSON whitespace rules, not strings.TrimSpace: only space/tab/CR/LF
+	// count as blank. A lone U+00A0 is NOT JSON whitespace — the decoder
+	// rejects it here (and docker/cli rejects it per lookup), so it must
+	// take the warn-and-unset path rather than silently stay set.
 	if err := dec.Decode(&cfg); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
 		return err
 	}
 	if dec.More() {
