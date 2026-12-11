@@ -108,9 +108,7 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 	return keychains
 }
 
-// DockerAuthConfigUnusable reports a DOCKER_AUTH_CONFIG that docker/cli rejects. docker/cli
-// parses it on every credential lookup and prints the error to stderr, so it is checked once
-// here and skipped. It stays in the environment, a --secret may still read it.
+// The variable stays in the environment, a --secret may read it.
 var DockerAuthConfigUnusable = sync.OnceValue(dockerAuthConfigUnusable)
 
 func dockerAuthConfigUnusable() bool {

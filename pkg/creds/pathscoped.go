@@ -95,8 +95,8 @@ func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, e
 	return authn.Anonymous, nil
 }
 
-// storeAuthConfig is ConfigFile.GetAuthConfig without the DOCKER_AUTH_CONFIG store, which
-// prints its parse error on every call. The key and store choice follow GetAuthConfig and
+// storeAuthConfig is ConfigFile.GetAuthConfig without the DOCKER_AUTH_CONFIG store.
+// The key and store choice follow GetAuthConfig and
 // GetCredentialsStore in github.com/docker/cli/cli/config/configfile.
 func storeAuthConfig(cf *configfile.ConfigFile, key string) (types.AuthConfig, error) {
 	if key == "docker.io" || key == name.DefaultRegistry {

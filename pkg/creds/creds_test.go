@@ -54,7 +54,6 @@ func TestCheckDockerAuthConfig(t *testing.T) {
 	}
 }
 
-// the check has to agree with the docker/cli parser it stands in for
 func TestCheckDockerAuthConfigMatchesDockerCLI(t *testing.T) {
 	for _, tc := range dockerAuthConfigs {
 		t.Run(tc.name, func(t *testing.T) {
