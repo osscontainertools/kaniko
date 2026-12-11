@@ -97,7 +97,6 @@ func TestPathScopedKeychain(t *testing.T) {
 		want: "anonymous",
 	}}
 
-	// the GitLab Runner form, which docker/cli rejects, must resolve as if unset and print nothing
 	envs := map[string]string{
 		"":                      "",
 		"unusable auth config/": `{"auths":{"registry.example.com":{"username":"u","password":"p"}}}`,
@@ -154,7 +153,6 @@ func TestPathScopedKeychain(t *testing.T) {
 	}
 }
 
-// captureStderr redirects os.Stderr, where docker/cli prints, until the returned func is called.
 func captureStderr(t *testing.T) func() string {
 	t.Helper()
 	f, err := os.CreateTemp(t.TempDir(), "stderr")

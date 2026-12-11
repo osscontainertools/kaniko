@@ -3238,7 +3238,7 @@ func TestPathScopedRegistryAuth(t *testing.T) {
 	})
 
 	t.Run("unusable env config is skipped once", func(t *testing.T) {
-		// the GitLab Runner form, which docker/cli rejects, holds userb who cannot push to usera/
+		// userb cannot push to usera/, so the push succeeds only through config.json
 		flags := append(configFile(namespaceAuth),
 			"-e", `DOCKER_AUTH_CONFIG={"auths":{"`+registry+`":{"username":"userb","password":"userb"}}}`,
 		)
