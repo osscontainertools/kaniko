@@ -3237,6 +3237,28 @@ func TestPathScopedRegistryAuth(t *testing.T) {
 		}
 	})
 
+	t.Run("unusable env config is skipped once", func(t *testing.T) {
+		// userb cannot push to usera/, so the push succeeds only through config.json
+		flags := append(configFile(namespaceAuth),
+			"-e", `DOCKER_AUTH_CONFIG={"auths":{"`+registry+`":{"username":"userb","password":"userb"}}}`,
+		)
+		out, err := run(flags, pullDockerfile, "--build-arg", "IMAGE_NAME="+dest, "--destination", registry+"/usera/mz1678:latest", "--no-push-cache")
+		if err != nil {
+			t.Fatalf("push with an unusable DOCKER_AUTH_CONFIG failed: %v\n%s", err, out)
+		}
+		if bytes.Contains(out, []byte("Failed to create credential store")) {
+			t.Errorf("docker/cli printed its DOCKER_AUTH_CONFIG parse error:\n%s", out)
+		}
+		warnings := bytes.Count(out, []byte("ignoring DOCKER_AUTH_CONFIG"))
+		keychains := bytes.Count(out, []byte("credential providers by priority"))
+		if warnings == 0 || warnings != keychains {
+			t.Errorf("expected one skip warning per keychain, got %d warnings for %d keychains:\n%s", warnings, keychains, out)
+		}
+		if bytes.Contains(out, []byte("env:DOCKER_AUTH_CONFIG")) {
+			t.Errorf("the unusable DOCKER_AUTH_CONFIG is listed as a credential provider:\n%s", out)
+		}
+	})
+
 	// DOCKER_AUTH_CONFIG answers first with userb, only the env helper's usera may access usera/
 	probeFlags := append(configEnv(map[string]string{registry: stranger}),
 		"-e", "FF_KANIKO_PROBE_CREDENTIALS=1",

@@ -17,6 +17,11 @@ limitations under the License.
 package creds
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -45,9 +50,17 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 	var helpers []string
 	var prios []string
 
-	_, ok := os.LookupEnv("DOCKER_AUTH_CONFIG")
-	if ok {
-		prios = append(prios, "env:DOCKER_AUTH_CONFIG")
+	skipEnv := false
+	dockerAuthConfig := os.Getenv("DOCKER_AUTH_CONFIG")
+	if dockerAuthConfig != "" {
+		err := CheckDockerAuthConfig(dockerAuthConfig)
+		if err != nil {
+			// the variable stays in the environment, a --secret may read it
+			logrus.Warnf("ignoring DOCKER_AUTH_CONFIG, docker/cli cannot use it: %v", err)
+			skipEnv = true
+		} else {
+			prios = append(prios, "env:DOCKER_AUTH_CONFIG")
+		}
 	}
 
 	cf := util.DockerConfLocation()
@@ -65,7 +78,7 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 
 	var defaultKeychain authn.Keychain = authn.DefaultKeychain
 	if config.FF.PathScopedRegistryAuth {
-		defaultKeychain = PathScopedKeychain
+		defaultKeychain = pathScopedKeychain{skipEnv: skipEnv}
 	}
 	keychains := []authn.Keychain{defaultKeychain}
 	for _, source := range helpers {
@@ -101,4 +114,38 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 
 	logrus.Infof("credential providers by priority: [%s]", strings.Join(prios, ", "))
 	return keychains
+}
+
+// CheckDockerAuthConfig follows parseEnvConfig and decodeAuth in
+// github.com/docker/cli/cli/config/configfile.
+func CheckDockerAuthConfig(v string) error {
+	var envConfig struct {
+		AuthConfigs map[string]struct {
+			Auth string `json:"auth"`
+		} `json:"auths"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(v))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(&envConfig)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if decoder.More() {
+		return errors.New("DOCKER_AUTH_CONFIG does not support more than one JSON object")
+	}
+	for addr, envAuth := range envConfig.AuthConfigs {
+		if envAuth.Auth == "" {
+			return fmt.Errorf("DOCKER_AUTH_CONFIG environment variable is missing key `auth` for %s", addr)
+		}
+		decoded := make([]byte, base64.StdEncoding.DecodedLen(len(envAuth.Auth)))
+		_, err := base64.StdEncoding.Decode(decoded, []byte(envAuth.Auth))
+		if err != nil {
+			return err
+		}
+		userName, _, ok := strings.Cut(string(decoded), ":")
+		if !ok || userName == "" {
+			return errors.New("invalid auth configuration file")
+		}
+	}
+	return nil
 }
