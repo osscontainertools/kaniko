@@ -3249,7 +3249,8 @@ func TestPathScopedRegistryAuth(t *testing.T) {
 		if bytes.Contains(out, []byte("Failed to create credential store")) {
 			t.Errorf("docker/cli printed its DOCKER_AUTH_CONFIG parse error:\n%s", out)
 		}
-		if n := bytes.Count(out, []byte("DOCKER_AUTH_CONFIG is skipped")); n != 1 {
+		n := bytes.Count(out, []byte("ignoring DOCKER_AUTH_CONFIG"))
+		if n != 1 {
 			t.Errorf("expected one skip warning, got %d:\n%s", n, out)
 		}
 		if bytes.Contains(out, []byte("env:DOCKER_AUTH_CONFIG")) {
