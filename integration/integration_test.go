@@ -3249,9 +3249,10 @@ func TestPathScopedRegistryAuth(t *testing.T) {
 		if bytes.Contains(out, []byte("Failed to create credential store")) {
 			t.Errorf("docker/cli printed its DOCKER_AUTH_CONFIG parse error:\n%s", out)
 		}
-		n := bytes.Count(out, []byte("ignoring DOCKER_AUTH_CONFIG"))
-		if n != 1 {
-			t.Errorf("expected one skip warning, got %d:\n%s", n, out)
+		warnings := bytes.Count(out, []byte("ignoring DOCKER_AUTH_CONFIG"))
+		keychains := bytes.Count(out, []byte("credential providers by priority"))
+		if warnings == 0 || warnings != keychains {
+			t.Errorf("expected one skip warning per keychain, got %d warnings for %d keychains:\n%s", warnings, keychains, out)
 		}
 		if bytes.Contains(out, []byte("env:DOCKER_AUTH_CONFIG")) {
 			t.Errorf("the unusable DOCKER_AUTH_CONFIG is listed as a credential provider:\n%s", out)

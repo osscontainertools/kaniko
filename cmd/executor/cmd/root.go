@@ -323,7 +323,8 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 					logrus.Warnf("make sure you entered the correct tag name, that you are authenticated correctly, and try again.")
 					// mz280: remind users that DOCKER_AUTH_CONFIG gets prioritized by docker-cli
 					// https://github.com/docker/cli/pull/6171
-					if os.Getenv("DOCKER_AUTH_CONFIG") != "" && !creds.DockerAuthConfigUnusable() {
+					dockerAuthConfig := os.Getenv("DOCKER_AUTH_CONFIG")
+					if dockerAuthConfig != "" && creds.CheckDockerAuthConfig(dockerAuthConfig) == nil {
 						logrus.Warnf("note that your DOCKER_AUTH_CONFIG env variable can shadow credentials from configfile")
 						logrus.Warnf("see https://github.com/osscontainertools/kaniko/issues/280#issuecomment-3498449955")
 					}
