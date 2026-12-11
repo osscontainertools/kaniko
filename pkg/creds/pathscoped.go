@@ -35,9 +35,11 @@ import (
 // for a repository it does not cover.
 var PathScopedKeychain authn.Keychain = pathScopedKeychain{}
 
-type pathScopedKeychain struct{}
+type pathScopedKeychain struct {
+	skipEnv bool
+}
 
-func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, error) {
+func (k pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, error) {
 	cf, err := loadDockerConfig()
 	if err != nil {
 		return nil, err
@@ -52,7 +54,6 @@ func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, e
 	scoped.CredentialsStore = ""
 	scoped.CredentialHelpers = nil
 
-	skipEnv := DockerAuthConfigUnusable()
 	keys := authKeyLookupOrder(target)
 	for i, key := range keys {
 		if key == name.DefaultRegistry {
@@ -66,7 +67,7 @@ func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, e
 		}
 		var cfg types.AuthConfig
 		switch {
-		case skipEnv:
+		case k.skipEnv:
 			cfg, err = storeAuthConfig(lookup, key)
 		default:
 			cfg, err = lookup.GetAuthConfig(key)

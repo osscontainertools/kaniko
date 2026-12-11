@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -154,7 +153,6 @@ func TestPathScopedKeychainUnusableEnvConfig(t *testing.T) {
 	t.Setenv("DOCKER_AUTH_CONFIG", `{"auths":{"registry.example.com":{"username":"u","password":"p"}}}`)
 	t.Setenv("REGISTRY_AUTH_FILE", "")
 	t.Setenv("XDG_RUNTIME_DIR", "")
-	DockerAuthConfigUnusable = sync.OnceValue(dockerAuthConfigUnusable)
 
 	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
 	if err != nil {
@@ -168,7 +166,7 @@ func TestPathScopedKeychainUnusableEnvConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	auth, err := PathScopedKeychain.Resolve(repo)
+	auth, err := pathScopedKeychain{skipEnv: true}.Resolve(repo)
 	if err != nil {
 		t.Fatal(err)
 	}

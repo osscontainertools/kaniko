@@ -24,7 +24,6 @@ import (
 	"io"
 	"os"
 	"strings"
-	"sync"
 
 	gitlab "github.com/ePirat/docker-credential-gitlabci/pkg/credhelper"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -51,8 +50,17 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 	var helpers []string
 	var prios []string
 
-	if os.Getenv("DOCKER_AUTH_CONFIG") != "" && !DockerAuthConfigUnusable() {
-		prios = append(prios, "env:DOCKER_AUTH_CONFIG")
+	skipEnv := false
+	dockerAuthConfig := os.Getenv("DOCKER_AUTH_CONFIG")
+	if dockerAuthConfig != "" {
+		err := CheckDockerAuthConfig(dockerAuthConfig)
+		if err != nil {
+			// the variable stays in the environment, a --secret may read it
+			logrus.Warnf("ignoring DOCKER_AUTH_CONFIG, docker/cli cannot use it: %v", err)
+			skipEnv = true
+		} else {
+			prios = append(prios, "env:DOCKER_AUTH_CONFIG")
+		}
 	}
 
 	cf := util.DockerConfLocation()
@@ -70,7 +78,7 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 
 	var defaultKeychain authn.Keychain = authn.DefaultKeychain
 	if config.FF.PathScopedRegistryAuth {
-		defaultKeychain = PathScopedKeychain
+		defaultKeychain = pathScopedKeychain{skipEnv: skipEnv}
 	}
 	keychains := []authn.Keychain{defaultKeychain}
 	for _, source := range helpers {
@@ -108,25 +116,9 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 	return keychains
 }
 
-// The variable stays in the environment, a --secret may read it.
-var DockerAuthConfigUnusable = sync.OnceValue(dockerAuthConfigUnusable)
-
-func dockerAuthConfigUnusable() bool {
-	raw := os.Getenv("DOCKER_AUTH_CONFIG")
-	if raw == "" {
-		return false
-	}
-	err := checkDockerAuthConfig(raw)
-	if err != nil {
-		logrus.Warnf("ignoring DOCKER_AUTH_CONFIG, docker/cli cannot use it: %v", err)
-		return true
-	}
-	return false
-}
-
-// checkDockerAuthConfig follows parseEnvConfig and decodeAuth in
+// CheckDockerAuthConfig follows parseEnvConfig and decodeAuth in
 // github.com/docker/cli/cli/config/configfile.
-func checkDockerAuthConfig(v string) error {
+func CheckDockerAuthConfig(v string) error {
 	var envConfig struct {
 		AuthConfigs map[string]struct {
 			Auth string `json:"auth"`
