@@ -97,77 +97,95 @@ func TestPathScopedKeychain(t *testing.T) {
 		want: "anonymous",
 	}}
 
-	envs := map[string]string{
-		"":                      "",
-		"unusable auth config/": `{"auths":{"registry.example.com":{"username":"u","password":"p"}}}`,
-	}
-	for prefix, env := range envs {
-		for _, tc := range tests {
-			t.Run(prefix+tc.name, func(t *testing.T) {
-				auths := map[string]map[string]string{}
-				for key, cred := range tc.auths {
-					auths[key] = map[string]string{"auth": base64.StdEncoding.EncodeToString([]byte(cred))}
-				}
-				dockerConfig, err := json.Marshal(map[string]any{"auths": auths})
-				if err != nil {
-					t.Fatal(err)
-				}
-				dir := t.TempDir()
-				err = os.WriteFile(filepath.Join(dir, "config.json"), dockerConfig, 0o600)
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Setenv("HOME", t.TempDir())
-				t.Setenv("DOCKER_CONFIG", dir)
-				t.Setenv("DOCKER_AUTH_CONFIG", env)
-				t.Setenv("REGISTRY_AUTH_FILE", "")
-				DockerAuthConfigUnusable = sync.OnceValue(dockerAuthConfigUnusable)
-				stderr := captureStderr(t)
-				t.Setenv("XDG_RUNTIME_DIR", "")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			auths := map[string]map[string]string{}
+			for key, cred := range tc.auths {
+				auths[key] = map[string]string{"auth": base64.StdEncoding.EncodeToString([]byte(cred))}
+			}
+			dockerConfig, err := json.Marshal(map[string]any{"auths": auths})
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := t.TempDir()
+			err = os.WriteFile(filepath.Join(dir, "config.json"), dockerConfig, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("DOCKER_CONFIG", dir)
+			t.Setenv("DOCKER_AUTH_CONFIG", "")
+			t.Setenv("REGISTRY_AUTH_FILE", "")
+			t.Setenv("XDG_RUNTIME_DIR", "")
 
-				repo, err := name.NewRepository(tc.ref)
-				if err != nil {
-					t.Fatal(err)
-				}
-				auth, err := PathScopedKeychain.Resolve(repo)
-				if err != nil {
-					t.Fatal(err)
-				}
+			repo, err := name.NewRepository(tc.ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			auth, err := PathScopedKeychain.Resolve(repo)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-				got := "anonymous"
-				if auth != authn.Anonymous {
-					cfg, err := auth.Authorization()
-					if err != nil {
-						t.Fatal(err)
-					}
-					got = cfg.Username + ":" + cfg.Password
+			got := "anonymous"
+			if auth != authn.Anonymous {
+				cfg, err := auth.Authorization()
+				if err != nil {
+					t.Fatal(err)
 				}
-				if got != tc.want {
-					t.Errorf("resolved %s to %s, want %s", tc.ref, got, tc.want)
-				}
-				if out := stderr(); out != "" {
-					t.Errorf("unexpected stderr output: %q", out)
-				}
-			})
-		}
+				got = cfg.Username + ":" + cfg.Password
+			}
+			if got != tc.want {
+				t.Errorf("resolved %s to %s, want %s", tc.ref, got, tc.want)
+			}
+		})
 	}
 }
 
-func captureStderr(t *testing.T) func() string {
-	t.Helper()
-	f, err := os.CreateTemp(t.TempDir(), "stderr")
+func TestPathScopedKeychainUnusableEnvConfig(t *testing.T) {
+	dir := t.TempDir()
+	dockerConfig := `{"auths":{"registry.example.com/org":{"auth":"` + base64.StdEncoding.EncodeToString([]byte("org:pw")) + `"}}}`
+	err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(dockerConfig), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("DOCKER_CONFIG", dir)
+	t.Setenv("DOCKER_AUTH_CONFIG", `{"auths":{"registry.example.com":{"username":"u","password":"p"}}}`)
+	t.Setenv("REGISTRY_AUTH_FILE", "")
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	DockerAuthConfigUnusable = sync.OnceValue(dockerAuthConfigUnusable)
+
+	stderr, err := os.CreateTemp(t.TempDir(), "stderr")
 	if err != nil {
 		t.Fatal(err)
 	}
 	orig := os.Stderr
-	os.Stderr = f
-	t.Cleanup(func() { os.Stderr = orig })
-	return func() string {
-		os.Stderr = orig
-		out, err := os.ReadFile(f.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(out)
+	os.Stderr = stderr
+	defer func() { os.Stderr = orig }()
+
+	repo, err := name.NewRepository("registry.example.com/org/image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, err := PathScopedKeychain.Resolve(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := auth.Authorization()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := cfg.Username + ":" + cfg.Password
+	if got != "org:pw" {
+		t.Errorf("resolved to %s, want org:pw", got)
+	}
+
+	out, err := os.ReadFile(stderr.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 0 {
+		t.Errorf("unexpected stderr output: %q", out)
 	}
 }

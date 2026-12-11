@@ -118,40 +118,41 @@ func dockerAuthConfigUnusable() bool {
 	}
 	err := checkDockerAuthConfig(raw)
 	if err != nil {
-		logrus.Warnf("DOCKER_AUTH_CONFIG is skipped, docker/cli accepts only an \"auth\" field per registry: %v", err)
+		logrus.Warnf("ignoring DOCKER_AUTH_CONFIG, docker/cli cannot use it: %v", err)
 		return true
 	}
 	return false
 }
 
-// checkDockerAuthConfig applies the rules of parseEnvConfig and decodeAuth in
-// github.com/docker/cli/cli/config/configfile and has to follow them.
-func checkDockerAuthConfig(raw string) error {
-	var env struct {
+// checkDockerAuthConfig follows parseEnvConfig and decodeAuth in
+// github.com/docker/cli/cli/config/configfile.
+func checkDockerAuthConfig(v string) error {
+	var envConfig struct {
 		AuthConfigs map[string]struct {
 			Auth string `json:"auth"`
 		} `json:"auths"`
 	}
-	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder := json.NewDecoder(strings.NewReader(v))
 	decoder.DisallowUnknownFields()
-	err := decoder.Decode(&env)
+	err := decoder.Decode(&envConfig)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 	if decoder.More() {
-		return errors.New("more than one JSON object")
+		return errors.New("DOCKER_AUTH_CONFIG does not support more than one JSON object")
 	}
-	for addr, entry := range env.AuthConfigs {
-		if entry.Auth == "" {
-			return fmt.Errorf("missing key `auth` for %s", addr)
+	for addr, envAuth := range envConfig.AuthConfigs {
+		if envAuth.Auth == "" {
+			return fmt.Errorf("DOCKER_AUTH_CONFIG environment variable is missing key `auth` for %s", addr)
 		}
-		decoded, err := base64.StdEncoding.DecodeString(entry.Auth)
+		decoded := make([]byte, base64.StdEncoding.DecodedLen(len(envAuth.Auth)))
+		_, err := base64.StdEncoding.Decode(decoded, []byte(envAuth.Auth))
 		if err != nil {
-			return fmt.Errorf("`auth` for %s: %w", addr, err)
+			return err
 		}
-		user, _, ok := strings.Cut(string(decoded), ":")
-		if !ok || user == "" {
-			return fmt.Errorf("`auth` for %s is not base64 of user:password", addr)
+		userName, _, ok := strings.Cut(string(decoded), ":")
+		if !ok || userName == "" {
+			return errors.New("invalid auth configuration file")
 		}
 	}
 	return nil
