@@ -23,6 +23,7 @@ import (
 
 	"github.com/docker/cli/cli/config"
 	"github.com/docker/cli/cli/config/configfile"
+	"github.com/docker/cli/cli/config/credentials"
 	"github.com/docker/cli/cli/config/types"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -51,6 +52,7 @@ func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, e
 	scoped.CredentialsStore = ""
 	scoped.CredentialHelpers = nil
 
+	skipEnv := DockerAuthConfigUnusable()
 	keys := authKeyLookupOrder(target)
 	for i, key := range keys {
 		if key == name.DefaultRegistry {
@@ -62,7 +64,13 @@ func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, e
 			// the exact resource and the bare host keep DefaultKeychain's credsStore/credHelpers lookup
 			lookup = cf
 		}
-		cfg, err := lookup.GetAuthConfig(key)
+		var cfg types.AuthConfig
+		switch {
+		case skipEnv:
+			cfg, err = storeAuthConfig(lookup, key)
+		default:
+			cfg, err = lookup.GetAuthConfig(key)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -85,6 +93,27 @@ func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, e
 	}
 
 	return authn.Anonymous, nil
+}
+
+// storeAuthConfig is ConfigFile.GetAuthConfig without the DOCKER_AUTH_CONFIG store, which
+// prints its parse error on every call. The key and store choice follow GetAuthConfig and
+// GetCredentialsStore in github.com/docker/cli/cli/config/configfile.
+func storeAuthConfig(cf *configfile.ConfigFile, key string) (types.AuthConfig, error) {
+	if key == "docker.io" || key == name.DefaultRegistry {
+		key = authn.DefaultAuthKey
+	}
+	helper := cf.CredentialsStore
+	if h, ok := cf.CredentialHelpers[key]; ok {
+		helper = h
+	}
+	var store credentials.Store
+	switch {
+	case helper != "":
+		store = credentials.NewNativeStore(cf, helper)
+	default:
+		store = credentials.NewFileStore(cf)
+	}
+	return store.Get(key)
 }
 
 // authKeyLookupOrder returns the auth-file lookup keys for target, most specific first.

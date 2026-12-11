@@ -17,8 +17,14 @@ limitations under the License.
 package creds
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"strings"
+	"sync"
 
 	gitlab "github.com/ePirat/docker-credential-gitlabci/pkg/credhelper"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -45,8 +51,7 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 	var helpers []string
 	var prios []string
 
-	_, ok := os.LookupEnv("DOCKER_AUTH_CONFIG")
-	if ok {
+	if os.Getenv("DOCKER_AUTH_CONFIG") != "" && !DockerAuthConfigUnusable() {
 		prios = append(prios, "env:DOCKER_AUTH_CONFIG")
 	}
 
@@ -101,4 +106,55 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 
 	logrus.Infof("credential providers by priority: [%s]", strings.Join(prios, ", "))
 	return keychains
+}
+
+// DockerAuthConfigUnusable reports a DOCKER_AUTH_CONFIG that docker/cli rejects. docker/cli
+// parses it on every credential lookup and prints the error to stderr, so it is checked once
+// here and skipped. It stays in the environment, a --secret may still read it.
+var DockerAuthConfigUnusable = sync.OnceValue(dockerAuthConfigUnusable)
+
+func dockerAuthConfigUnusable() bool {
+	raw := os.Getenv("DOCKER_AUTH_CONFIG")
+	if raw == "" {
+		return false
+	}
+	err := checkDockerAuthConfig(raw)
+	if err != nil {
+		logrus.Warnf("DOCKER_AUTH_CONFIG is skipped, docker/cli accepts only an \"auth\" field per registry: %v", err)
+		return true
+	}
+	return false
+}
+
+// checkDockerAuthConfig applies the rules of parseEnvConfig and decodeAuth in
+// github.com/docker/cli/cli/config/configfile and has to follow them.
+func checkDockerAuthConfig(raw string) error {
+	var env struct {
+		AuthConfigs map[string]struct {
+			Auth string `json:"auth"`
+		} `json:"auths"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(&env)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return err
+	}
+	if decoder.More() {
+		return errors.New("more than one JSON object")
+	}
+	for addr, entry := range env.AuthConfigs {
+		if entry.Auth == "" {
+			return fmt.Errorf("missing key `auth` for %s", addr)
+		}
+		decoded, err := base64.StdEncoding.DecodeString(entry.Auth)
+		if err != nil {
+			return fmt.Errorf("`auth` for %s: %w", addr, err)
+		}
+		user, _, ok := strings.Cut(string(decoded), ":")
+		if !ok || user == "" {
+			return fmt.Errorf("`auth` for %s is not base64 of user:password", addr)
+		}
+	}
+	return nil
 }
