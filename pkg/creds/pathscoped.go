@@ -104,7 +104,8 @@ func storeAuthConfig(cf *configfile.ConfigFile, key string) (types.AuthConfig, e
 		key = authn.DefaultAuthKey
 	}
 	helper := cf.CredentialsStore
-	if h, ok := cf.CredentialHelpers[key]; ok {
+	h, ok := cf.CredentialHelpers[key]
+	if ok {
 		helper = h
 	}
 	var store credentials.Store
