@@ -55,11 +55,15 @@ type Git struct {
 // UnpackTarFromBuildContext will provide the directory where Git Repository is Cloned
 func (g *Git) UnpackTarFromBuildContext() (string, error) {
 	directory := kConfig.BuildContextDir
+	auth, err := getGitAuth(g.opts)
+	if err != nil {
+		return directory, err
+	}
 	parts := strings.Split(g.context, "#")
 	url := GitURL(g.context)
 	options := git.CloneOptions{
 		URL:               url,
-		Auth:              getGitAuth(),
+		Auth:              auth,
 		Progress:          os.Stdout,
 		SingleBranch:      g.opts.GitSingleBranch,
 		Depth:             g.opts.GitDepth,
@@ -93,7 +97,7 @@ func (g *Git) UnpackTarFromBuildContext() (string, error) {
 	}
 
 	if branch := g.opts.GitBranch; branch != "" {
-		ref, err := getGitReferenceName(directory, url, branch)
+		ref, err := getGitReferenceName(directory, url, branch, auth)
 		if err != nil {
 			return directory, err
 		}
@@ -109,7 +113,7 @@ func (g *Git) UnpackTarFromBuildContext() (string, error) {
 	if fetchRef != "" {
 		err = r.Fetch(&git.FetchOptions{
 			RemoteName: "origin",
-			Auth:       getGitAuth(),
+			Auth:       auth,
 			RefSpecs:   []config.RefSpec{config.RefSpec(fetchRef + ":" + fetchRef)},
 		})
 		if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
@@ -150,7 +154,7 @@ func (g *Git) UnpackTarFromBuildContext() (string, error) {
 	return directory, nil
 }
 
-func getGitReferenceName(directory string, url string, branch string) (plumbing.ReferenceName, error) {
+func getGitReferenceName(directory string, url string, branch string, auth transport.AuthMethod) (plumbing.ReferenceName, error) {
 	remote := git.NewRemote(
 		filesystem.NewStorage(
 			osfs.New(directory),
@@ -162,7 +166,7 @@ func getGitReferenceName(directory string, url string, branch string) (plumbing.
 	)
 
 	refs, err := remote.List(&git.ListOptions{
-		Auth: getGitAuth(),
+		Auth: auth,
 	})
 	if err != nil {
 		return plumbing.HEAD, err
@@ -195,19 +199,56 @@ func getRecurseSubmodules(v bool) git.SubmoduleRescursivity {
 	return git.NoRecurseSubmodules
 }
 
-func getGitAuth() transport.AuthMethod {
-	username := os.Getenv(gitAuthUsernameEnvKey)
+func getGitAuth(opts BuildOptions) (transport.AuthMethod, error) {
+	flagUser := opts.GitTokenUser
+	envUser := os.Getenv(gitAuthUsernameEnvKey)
 	password := os.Getenv(gitAuthPasswordEnvKey)
 	token := os.Getenv(gitAuthTokenEnvKey)
-	if token != "" {
-		username = token
-		password = ""
+
+	username := flagUser
+	if username == "" {
+		username = envUser
 	}
+
+	if opts.GitTokenFile != "" {
+		contents, err := os.ReadFile(opts.GitTokenFile)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read git token file %s: %w", opts.GitTokenFile, err)
+		}
+		fileToken := strings.TrimSpace(string(contents))
+		if fileToken == "" {
+			return nil, fmt.Errorf("git token file %s is empty", opts.GitTokenFile)
+		}
+		if username != "" {
+			return &http.BasicAuth{
+				Username: username,
+				Password: fileToken,
+			}, nil
+		}
+		return &http.BasicAuth{
+			Username: fileToken,
+			Password: "",
+		}, nil
+	}
+
+	if token != "" {
+		if flagUser != "" {
+			return &http.BasicAuth{
+				Username: flagUser,
+				Password: token,
+			}, nil
+		}
+		return &http.BasicAuth{
+			Username: token,
+			Password: "",
+		}, nil
+	}
+
 	if username != "" || password != "" {
 		return &http.BasicAuth{
 			Username: username,
 			Password: password,
-		}
+		}, nil
 	}
-	return nil
+	return nil, nil
 }

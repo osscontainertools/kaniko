@@ -142,7 +142,38 @@ func setupBuild() error {
 			PrefixMatchOnly: false,
 		})
 	}
+	if opts.Git.TokenFile != "" {
+		tokenFile, err := resolveGitTokenFile(opts.Git.TokenFile)
+		if err != nil {
+			return err
+		}
+		opts.Git.TokenFile = tokenFile
+	}
 	return nil
+}
+
+// resolveGitTokenFile makes the Git token file path absolute and adds it to the
+// default ignore list so it can never be snapshotted into an image layer, copied,
+// or removed by filesystem cleanup. The resolved symlink target is added too
+// when it differs, which covers a Kubernetes Secret volume's ..data symlink.
+// Symlink resolution is best-effort: a missing or unreadable file must still
+// fail at clone time with the intended read error, not here.
+func resolveGitTokenFile(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", fmt.Errorf("resolving git token file path %s: %w", path, err)
+	}
+	util.AddToDefaultIgnoreList(util.IgnoreListEntry{
+		Path:            abs,
+		PrefixMatchOnly: false,
+	})
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil && resolved != abs {
+		util.AddToDefaultIgnoreList(util.IgnoreListEntry{
+			Path:            resolved,
+			PrefixMatchOnly: false,
+		})
+	}
+	return abs, nil
 }
 
 // validateOutputFlags rejects the flag combinations that describe an image kaniko
@@ -492,6 +523,8 @@ func AddSharedBuildFlags(cmd *cobra.Command, opts *config.KanikoOptions) {
 	cmd.Flags().VarP(&opts.Labels, "label", "", "Set metadata for an image. Set it repeatedly for multiple labels.")
 	cmd.Flags().BoolVarP(&opts.RunV2, "use-new-run", "", false, "Use the experimental run implementation for detecting changes without requiring file system snapshots.")
 	cmd.Flags().Var(&opts.Git, "git", "Branch to clone if build context is a git repository")
+	cmd.Flags().StringVarP(&opts.Git.TokenFile, "git-token-file", "", "", "Path to a file containing the Git token for a git:// build context (e.g. a mounted Kubernetes Secret). Takes precedence over GIT_TOKEN.")
+	cmd.Flags().StringVarP(&opts.Git.TokenUser, "git-token-user", "", "", "Git auth username for a git:// build context. Takes precedence over GIT_USERNAME.")
 	cmd.Flags().BoolVarP(&opts.CacheCopyLayers, "cache-copy-layers", "", false, "Caches copy layers")
 	cmd.Flags().BoolVarP(&opts.CacheRunLayers, "cache-run-layers", "", true, "Caches run layers")
 	cmd.Flags().VarP(&opts.IgnorePaths, "ignore-path", "", "Ignore these paths when taking a snapshot. Set it repeatedly for multiple paths.")
@@ -733,6 +766,8 @@ func resolveSourceContext(opts *config.KanikoOptions) error {
 		GitDepth:             opts.Git.Depth,
 		GitRecurseSubmodules: opts.Git.RecurseSubmodules,
 		InsecureSkipTLS:      opts.Git.InsecureSkipTLS,
+		GitTokenFile:         opts.Git.TokenFile,
+		GitTokenUser:         opts.Git.TokenUser,
 	})
 	if err != nil {
 		return err
