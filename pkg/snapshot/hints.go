@@ -335,7 +335,10 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 						}
 					}
 				}
-				f.Close()
+				err = f.Close()
+				if err != nil {
+					logrus.Debugf("Closing layer %s for hints: %v", tarPath, err)
+				}
 			}
 			if size > 0 {
 				origin := "added"
