@@ -2789,11 +2789,10 @@ func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cross
 
 func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, crossStageDependencies map[int][]string, mountDependencies map[int][]string, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]map[int]layerAction, error) {
 	type use struct {
-		key   string
-		stage int
-		cmd   int
-		hit   bool
-		// optimize retrieves a consumer's layer, so only a consumer can load a stored one
+		key      string
+		stage    int
+		cmd      int
+		hit      bool
 		consumer bool
 	}
 	uses := map[string][]use{}
