@@ -1809,6 +1809,15 @@ func TestAddCache(t *testing.T) {
 		if err != nil {
 			t.Fatalf("executor failed: %v\n%s", err, executorOut)
 		}
+		server.Close()
+		failedOut, err := runWarmer(t, t.TempDir(), contextDir)
+		if err == nil {
+			t.Fatalf("warmer must fail for an unreachable ADD source:\n%s", failedOut)
+		}
+		warmerErr := "failed to cache 1/1 ADD source(s): " + redacted
+		if !strings.Contains(string(failedOut), warmerErr) {
+			t.Errorf("warmer output must contain %s", warmerErr)
+		}
 		warmerPlan := "ADD " + redacted
 		if !strings.Contains(string(warmerOut), warmerPlan) {
 			t.Errorf("warmer output must contain %s", warmerPlan)
@@ -1817,7 +1826,7 @@ func TestAddCache(t *testing.T) {
 		if !strings.Contains(string(executorOut), executorPlan) {
 			t.Errorf("executor output must contain %s", executorPlan)
 		}
-		for _, out := range [][]byte{warmerOut, executorOut} {
+		for _, out := range [][]byte{warmerOut, executorOut, failedOut} {
 			if strings.Contains(string(out), ghRandom) || strings.Contains(string(out), password) {
 				t.Error("output must not contain the credentials")
 			}
