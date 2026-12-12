@@ -1,0 +1,45 @@
+# Copyright 2026 OSS Container Tools
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Runs under both Docker/BuildKit and kaniko with FF_KANIKO_RUN_NETWORK_NONE=1.
+# python:3.12-slim ships python3, bash and timeout on every kaniko Linux arch.
+
+FROM python:3.12-slim
+
+# 203.0.113.1 is TEST-NET-3 and must be unreachable. Docker's network namespace
+# fails the connect, kaniko's seccomp profile fails at socket(AF_INET); both
+# record the failure so the next RUN can fail the build if the probe succeeded.
+RUN --network=none bash -c 'if timeout 5 bash -c "exec 3<>/dev/tcp/203.0.113.1/9" 2>/dev/null; then echo reachable > /tmp/net_none; else echo blocked > /tmp/net_none; fi'
+RUN --network=none test "$(cat /tmp/net_none)" = blocked
+
+# AF_UNIX IPC stays available under the network filter: bind, listen, connect,
+# exchange a byte, then remove the socket so the image is deterministic.
+# The script also covers s390x, where Debian's glibc uses socketcall.
+COPY dockerfiles/run_network_none_unix_check.py /tmp/unix_check.py
+RUN --network=none python3 /tmp/unix_check.py
+RUN --network=none test "$(cat /tmp/unix_none)" = ok
+
+# --network=default is a no-op for the feature and must not warn when it is on.
+WORKDIR /app
+RUN --network=default echo default > /app/default
+RUN test "$(cat /app/default)" = default
+
+# Exec form resolves a relative command against WORKDIR, through the helper.
+RUN echo '#!/bin/sh' > tool && echo 'echo exec-form > /app/exec_form' >> tool && chmod +x tool
+RUN --network=none ["./tool"]
+RUN --network=none test "$(cat /app/exec_form)" = exec-form
+
+# A following plain RUN runs normally: the filter does not leak into the next step.
+RUN echo plain > /app/plain
+RUN test "$(cat /app/plain)" = plain
