@@ -1281,6 +1281,27 @@ func (l relabeledLayer) MediaType() (types.MediaType, error) {
 	return l.mediaType, nil
 }
 
+// inheritCompression is shared by DoBuild and RenderStages so the plan names the blobs the build pushes.
+func inheritCompression(opts *config.KanikoOptions, outMediaType types.MediaType, baseHasZstd bool) *config.KanikoOptions {
+	// zstd only when consumers of the base already need zstd support
+	if !config.FF.InheritCompression || opts.Compression != "" || opts.TarPath != "" || !baseHasZstd || extractMediaTypeVendor(outMediaType) != types.OCIVendorPrefix {
+		return opts
+	}
+	inherited := *opts
+	inherited.Compression = config.ZStd
+	return &inherited
+}
+
+func hasZstdLayers(img v1.Image) (bool, error) {
+	manifest, err := img.Manifest()
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(manifest.Layers, func(l v1.Descriptor) bool {
+		return layerCompression(l.MediaType) == config.ZStd
+	}), nil
+}
+
 // planLayerMediaType returns a zero key when the conversion rewrites the blob, and an origin only
 // when go-containerregistry would mount the layer on its own.
 func planLayerMediaType(layer v1.Layer, imageMediaType types.MediaType, opts *config.KanikoOptions) (key v1.Hash, origin *name.Repository, err error) {
@@ -1528,6 +1549,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 	sources := mounts.Snapshot()
 	stageLayers := map[int][]pushedLayer{}
 	stageMediaTypes := map[int]types.MediaType{}
+	stageHasZstd := map[int]bool{}
 	for _, ref := range slices.Sorted(maps.Keys(externalImageDigests)) {
 		if sharedRemote[externalImageDigests[ref]] {
 			printf("FETCH %s\n", ref)
@@ -1552,6 +1574,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 				layers = append(layers, pushedLayer{name: l.name, key: l.key})
 			}
 			mediaType = stageMediaTypes[s.BaseImageIndex]
+			stageHasZstd[s.Index] = stageHasZstd[s.BaseImageIndex]
 		} else {
 			if sharedRemote[s.BaseImageDigest] {
 				printf("  FETCH %s\n", s.BaseName)
@@ -1593,8 +1616,13 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			if err != nil {
 				return err
 			}
+			stageHasZstd[s.Index], err = hasZstdLayers(base)
+			if err != nil {
+				return err
+			}
 		}
 		stageMediaTypes[s.Index] = mediaType
+		stageOpts := inheritCompression(opts, mediaType, stageHasZstd[s.Index])
 		addCacheDir := ""
 		if opts.Cache {
 			addCacheDir = opts.CacheDir
@@ -1636,7 +1664,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 						if err == nil {
 							cachedLayers, err := cached.Layers()
 							if err == nil && len(cachedLayers) == 1 && snapshots {
-								key, origin, err = planLayerMediaType(cachedLayers[0], mediaType, opts)
+								key, origin, err = planLayerMediaType(cachedLayers[0], mediaType, stageOpts)
 								if err != nil {
 									return err
 								}
@@ -2108,9 +2136,22 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			}
 		}
 
+		stageOutMediaType, err := sb.image.MediaType()
+		if err != nil {
+			return nil, err
+		}
+		baseHasZstd, err := hasZstdLayers(baseImage)
+		if err != nil {
+			return nil, err
+		}
+		stageOpts := inheritCompression(opts, stageOutMediaType, baseHasZstd)
+		if stageOpts != opts {
+			logrus.Infof("Compressing layers of stage %d with zstd like its base image", stage.Index)
+		}
+
 		stageArgs[stage.Index] = sb.args
 		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
-		needsRootFS, err := sb.build(*compositeKey, opts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
@@ -2178,11 +2219,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 				}
 				switch {
 				case skipBaseRewrite && config.FF.ReproduciblePreserveFormat:
-					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, opts)...)
+					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, stageOpts)...)
 				case skipBaseRewrite:
 					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index])
 				case config.FF.ReproduciblePreserveFormat:
-					sourceImage, err = mutate.Canonical(sourceImage, getLayerOptionsForImage(outMediaType, opts)...)
+					sourceImage, err = mutate.Canonical(sourceImage, getLayerOptionsForImage(outMediaType, stageOpts)...)
 				default:
 					sourceImage, err = mutate.Canonical(sourceImage)
 				}
