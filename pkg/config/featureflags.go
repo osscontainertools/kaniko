@@ -120,6 +120,7 @@ type FeatureFlags struct {
 	WarmerExecutorParity           bool
 	WarmerFailOnError              bool
 	WarmerPredefinedArgs           bool
+	ZstdDefaultCompression         bool
 }
 
 var FF FeatureFlags
@@ -248,6 +249,7 @@ func InitFeatureFlags() {
 		WarmerExecutorParity:           featureFlag("FF_KANIKO_WARMER_EXECUTOR_PARITY", false),
 		WarmerFailOnError:              featureFlag("FF_KANIKO_WARMER_FAIL_ON_ERROR", false),
 		WarmerPredefinedArgs:           featureFlag("FF_KANIKO_WARMER_PREDEFINED_ARGS", false),
+		ZstdDefaultCompression:         featureFlag("FF_KANIKO_ZSTD_DEFAULT_COMPRESSION", false),
 	}
 
 	fields := reflect.TypeFor[FeatureFlags]().NumField()
