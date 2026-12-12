@@ -26,6 +26,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"sort"
@@ -180,6 +181,81 @@ func makeSnapshotter(opts *config.KanikoOptions) (*snapshot.Snapshotter, error) 
 	}
 	l := snapshot.NewLayeredMap(hasher)
 	return snapshot.NewSnapshotter(l, config.RootDir, opts.SnapshotHashWorkers), nil
+}
+
+// sensitiveBuildArgMarkers are substrings that mark a build-arg key as
+// carrying a credential; values for such keys must never reach the logs.
+var sensitiveBuildArgMarkers = []string{
+	"TOKEN",
+	"PASSWORD",
+	"SECRET",
+	"API_KEY",
+	"ACCESS_KEY",
+	"PRIVATE_KEY",
+	"CREDENTIAL",
+	"AUTH",
+}
+
+const redactedBuildArgValue = "***"
+
+func isSensitiveBuildArgKey(key string) bool {
+	upper := strings.ToUpper(key)
+	for _, marker := range sensitiveBuildArgMarkers {
+		if strings.Contains(upper, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// redactBuildArg replaces the value of a single KEY=value build argument with
+// *** when the key looks sensitive. Arguments without a value are unchanged.
+func redactBuildArg(arg string) string {
+	prefix, rest := "", arg
+	if after, ok := strings.CutPrefix(arg, "--build-arg="); ok {
+		prefix, rest = "--build-arg=", after
+	}
+	key, _, hasValue := strings.Cut(rest, "=")
+	if !hasValue || !isSensitiveBuildArgKey(key) {
+		return arg
+	}
+	return prefix + key + "=" + redactedBuildArgValue
+}
+
+// redactBuildArgs returns a copy of args with sensitive values redacted,
+// suitable for logging the build arguments a build executes with.
+func redactBuildArgs(args []string) []string {
+	if args == nil {
+		return nil
+	}
+	redacted := make([]string, len(args))
+	for i, arg := range args {
+		redacted[i] = redactBuildArg(arg)
+	}
+	return redacted
+}
+
+// RedactBuildArgs returns a copy of args with sensitive values redacted.
+func RedactBuildArgs(args []string) []string {
+	return redactBuildArgs(args)
+}
+
+func redactSensitiveBuildArgs(args []string) []string {
+	return redactBuildArgs(args)
+}
+
+var buildArgAssignmentPattern = regexp.MustCompile(`(^|\s)([A-Za-z_][A-Za-z0-9_.-]*)=("[^"]*"|'[^']*'|[^\s]*)`)
+
+// redactCommandForLog redacts sensitive KEY=value assignments (e.g. an
+// `ARG TOKEN=...` instruction) in a command string before it is logged.
+func redactCommandForLog(command string) string {
+	return buildArgAssignmentPattern.ReplaceAllStringFunc(command, func(match string) string {
+		m := buildArgAssignmentPattern.FindStringSubmatch(match)
+		if len(m) != 4 || !isSensitiveBuildArgKey(m[2]) {
+			return match
+		}
+		return m[1] + m[2] + "=" + redactedBuildArgValue
+	})
 }
 
 // newStageBuilder returns a new type stageBuilder which contains all the information required to build the stage
@@ -560,7 +636,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 						inferred = true
 						ci.redirectHits[i] = true
 						// mz334: log when the inferred key produced the hit (integration test observability only).
-						logrus.Infof("Cache hit via inferred cross-stage key for cmd: %s", command.String())
+						logrus.Infof("Cache hit via inferred cross-stage key for cmd: %s", redactCommandForLog(command.String()))
 					}
 				}
 			}
@@ -589,13 +665,13 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 				return "", ci, v1.Config{}, err
 			}
 
-			logrus.Debugf("Optimize: composite key for command %v %v", command.String(), compositeKey)
+			logrus.Debugf("Optimize: composite key for command %v %v", redactCommandForLog(command.String()), compositeKey)
 			finalCacheKey, err = compositeKey.Hash()
 			if err != nil {
 				return "", ci, v1.Config{}, fmt.Errorf("failed to hash composite key: %w", err)
 			}
 
-			logrus.Debugf("Optimize: cache key for command %v %v", command.String(), ck)
+			logrus.Debugf("Optimize: cache key for command %v %v", redactCommandForLog(command.String()), ck)
 			ci.cacheKeys[i] = ck
 
 			// a precompute-resolved copy must apply its cached layer even after
@@ -605,7 +681,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 				img, err := layerCache.RetrieveLayer(ck)
 				if err != nil {
 					logrus.Debugf("Failed to retrieve layer: %s", err)
-					logrus.Infof("No cached layer found for cmd %s", command.String())
+					logrus.Infof("No cached layer found for cmd %s", redactCommandForLog(command.String()))
 					logrus.Debugf("Key missing was: %s", layerKey.Key())
 					sawCacheMiss = true
 					// FF_KANIKO_CACHE_PROBE_AFTER_MISS: when set, a regular cache miss no
@@ -624,9 +700,9 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 				ci.cacheHits[i] = true
 				if cacheCmd := command.CacheCommand(img); cacheCmd != nil {
 					if sawCacheMiss {
-						logrus.Debugf("Applying cached layer for cmd %s after an earlier miss in the same stage (FF_KANIKO_CACHE_PROBE_AFTER_MISS)", command.String())
+						logrus.Debugf("Applying cached layer for cmd %s after an earlier miss in the same stage (FF_KANIKO_CACHE_PROBE_AFTER_MISS)", redactCommandForLog(command.String()))
 					}
-					logrus.Infof("Using caching version of cmd: %s", command.String())
+					logrus.Infof("Using caching version of cmd: %s", redactCommandForLog(command.String()))
 					s.cmds[i] = cacheCmd
 				}
 			}
@@ -660,7 +736,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			continue
 		}
 		if cmd.RequiresUnpackedFS() {
-			logrus.Infof("Unpacking rootfs as cmd %s requires it.", cmd.String())
+			logrus.Infof("Unpacking rootfs as cmd %s requires it.", redactCommandForLog(cmd.String()))
 			shouldUnpack = true
 			break
 		}
@@ -836,7 +912,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}
 
-		logrus.Info(command.String())
+		logrus.Info(redactCommandForLog(command.String()))
 
 		if timing.TracingEnabled() {
 			commandText := command.String()
@@ -901,7 +977,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 		isLastCommand := index == lastRunnableIdx
 		if !shouldTakeSnapshot(command.MetadataOnly(), isLastCommand, opts) {
-			logrus.Debugf("Build: skipping snapshot for [%v]", command.String())
+			logrus.Debugf("Build: skipping snapshot for [%v]", redactCommandForLog(command.String()))
 			continue
 		}
 		if isCacheCommand {
@@ -957,8 +1033,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 
 			if opts.Cache {
-				logrus.Debugf("Build: composite key for command %v %v", command.String(), compositeKey)
-				logrus.Debugf("Build: cache key for command %v %v", command.String(), ck)
+				logrus.Debugf("Build: composite key for command %v %v", redactCommandForLog(command.String()), compositeKey)
+				logrus.Debugf("Build: cache key for command %v %v", redactCommandForLog(command.String()), ck)
 
 				// Push layer to cache (in parallel) now along with new config file
 				if command.ShouldCacheOutput() && len(opts.CacheTo) > 0 {
@@ -1741,6 +1817,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	if err != nil {
 		return nil, err
 	}
+	logrus.Infof("Executing build with build arguments: %v", redactSensitiveBuildArgs([]string(opts.BuildArgs)))
 
 	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs)
 	if err != nil {
