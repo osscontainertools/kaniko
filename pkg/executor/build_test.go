@@ -1925,3 +1925,35 @@ func Test_stageBuilder_convertLayerMediaType(t *testing.T) {
 		})
 	}
 }
+
+func TestInheritCompression(t *testing.T) {
+	old := config.FF.InheritCompression
+	t.Cleanup(func() { config.FF.InheritCompression = old })
+	config.FF.InheritCompression = true
+
+	oci, docker := types.OCIManifestSchema1, types.DockerManifestSchema2
+	tests := []struct {
+		name        string
+		opts        config.KanikoOptions
+		mediaType   types.MediaType
+		baseHasZstd bool
+		want        config.Compression
+	}{
+		{"zstd base, OCI output", config.KanikoOptions{}, oci, true, config.ZStd},
+		{"gzip base", config.KanikoOptions{}, oci, false, ""},
+		{"docker output", config.KanikoOptions{}, docker, true, ""},
+		{"tar output", config.KanikoOptions{TarPath: "out.tar"}, oci, true, ""},
+		{"explicit compression", config.KanikoOptions{Compression: config.GZip}, oci, true, config.GZip},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := inheritCompression(&tt.opts, tt.mediaType, tt.baseHasZstd)
+			if got.Compression != tt.want {
+				t.Errorf("Compression = %q, want %q", got.Compression, tt.want)
+			}
+			if tt.want == tt.opts.Compression && got != &tt.opts {
+				t.Errorf("unchanged options must be returned as is")
+			}
+		})
+	}
+}

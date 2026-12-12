@@ -355,7 +355,7 @@ Will be deprecated in `v1.30.0`.
 ## Flag `FF_KANIKO_INHERIT_COMPRESSION`
 
 Without `--compression`, layers are compressed with gzip, even on a base image whose layers are zstd.
-Set this flag to `true` to compress the layers of a stage with zstd when its base image has zstd layers and the output is OCI. Otherwise gzip stays the default. An explicit `--compression` always wins.
+Set this flag to `true` to compress the layers of a stage with zstd when its base image has zstd layers, the output is OCI and `--tar-path` is not set. Otherwise gzip stays the default. An explicit `--compression` always wins.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
