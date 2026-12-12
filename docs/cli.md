@@ -177,6 +177,37 @@ Force building outside of a container
 Branch to clone if build context is a git repository (default
 branch=,single-branch=false,depth=0,recurse-submodules=false,insecure-skip-tls=false)
 
+## Flag `--git-token-file`
+
+Path to a file containing the Git token for a git:// build context (e.g. a
+mounted Kubernetes Secret). Takes precedence over GIT_TOKEN.
+
+The file is read once before cloning and its contents are trimmed of
+surrounding whitespace. A missing, unreadable, or empty file fails the build
+before any clone attempt. The file is automatically excluded from the image, so
+it is never snapshotted into a layer or copied by a Dockerfile `COPY`.
+
+When this flag (or a `GIT_*` environment variable) is set, the resulting
+credentials also take precedence over credentials embedded in the `--context`
+URL.
+
+```bash
+/kaniko/executor \
+  --context=git://github.com/acme/myproject.git#refs/heads/main \
+  --destination=registry.example.com/acme/myproject:latest \
+  --git-token-file=/var/run/secrets/git/token \
+  --git-token-user=oauth2
+```
+
+## Flag `--git-token-user`
+
+Git auth username for a git:// build context. Takes precedence over
+GIT_USERNAME.
+
+Use it when the token is a password rather than a username (for example,
+`oauth2` for GitLab). When the flag is unset, GIT_USERNAME is used as the
+fallback.
+
 ## Flag `--image-name-with-digest-file`
 
 Specify a file to save the image name w/ digest of the built image to.
