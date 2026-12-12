@@ -734,6 +734,7 @@ var outputChecks = map[string]func(string, []byte) error{
 		for _, s := range []string{
 			"HINT RunCacheMountMismatch: cache mount at /root/.cache/pip may be ineffective because PIP_CACHE_DIR=../var/cache/pip points outside the mount target",
 			"HINT RunCacheMountMismatch: cache mount at /root/.cache/go-build may be ineffective because GOCACHE=/go/cache points outside the mount target",
+			"HINT RunCacheMountMismatch: cache mount at /cache-link may be ineffective because PIP_CACHE_DIR=/realcache points outside the mount target",
 		} {
 			if !strings.Contains(outStr, s) {
 				return fmt.Errorf("output must contain %s", s)
@@ -743,8 +744,8 @@ var outputChecks = map[string]func(string, []byte) error{
 			return fmt.Errorf("output must not report RunCacheMountMismatch for UV_CACHE_DIR inside mount target")
 		}
 		// Ensure we don't report unrelated env/mount pairings (e.g. PIP_CACHE_DIR vs go-build mount).
-		if strings.Count(outStr, "RunCacheMountMismatch") != 2 {
-			return fmt.Errorf("output must contain exactly 2 RunCacheMountMismatch hints, got %d: %s", strings.Count(outStr, "RunCacheMountMismatch"), outStr)
+		if strings.Count(outStr, "RunCacheMountMismatch") != 3 {
+			return fmt.Errorf("output must contain exactly 3 RunCacheMountMismatch hints, got %d: %s", strings.Count(outStr, "RunCacheMountMismatch"), outStr)
 		}
 		return nil
 	},

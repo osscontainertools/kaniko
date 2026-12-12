@@ -81,6 +81,7 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 		if err != nil {
 			return err
 		}
+		var cacheTargets []string
 		for _, m := range instructions.GetMounts(cmdRun) {
 			switch {
 			// https://docs.docker.com/reference/dockerfile/#run---mounttypecache
@@ -105,9 +106,7 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 						return removeEmptyDirs(m.Target, created)
 					})
 				}
-				if kConfig.FF.LayerHints {
-					reportCacheMountEnvMismatch(m.Target, config.WorkingDir, replacementEnvs)
-				}
+				cacheTargets = append(cacheTargets, m.Target)
 				err = swapDir(cacheDir, m.Target)
 				if err != nil {
 					return err
@@ -367,6 +366,10 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 				logrus.Warnf("Kaniko does not support '--mount=type=%s' flags in RUN statements - relying on unsupported flags can lead to invalid builds", m.Type)
 			}
 		}
+		// After the swaps, so paths resolve as the RUN sees them.
+		if kConfig.FF.LayerHints && len(cacheTargets) > 0 {
+			reportCacheMountEnvMismatch(cacheTargets, config.WorkingDir, replacementEnvs)
+		}
 	}
 	return runCommandInExec(config, buildArgs, cmdRun, secretEnvs)
 }
@@ -390,38 +393,28 @@ var cacheMountEnvMismatchVars = []cacheMountEnvMismatchVar{
 	{name: "CCACHE_DIR", mountPatterns: []string{"/ccache"}},
 }
 
-func reportCacheMountEnvMismatch(target, workdir string, envs []string) {
-	mountTarget := resolveHintPath(target, workdir)
-	if mountTarget == "" {
-		return
+func reportCacheMountEnvMismatch(targets []string, workdir string, envs []string) {
+	mounts := make([]string, len(targets))
+	for i, t := range targets {
+		mounts[i] = resolveHintPath(t, workdir)
 	}
-	seen := make(map[string]struct{})
 	for _, v := range cacheMountEnvMismatchVars {
-		if _, ok := seen[v.name]; ok {
-			continue
-		}
-		seen[v.name] = struct{}{}
-		if !mountRelevantToCacheEnvVar(mountTarget, v.mountPatterns) {
-			continue
-		}
 		val, ok := envValue(envs, v.name)
 		if !ok || strings.TrimSpace(val) == "" {
 			continue
 		}
-		resolvedVal, err := util.ResolveEnvironmentReplacement(val, envs, false)
-		if err == nil && resolvedVal != "" {
-			val = resolvedVal
-		}
 		envPath := resolveHintPath(val, workdir)
-		if envPath == "" {
+		if slices.ContainsFunc(mounts, func(m string) bool { return pathWithin(m, envPath) }) {
 			continue
 		}
-		if pathWithin(mountTarget, envPath) {
-			continue
+		for i, m := range mounts {
+			if !mountRelevantToCacheEnvVar(m, v.mountPatterns) {
+				continue
+			}
+			hint.Report(hint.RunCacheMountMismatch,
+				"cache mount at %s may be ineffective because %s=%s points outside the mount target; mount %s or set %s to a path under the mount target",
+				filepath.Clean(targets[i]), v.name, val, envPath, v.name)
 		}
-		hint.Report(hint.RunCacheMountMismatch,
-			"cache mount at %s may be ineffective because %s=%s points outside the mount target; mount %s or set %s to a path under the mount target",
-			filepath.Clean(target), v.name, val, envPath, v.name)
 	}
 }
 
@@ -468,20 +461,20 @@ func resolveHintPath(path, workdir string) string {
 	if strings.TrimSpace(path) == "" {
 		return ""
 	}
-	abs := ToAbsPath(path, workdir)
-	cleaned := filepath.Clean(abs)
-	resolved, err := filepath.EvalSymlinks(cleaned)
-	if err == nil {
-		return filepath.Clean(resolved)
+	existing := filepath.Clean(ToAbsPath(path, workdir))
+	missing := ""
+	for {
+		resolved, err := filepath.EvalSymlinks(existing)
+		switch {
+		case err == nil:
+			return filepath.Join(resolved, missing)
+		case !errors.Is(err, os.ErrNotExist) || existing == "/":
+			logrus.Debugf("resolving %s for cache mount hint: %v", path, err)
+			return filepath.Join(existing, missing)
+		}
+		missing = filepath.Join(filepath.Base(existing), missing)
+		existing = filepath.Dir(existing)
 	}
-	// If the full path doesn't exist, try resolving the deepest existing parent.
-	parent := filepath.Dir(cleaned)
-	base := filepath.Base(cleaned)
-	resolvedParent, err := filepath.EvalSymlinks(parent)
-	if err == nil {
-		return filepath.Clean(filepath.Join(resolvedParent, base))
-	}
-	return cleaned
 }
 
 func pathWithin(base, target string) bool {

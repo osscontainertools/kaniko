@@ -15,7 +15,11 @@ RUN --mount=type=cache,target=/root/.cache/uv echo uv > /tmp/uv
 ENV GOCACHE=/root/.cache/go-build
 RUN --mount=type=cache,target=/root/.cache/go-build echo other > /tmp/other
 
-# The target resolves to the same location as the env var before the mount swap.
+# No false positive when another cache mount of the same RUN covers the env path.
+ENV PIP_CACHE_DIR=/root/.cache/pip GOCACHE= UV_CACHE_DIR=
+RUN --mount=type=cache,target=/root/.cache/pip --mount=type=cache,target=/cache echo covered > /tmp/covered
+
+# The mount replaces the symlink, so writes to its old destination are not cached.
 RUN mkdir -p /realcache && ln -s /realcache /cache-link
-ENV PIP_CACHE_DIR=/realcache GOCACHE= UV_CACHE_DIR=
+ENV PIP_CACHE_DIR=/realcache
 RUN --mount=type=cache,target=/cache-link echo symlink > /tmp/symlink
