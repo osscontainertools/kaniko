@@ -1925,3 +1925,49 @@ func Test_stageBuilder_convertLayerMediaType(t *testing.T) {
 		})
 	}
 }
+
+func TestRedactBuildArgs(t *testing.T) {
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{
+			name: "sensitive keys are redacted case-insensitively",
+			in:   []string{"TOKEN=abc", "my_password=hunter2", "CLIENT_SECRET=s", "API_KEY=k", "auth_token=t", "db_PASSWORD=p", "DOCKER_AUTH_CONFIG=json", "PRIVATE_KEY=pem", "REGISTRY_CREDENTIALS=json", "AWS_ACCESS_KEY_ID=id"},
+			want: []string{"TOKEN=***", "my_password=***", "CLIENT_SECRET=***", "API_KEY=***", "auth_token=***", "db_PASSWORD=***", "DOCKER_AUTH_CONFIG=***", "PRIVATE_KEY=***", "REGISTRY_CREDENTIALS=***", "AWS_ACCESS_KEY_ID=***"},
+		},
+		{
+			name: "non-sensitive and valueless args are unchanged",
+			in:   []string{"VERSION=1.2.3", "TOKEN", "EMPTY=", "user=bob"},
+			want: []string{"VERSION=1.2.3", "TOKEN", "EMPTY=", "user=bob"},
+		},
+		{
+			name: "value containing equals is fully redacted",
+			in:   []string{"API_KEY=a=b=c"},
+			want: []string{"API_KEY=***"},
+		},
+		{name: "nil stays nil", in: nil, want: nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := redactBuildArgs(tt.in); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("redactBuildArgs(%v) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRedactCommandForLog(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"ARG TOKEN=abc123", "ARG TOKEN=***"},
+		{"ARG VERSION=1.0 TOKEN=abc123", "ARG VERSION=1.0 TOKEN=***"},
+		{`ARG API_KEY="a b"`, "ARG API_KEY=***"},
+		{"RUN echo hello", "RUN echo hello"},
+	}
+	for _, tt := range tests {
+		if got := redactCommandForLog(tt.in); got != tt.want {
+			t.Errorf("redactCommandForLog(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
