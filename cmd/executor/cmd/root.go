@@ -118,10 +118,22 @@ func setupBuild() error {
 		dir = opts.KanikoDir
 	}
 
+	if opts.Git.TokenFile != "" {
+		tokenFile, err := filepath.Abs(opts.Git.TokenFile)
+		if err != nil {
+			return fmt.Errorf("resolving git token file path %s: %w", opts.Git.TokenFile, err)
+		}
+		opts.Git.TokenFile = tokenFile
+	}
+
 	if dir != config.KanikoExeDir {
 		err := moveKanikoDir(config.KanikoExeDir, dir)
 		if err != nil {
 			return err
+		}
+		rest, moved := strings.CutPrefix(opts.Git.TokenFile, config.KanikoExeDir+"/")
+		if moved {
+			opts.Git.TokenFile = filepath.Join(dir, rest)
 		}
 	}
 
@@ -145,37 +157,30 @@ func setupBuild() error {
 		})
 	}
 	if opts.Git.TokenFile != "" {
-		tokenFile, err := resolveGitTokenFile(opts.Git.TokenFile)
-		if err != nil {
-			return err
+		for _, p := range gitTokenFilePaths(opts.Git.TokenFile) {
+			util.AddToDefaultIgnoreList(util.IgnoreListEntry{
+				Path:            p,
+				PrefixMatchOnly: false,
+			})
 		}
-		opts.Git.TokenFile = tokenFile
 	}
 	return nil
 }
 
-// resolveGitTokenFile makes the Git token file path absolute and adds it to the
-// default ignore list so it can never be snapshotted into an image layer, copied,
-// or removed by filesystem cleanup. The resolved symlink target is added too
-// when it differs, which covers a Kubernetes Secret volume's ..data symlink.
-// Symlink resolution is best-effort: a missing or unreadable file must still
-// fail at clone time with the intended read error, not here.
-func resolveGitTokenFile(path string) (string, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return "", fmt.Errorf("resolving git token file path %s: %w", path, err)
+// gitTokenFilePaths returns the absolute token path and, when it differs, its
+// symlink target, which covers a Kubernetes Secret volume's ..data symlink.
+// A missing or unreadable file still fails at clone time with its read error.
+func gitTokenFilePaths(tokenFile string) []string {
+	resolved, err := filepath.EvalSymlinks(tokenFile)
+	switch {
+	case err != nil:
+		logrus.Debugf("resolving symlinks of git token file %s: %v", tokenFile, err)
+		return []string{tokenFile}
+	case resolved != tokenFile:
+		return []string{tokenFile, resolved}
+	default:
+		return []string{tokenFile}
 	}
-	util.AddToDefaultIgnoreList(util.IgnoreListEntry{
-		Path:            abs,
-		PrefixMatchOnly: false,
-	})
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil && resolved != abs {
-		util.AddToDefaultIgnoreList(util.IgnoreListEntry{
-			Path:            resolved,
-			PrefixMatchOnly: false,
-		})
-	}
-	return abs, nil
 }
 
 // validateOutputFlags rejects the flag combinations that describe an image kaniko
@@ -473,6 +478,18 @@ func resolveContext(opts *config.KanikoOptions) error {
 	srcContext := opts.SrcContext
 	if err := resolveSourceContext(opts); err != nil {
 		return fmt.Errorf("error resolving source context: %w", err)
+	}
+	// COPY reads the build context past the ignore list.
+	if opts.Git.TokenFile != "" {
+		contextDir, err := filepath.Abs(opts.SrcContext)
+		if err != nil {
+			return fmt.Errorf("resolving build context %s: %w", opts.SrcContext, err)
+		}
+		for _, p := range gitTokenFilePaths(opts.Git.TokenFile) {
+			if util.HasFilepathPrefix(p, contextDir, false) {
+				return fmt.Errorf("git token file %s lies inside the build context %s, where COPY can read it", p, contextDir)
+			}
+		}
 	}
 	if opts.PredefinedAnnotations || opts.Provenance {
 		dir, cloneURL := opts.SrcContext, ""

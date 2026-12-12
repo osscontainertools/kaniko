@@ -185,7 +185,8 @@ mounted Kubernetes Secret). Takes precedence over GIT_TOKEN.
 The file is read once before cloning and its contents are trimmed of
 surrounding whitespace. A missing, unreadable, or empty file fails the build
 before any clone attempt. The file is automatically excluded from the image, so
-it is never snapshotted into a layer or copied by a Dockerfile `COPY`.
+it is never snapshotted into a layer. A token file inside the build context
+fails the build, so a Dockerfile `COPY` cannot read it.
 
 When this flag (or a `GIT_*` environment variable) is set, the resulting
 credentials also take precedence over credentials embedded in the `--context`

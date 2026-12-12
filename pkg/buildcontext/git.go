@@ -21,6 +21,7 @@ package buildcontext
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 
@@ -33,6 +34,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
+	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
 
@@ -211,7 +213,7 @@ func getGitAuth(opts BuildOptions) (transport.AuthMethod, error) {
 	}
 
 	if opts.GitTokenFile != "" {
-		contents, err := os.ReadFile(opts.GitTokenFile)
+		contents, err := fs.ReadFile(util.FSys, opts.GitTokenFile)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read git token file %s: %w", opts.GitTokenFile, err)
 		}

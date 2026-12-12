@@ -294,7 +294,8 @@ containers:
 The contents are trimmed of surrounding whitespace. A missing, unreadable, or
 empty token file fails the build before any clone attempt. The token file is
 automatically excluded from the built image, so it is never snapshotted into a
-layer or copied by a Dockerfile `COPY`.
+layer. A token file inside the build context fails the build, so a Dockerfile
+`COPY` cannot read it.
 
 Use `--git-token-user` when the token is a password rather than a username
 (for example, `oauth2` for GitLab). It takes precedence over `GIT_USERNAME`:
