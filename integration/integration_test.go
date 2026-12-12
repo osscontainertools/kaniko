@@ -1781,6 +1781,49 @@ func TestAddCache(t *testing.T) {
 		}
 	})
 
+	t.Run("credentials in the source are redacted", func(t *testing.T) {
+		// Credentials are split so the repository never holds a complete one.
+		ghRandom := "3ClSkgLv3iyNGctYU0i1vLfUVXDahWURXvZS"
+		password := "Zq8vT2mK" + "9xLw4Rb7"
+		body := []byte("redacted add source")
+		sum := sha256.Sum256(body)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(body)
+		}))
+		defer server.Close()
+
+		contextDir := t.TempDir()
+		cacheDir := t.TempDir()
+		host := strings.TrimPrefix(server.URL, "http://")
+		dockerfile := fmt.Sprintf("FROM scratch\nADD --checksum=sha256:%x http://ghp_%s:%s@%s/payload.txt /payload.txt\n", sum, ghRandom, password, host)
+		if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		redacted := fmt.Sprintf("http://ghp_***:***@%s/payload.txt", host)
+
+		warmerOut, err := runWarmer(t, cacheDir, contextDir, "--dryrun", "--verbosity=debug")
+		if err != nil {
+			t.Fatalf("warmer failed: %v\n%s", err, warmerOut)
+		}
+		executorOut, err := runExecutor(t, cacheDir, contextDir, false, "--verbosity=debug")
+		if err != nil {
+			t.Fatalf("executor failed: %v\n%s", err, executorOut)
+		}
+		warmerPlan := "ADD " + redacted
+		if !strings.Contains(string(warmerOut), warmerPlan) {
+			t.Errorf("warmer output must contain %s", warmerPlan)
+		}
+		executorPlan := fmt.Sprintf("ADD --checksum=sha256:%x %s /payload.txt", sum, redacted)
+		if !strings.Contains(string(executorOut), executorPlan) {
+			t.Errorf("executor output must contain %s", executorPlan)
+		}
+		for _, out := range [][]byte{warmerOut, executorOut} {
+			if strings.Contains(string(out), ghRandom) || strings.Contains(string(out), password) {
+				t.Error("output must not contain the credentials")
+			}
+		}
+	})
+
 	t.Run("warmer missing checksum", func(t *testing.T) {
 		contextDir := t.TempDir()
 		cacheDir := t.TempDir()
