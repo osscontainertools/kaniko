@@ -55,6 +55,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	image_util "github.com/osscontainertools/kaniko/pkg/image"
 	"github.com/osscontainertools/kaniko/pkg/image/remote"
 	"github.com/osscontainertools/kaniko/pkg/mounts"
@@ -1962,21 +1963,21 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	}
 
 	tracePlan := os.Getenv(tracing.EndpointEnv) != "" && !config.EnvBool(tracing.OmitDockerfileEnv)
-	var plan bytes.Buffer
-	var sinks []io.Writer
-	if opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN") {
-		sinks = append(sinks, Out)
-	}
-	if tracePlan {
-		sinks = append(sinks, &plan)
-	}
-	if len(sinks) > 0 {
-		err := RenderStages(io.MultiWriter(sinks...), kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, externalImageDigests, sharedRemote)
+	printPlan := opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN")
+	if printPlan || tracePlan {
+		var plan bytes.Buffer
+		err := RenderStages(&plan, kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, externalImageDigests, sharedRemote)
+		redacted := hint.RedactTokens(plan.String())
+		if printPlan {
+			if _, werr := io.WriteString(Out, redacted); err == nil {
+				err = werr
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
 		if tracePlan {
-			tracing.SetPlan(plan.String())
+			tracing.SetPlan(redacted)
 		}
 		if opts.Dryrun {
 			return nil, nil
