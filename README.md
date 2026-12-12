@@ -264,6 +264,62 @@ environment variable `GIT_TOKEN`.
 You can also pass `GIT_USERNAME` and `GIT_PASSWORD` (password being the token)
 if you want to be explicit about the username.
 
+If you would rather not put the token in an environment variable, mount it as a
+file and pass `--git-token-file`. The token file takes precedence over
+`GIT_TOKEN`:
+
+```bash
+/kaniko/executor \
+  --context=git://github.com/acme/myproject.git#refs/heads/mybranch \
+  --destination=registry.example.com/acme/myproject:latest \
+  --git-token-file=/var/run/secrets/git/token
+```
+
+A Kubernetes Secret can be mounted read-only for this:
+
+```yaml
+volumes:
+  - name: git-token
+    secret:
+      secretName: git-token
+      defaultMode: 0400
+containers:
+  - name: kaniko
+    volumeMounts:
+      - name: git-token
+        mountPath: /var/run/secrets/git
+        readOnly: true
+```
+
+The contents are trimmed of surrounding whitespace. A missing, unreadable, or
+empty token file fails the build before any clone attempt. The token file is
+automatically excluded from the built image, so it is never snapshotted into a
+layer or copied by a Dockerfile `COPY`.
+
+Use `--git-token-user` when the token is a password rather than a username
+(for example, `oauth2` for GitLab). It takes precedence over `GIT_USERNAME`:
+
+```bash
+  --git-token-file=/var/run/secrets/git/token \
+  --git-token-user=oauth2
+```
+
+Precedence rules:
+
+- With `--git-token-file` set, the file token replaces `GIT_TOKEN`. If a
+  username is available (`--git-token-user`, otherwise `GIT_USERNAME`), the
+  token is used as the password; otherwise the token is used as the username.
+  `GIT_PASSWORD` is ignored while a token file is set.
+- Without a token file, behaviour is unchanged: `GIT_TOKEN` wins over
+  `GIT_USERNAME`/`GIT_PASSWORD`, and `--git-token-user` (when set) is used as
+  the username with `GIT_TOKEN` as the password if present, otherwise with
+  `GIT_PASSWORD`.
+- When credentials come from a flag or `GIT_*` environment variable, they take
+  precedence over credentials embedded in the `--context` URL.
+
+The environment variables remain fully supported; `--git-token-file` is not
+required.
+
 ### Using Standard Input
 
 If running kaniko and using Standard Input build context, you will need to add

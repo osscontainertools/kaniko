@@ -20,6 +20,7 @@ package buildcontext
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/go-git/go-git/v5/plumbing/transport"
@@ -81,98 +82,151 @@ func TestGetGitPullMethod(t *testing.T) {
 }
 
 func TestGetGitAuth(t *testing.T) {
+	type envVars struct {
+		username string
+		password string
+		token    string
+	}
+
 	tests := []struct {
-		testName string
-		setEnv   func() transport.AuthMethod
+		name        string
+		opts        BuildOptions
+		env         envVars
+		fileContent *string
+		missingFile bool
+		want        transport.AuthMethod
+		wantErr     bool
 	}{
+		// Env-only cases (rows 4-6): behaviour is unchanged when neither new
+		// flag is set.
+		{name: "noEnv", want: nil},
+		{name: "emptyUsernameEnv", env: envVars{username: ""}, want: nil},
+		{name: "emptyPasswordEnv", env: envVars{password: ""}, want: nil},
+		{name: "emptyEnv", want: nil},
 		{
-			testName: "noEnv",
-			setEnv: func() (expectedValue transport.AuthMethod) {
-				return nil
-			},
+			name: "withUsername",
+			env:  envVars{username: "foo"},
+			want: &http.BasicAuth{Username: "foo"},
 		},
 		{
-			testName: "emptyUsernameEnv",
-			setEnv: func() (expectedValue transport.AuthMethod) {
-				_ = os.Setenv(gitAuthUsernameEnvKey, "")
-				return nil
-			},
+			name: "withPassword",
+			env:  envVars{password: "super-secret-password-1234"},
+			want: &http.BasicAuth{Password: "super-secret-password-1234"},
 		},
 		{
-			testName: "emptyPasswordEnv",
-			setEnv: func() (expectedValue transport.AuthMethod) {
-				_ = os.Setenv(gitAuthPasswordEnvKey, "")
-				return nil
-			},
+			name: "withUsernamePassword",
+			env:  envVars{username: "foo", password: "super-secret-password-1234"},
+			want: &http.BasicAuth{Username: "foo", Password: "super-secret-password-1234"},
 		},
 		{
-			testName: "emptyEnv",
-			setEnv: func() (expectedValue transport.AuthMethod) {
-				_ = os.Setenv(gitAuthUsernameEnvKey, "")
-				_ = os.Setenv(gitAuthPasswordEnvKey, "")
-				return nil
-			},
+			name: "withToken",
+			env:  envVars{token: "some-other-token"},
+			want: &http.BasicAuth{Username: "some-other-token"},
 		},
 		{
-			testName: "withUsername",
-			setEnv: func() (expectedValue transport.AuthMethod) {
-				username := "foo"
-				_ = os.Setenv(gitAuthUsernameEnvKey, username)
-				return &http.BasicAuth{Username: username}
-			},
+			name: "withTokenUsernamePassword",
+			env:  envVars{username: "foo-user", password: "some-password-12345", token: "some-token-45678"},
+			want: &http.BasicAuth{Username: "some-token-45678"},
+		},
+
+		// File token cases (rows 1-2).
+		{
+			name:        "fileOnly",
+			fileContent: new("file-token\n"),
+			want:        &http.BasicAuth{Username: "file-token"},
 		},
 		{
-			testName: "withPassword",
-			setEnv: func() (expectedValue transport.AuthMethod) {
-				pass := "super-secret-password-1234"
-				_ = os.Setenv(gitAuthPasswordEnvKey, pass)
-				return &http.BasicAuth{Password: pass}
-			},
+			name:        "fileWithFlagUser",
+			opts:        BuildOptions{GitTokenUser: "oauth2"},
+			fileContent: new("file-token\n"),
+			want:        &http.BasicAuth{Username: "oauth2", Password: "file-token"},
 		},
 		{
-			testName: "withUsernamePassword",
-			setEnv: func() (expectedValue transport.AuthMethod) {
-				username := "foo"
-				pass := "super-secret-password-1234"
-				_ = os.Setenv(gitAuthUsernameEnvKey, username)
-				_ = os.Setenv(gitAuthPasswordEnvKey, pass)
-				return &http.BasicAuth{Username: username, Password: pass}
-			},
+			name:        "fileWithEnvUsername",
+			env:         envVars{username: "env-user"},
+			fileContent: new("  file-token  \n"),
+			want:        &http.BasicAuth{Username: "env-user", Password: "file-token"},
 		},
 		{
-			testName: "withToken",
-			setEnv: func() (expectedValue transport.AuthMethod) {
-				token := "some-other-token"
-				_ = os.Setenv(gitAuthTokenEnvKey, token)
-				return &http.BasicAuth{Username: token}
-			},
+			name:        "fileOverridesTokenAndPassword",
+			env:         envVars{password: "env-password", token: "env-token"},
+			fileContent: new("file-token"),
+			want:        &http.BasicAuth{Username: "file-token"},
 		},
 		{
-			testName: "withTokenUsernamePassword",
-			setEnv: func() (expectedValue transport.AuthMethod) {
-				username := "foo-user"
-				token := "some-token-45678"
-				pass := "some-password-12345"
-				_ = os.Setenv(gitAuthUsernameEnvKey, username)
-				_ = os.Setenv(gitAuthPasswordEnvKey, pass)
-				_ = os.Setenv(gitAuthTokenEnvKey, token)
-				return &http.BasicAuth{Username: token}
-			},
+			name:        "fileWithEnvUsernameAndPassword",
+			env:         envVars{username: "env-user", password: "env-password"},
+			fileContent: new("file-token"),
+			want:        &http.BasicAuth{Username: "env-user", Password: "file-token"},
+		},
+		{
+			name:        "fileWithFlagUserAndEnvUsername",
+			opts:        BuildOptions{GitTokenUser: "flag-user"},
+			env:         envVars{username: "env-user"},
+			fileContent: new("file-token"),
+			want:        &http.BasicAuth{Username: "flag-user", Password: "file-token"},
+		},
+		{
+			name:        "fileMissing",
+			missingFile: true,
+			wantErr:     true,
+		},
+		{
+			name:        "fileWhitespaceOnly",
+			fileContent: new(" \t\n "),
+			wantErr:     true,
+		},
+
+		// --git-token-user without a token file (rows 3-5).
+		{
+			name: "flagUserWithToken",
+			opts: BuildOptions{GitTokenUser: "flag-user"},
+			env:  envVars{token: "env-token"},
+			want: &http.BasicAuth{Username: "flag-user", Password: "env-token"},
+		},
+		{
+			name: "flagUserWithPassword",
+			opts: BuildOptions{GitTokenUser: "flag-user"},
+			env:  envVars{password: "env-password"},
+			want: &http.BasicAuth{Username: "flag-user", Password: "env-password"},
+		},
+		{
+			name: "flagUserOnly",
+			opts: BuildOptions{GitTokenUser: "flag-user"},
+			want: &http.BasicAuth{Username: "flag-user"},
 		},
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.testName, func(t *testing.T) {
-			// Make sure to unset environment vars to get a clean test each time
-			defer clearTestAuthEnv()
+		t.Run(tt.name, func(t *testing.T) {
+			// t.Setenv restores the environment after the subtest; setting empty
+			// values also overrides anything inherited from the parent process.
+			t.Setenv(gitAuthUsernameEnvKey, tt.env.username)
+			t.Setenv(gitAuthPasswordEnvKey, tt.env.password)
+			t.Setenv(gitAuthTokenEnvKey, tt.env.token)
 
-			expectedValue := tt.setEnv()
-			testutil.CheckDeepEqual(t, expectedValue, getGitAuth())
+			switch {
+			case tt.missingFile:
+				tt.opts.GitTokenFile = filepath.Join(t.TempDir(), "does-not-exist")
+			case tt.fileContent != nil:
+				path := filepath.Join(t.TempDir(), "token")
+				if err := os.WriteFile(path, []byte(*tt.fileContent), 0o600); err != nil {
+					t.Fatalf("writing token file: %v", err)
+				}
+				tt.opts.GitTokenFile = path
+			}
+
+			got, err := getGitAuth(tt.opts)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatalf("getGitAuth() error = nil, want an error")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("getGitAuth() unexpected error: %v", err)
+			}
+			testutil.CheckDeepEqual(t, tt.want, got)
 		})
 	}
-}
-
-func clearTestAuthEnv() {
-	_ = os.Unsetenv(gitAuthUsernameEnvKey)
-	_ = os.Unsetenv(gitAuthPasswordEnvKey)
 }

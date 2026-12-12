@@ -42,6 +42,8 @@ type BuildOptions struct {
 	GitDepth             int
 	GitRecurseSubmodules bool
 	InsecureSkipTLS      bool
+	GitTokenFile         string
+	GitTokenUser         string
 }
 
 // BuildContext unifies calls to download and unpack the build context.

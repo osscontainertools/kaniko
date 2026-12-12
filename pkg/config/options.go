@@ -123,6 +123,13 @@ type KanikoGitOptions struct {
 	Depth             int
 	RecurseSubmodules bool
 	InsecureSkipTLS   bool
+
+	// TokenFile and TokenUser back the standalone --git-token-file and
+	// --git-token-user flags. Do not add them to Set() or String(): the
+	// composite --git flag must not carry credentials, and String() is used
+	// for the flag's default help text.
+	TokenFile string
+	TokenUser string
 }
 
 var ErrInvalidGitFlag = errors.New("invalid git flag, must be in the key=value format")
