@@ -18,13 +18,17 @@ package hint
 
 import "testing"
 
-// The prefix is split off so the repository never holds a complete token.
+// Credentials are split so the repository never holds a complete one.
 const (
 	gh          = "ghp" + "_"
 	ghRandom    = "3ClSkgLv3iyNGctYU0i1vLfUVXDahWURXvZS"
 	npm         = "npm" + "_"
 	npmRandom   = "e5tL7LuakMqum8xEAOTeboI3pLo4RKCIWbTw"
 	placeholder = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+	password    = "Zq8vT2mK" + "9xLw4Rb7"
+	pemBegin    = "-----BEGIN " + "PRIVATE KEY-----"
+	pemEnd      = "-----END " + "PRIVATE KEY-----"
+	pemBody     = "MIIEvQIBADANBgkq" + "\n" + "hkiG9w0BAQEFAASC"
 )
 
 func TestRedactTokens(t *testing.T) {
@@ -34,6 +38,13 @@ func TestRedactTokens(t *testing.T) {
 		{"a=" + gh + ghRandom + " b=" + npm + npmRandom, "a=" + gh + "*** b=" + npm + "***"},
 		{"ENV PLACEHOLDER=" + gh + placeholder, "ENV PLACEHOLDER=" + gh + placeholder},
 		{"RUN echo hello", "RUN echo hello"},
+		{"DB=postgres://app:" + password + "@db:5432/app", "DB=postgres://app:***@db:5432/app"},
+		{"RUN git clone https://oauth2:" + password + "@gitlab.com/g/r.git", "RUN git clone https://oauth2:***@gitlab.com/g/r.git"},
+		{"HTTP_PROXY=http://u:" + password + "@proxy:3128", "HTTP_PROXY=http://u:***@proxy:3128"},
+		{"DB=postgres://app:password@db:5432/app", "DB=postgres://app:password@db:5432/app"},
+		{"DB=postgres://app:${DB_PASS}@db:5432/app", "DB=postgres://app:${DB_PASS}@db:5432/app"},
+		{"FROM localhost:5000/busybox@sha256:abc", "FROM localhost:5000/busybox@sha256:abc"},
+		{"KEY=" + pemBegin + "\n" + pemBody + "\n" + pemEnd, "KEY=" + pemBegin + "***" + pemEnd},
 	}
 	for _, tt := range tests {
 		if got := RedactTokens(tt.in); got != tt.want {
