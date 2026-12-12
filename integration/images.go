@@ -695,6 +695,23 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_env_secret_hint": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT EnvSecret: GH_TOKEN holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_TOKEN",
+			"HINT EnvSecret: GH_PAIR holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_PAIR",
+			"HINT EnvSecret: DB_URL holds a token and is stored in the image config, use RUN --mount=type=secret,env=DB_URL",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		for _, key := range []string{"PLACEHOLDER", "DB_EXAMPLE"} {
+			if strings.Contains(string(out), "HINT EnvSecret: "+key) {
+				return fmt.Errorf("low-entropy %s must not produce a hint", key)
+			}
+		}
+		return nil
+	},
 	"Dockerfile_test_snapshotter_ignorelist": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"Adding whiteout for /dev",
