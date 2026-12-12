@@ -38,6 +38,7 @@ func TestRedactTokens(t *testing.T) {
 		{"a=" + gh + ghRandom + " b=" + npm + npmRandom, "a=" + gh + "*** b=" + npm + "***"},
 		{"ENV PLACEHOLDER=" + gh + placeholder, "ENV PLACEHOLDER=" + gh + placeholder},
 		{"RUN echo hello", "RUN echo hello"},
+		{"ARG AUTH=prefix_" + gh + ghRandom, "ARG AUTH=prefix_" + gh + "***"},
 		{"DB=postgres://app:" + password + "@db:5432/app", "DB=postgres://app:***@db:5432/app"},
 		{"RUN git clone https://oauth2:" + password + "@gitlab.com/g/r.git", "RUN git clone https://oauth2:***@gitlab.com/g/r.git"},
 		{"HTTP_PROXY=http://u:" + password + "@proxy:3128", "HTTP_PROXY=http://u:***@proxy:3128"},

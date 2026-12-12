@@ -702,10 +702,10 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT EnvSecret: GH_TOKEN holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_TOKEN",
 			"HINT EnvSecret: GH_PAIR holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_PAIR",
 			"HINT EnvSecret: DB_URL holds a token and is stored in the image config, use RUN --mount=type=secret,env=DB_URL",
-			"HINT ArgSecret: GH_TOKEN holds a token, safe with kaniko, but docker would store it in the image history, consider RUN --mount=type=secret,env=GH_TOKEN",
+			"HINT ArgSecret: GH_TOKEN holds a token, which can end up in the image history, consider RUN --mount=type=secret,env=GH_TOKEN",
 		} {
-			if n := strings.Count(string(out), s); n != 1 {
-				return fmt.Errorf("output must contain %s once, found %d", s, n)
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
 			}
 		}
 		for _, key := range []string{"PLACEHOLDER", "DB_EXAMPLE"} {

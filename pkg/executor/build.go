@@ -864,11 +864,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			cmdTimer.SetAttributes(attrs...)
 		}
 
-		if h, ok := command.(commands.Hinter); ok {
-			if err := h.Hint(s.cf.Config, s.args); err != nil {
-				return false, fmt.Errorf("failed to report hints: %w", err)
-			}
-		}
 		execTimer := timing.Start("Execute")
 		switch command.(type) {
 		case *commands.RunCommand, *commands.RunMarkerCommand:

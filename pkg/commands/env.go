@@ -37,30 +37,24 @@ func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	if err != nil {
 		return err
 	}
+	if kConfig.FF.LayerHints {
+		for _, keyVal := range newEnvs {
+			key, err := util.ResolveEnvironmentReplacement(keyVal.Key, replacementEnvs, false)
+			if err != nil {
+				return err
+			}
+			value, err := util.ResolveEnvironmentReplacement(keyVal.Value, replacementEnvs, false)
+			if err != nil {
+				return err
+			}
+			if hint.ContainsToken(value) {
+				hint.Report(hint.EnvSecret, "%s holds a token and is stored in the image config, use RUN --mount=type=secret,env=%s", key, key)
+			}
+		}
+	}
 	// 3344: An ENV declared after an ARG of the same name overrides it.
 	for _, keyVal := range newEnvs {
 		buildArgs.RemoveArg(keyVal.Key)
-	}
-	return nil
-}
-
-func (e *EnvCommand) Hint(config v1.Config, buildArgs *dockerfile.BuildArgs) error {
-	if !kConfig.FF.LayerHints {
-		return nil
-	}
-	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
-	for _, keyVal := range e.cmd.Env {
-		key, err := util.ResolveEnvironmentReplacement(keyVal.Key, replacementEnvs, false)
-		if err != nil {
-			return err
-		}
-		value, err := util.ResolveEnvironmentReplacement(keyVal.Value, replacementEnvs, false)
-		if err != nil {
-			return err
-		}
-		if hint.ContainsToken(value) {
-			hint.Report(hint.EnvSecret, "%s holds a token and is stored in the image config, use RUN --mount=type=secret,env=%s", key, key)
-		}
 	}
 	return nil
 }

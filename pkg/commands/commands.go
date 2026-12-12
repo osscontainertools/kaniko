@@ -29,13 +29,6 @@ import (
 
 type CurrentCacheKey func() (string, error)
 
-// Hinter is implemented by metadata-only commands that report hints. optimize
-// also executes those commands, so hints live outside ExecuteCommand and only
-// the build pass calls Hint, with the state ExecuteCommand will see.
-type Hinter interface {
-	Hint(v1.Config, *dockerfile.BuildArgs) error
-}
-
 type DockerCommand interface {
 	// ExecuteCommand is responsible for:
 	// 	1. Making required changes to the filesystem (ex. copying files for ADD/COPY or setting ENV variables)

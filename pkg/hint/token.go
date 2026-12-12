@@ -28,14 +28,14 @@ import (
 var tokenFormat = regexp.MustCompile(strings.Join([]string{
 	`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:([^\s/@$][^\s/@]*)@`,
 	`-----BEGIN [A-Z ]*PRIVATE KEY-----([A-Za-z0-9+/=\s\\]{32,})-----END`,
-	`\bgh[pousr]_([A-Za-z0-9]{36})\b`,
-	`\bgithub_pat_([A-Za-z0-9_]{82})\b`,
-	`\bglpat-([A-Za-z0-9_-]{20,})`,
-	`\bnpm_([A-Za-z0-9]{36})\b`,
-	`\bpypi-AgE([A-Za-z0-9_-]{50,})`,
-	`\bxox[bp]-([0-9A-Za-z-]{20,})`,
-	`\bsk-ant-([A-Za-z0-9_-]{32,})`,
-	`\bsk-proj-([A-Za-z0-9_-]{32,})`,
+	`gh[pousr]_([A-Za-z0-9]{36})\b`,
+	`github_pat_([A-Za-z0-9_]{82})\b`,
+	`glpat-([A-Za-z0-9_-]{20,})`,
+	`npm_([A-Za-z0-9]{36})\b`,
+	`pypi-AgE([A-Za-z0-9_-]{50,})`,
+	`xox[bp]-([0-9A-Za-z-]{20,})`,
+	`sk-ant-([A-Za-z0-9_-]{32,})`,
+	`sk-proj-([A-Za-z0-9_-]{32,})`,
 }, "|"))
 
 const minTokenEntropy = 3.0

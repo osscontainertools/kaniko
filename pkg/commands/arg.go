@@ -39,23 +39,8 @@ func (r *ArgCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 		}
 
 		buildArgs.AddArg(key, val)
-	}
-	return nil
-}
-
-func (r *ArgCommand) Hint(config v1.Config, buildArgs *dockerfile.BuildArgs) error {
-	if !kConfig.FF.LayerHints {
-		return nil
-	}
-	args := buildArgs.Clone()
-	for _, arg := range r.cmd.Args {
-		key, val, err := ParseArg(arg.Key, arg.Value, config.Env, args)
-		if err != nil {
-			return err
-		}
-		args.AddArg(key, val)
-		if hint.ContainsToken(args.GetAllAllowed()[key]) {
-			hint.Report(hint.ArgSecret, "%s holds a token, safe with kaniko, but docker would store it in the image history, consider RUN --mount=type=secret,env=%s", key, key)
+		if kConfig.FF.LayerHints && hint.ContainsToken(buildArgs.GetAllAllowed()[key]) {
+			hint.Report(hint.ArgSecret, "%s holds a token, which can end up in the image history, consider RUN --mount=type=secret,env=%s", key, key)
 		}
 	}
 	return nil
