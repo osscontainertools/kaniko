@@ -767,10 +767,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 		if s.layerActions[index] == layerLoad {
 			assert.Assert("executor.build.shared-layer-load", isCacheCommand, "planned load of %q must be a cache hit", command.String())
-			_, err := os.Stat(filepath.Join(config.KanikoLayersDir, ci.cacheKeys[index]))
-			if err != nil {
-				return false, fmt.Errorf("loading stored layer of %q: %w", command.String(), err)
-			}
 		}
 
 		marker, isMarker := command.(*commands.RunMarkerCommand)
@@ -902,6 +898,12 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			layer, err = command.(commands.Cached).CachedLayer()
 			if err != nil {
 				return false, fmt.Errorf("%s: %w", command.String(), err)
+			}
+			if s.layerActions[index] == layerLoad && layer != nil {
+				_, err := os.Stat(filepath.Join(config.KanikoLayersDir, ci.cacheKeys[index]))
+				if err != nil {
+					return false, fmt.Errorf("loading stored layer of %q: %w", command.String(), err)
+				}
 			}
 			memo, ok := layerCache.(*memoizedLayerCache)
 			if s.layerActions[index] == layerStore && layer != nil && ok {
@@ -1166,11 +1168,6 @@ func storeCachedLayer(layer v1.Layer, path string) (v1.Layer, error) {
 	if err != nil {
 		return nil, err
 	}
-	rc, err := layer.Compressed()
-	if err != nil {
-		return nil, err
-	}
-	defer rc.Close()
 	err = os.MkdirAll(filepath.Dir(path), 0o755)
 	if err != nil {
 		return nil, err
@@ -1179,8 +1176,12 @@ func storeCachedLayer(layer v1.Layer, path string) (v1.Layer, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	rc, err := layer.Compressed()
+	if err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
 	_, err = io.Copy(f, rc)
+	err = errors.Join(err, rc.Close(), f.Close())
 	if err != nil {
 		return nil, err
 	}
@@ -2792,6 +2793,8 @@ func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cros
 		stage int
 		cmd   int
 		hit   bool
+		// optimize retrieves a consumer's layer, so only a consumer can load a stored one
+		consumer bool
 	}
 	uses := map[string][]use{}
 	for _, s := range stages {
@@ -2818,7 +2821,7 @@ func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cros
 			}
 			switch {
 			case hit || load:
-				stageUses = append(stageUses, use{key: ck, stage: s.Index, cmd: jdx, hit: hit})
+				stageUses = append(stageUses, use{key: ck, stage: s.Index, cmd: jdx, hit: hit, consumer: true})
 			case eligible:
 				if !config.FF.CacheProbeAfterMiss {
 					stopCache = true
@@ -2831,7 +2834,7 @@ func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cros
 		// the build pass looks up a whole stage before running it, so a layer serves later stages only
 		for _, u := range stageUses {
 			// sync with the extraction of cached layers in stageBuilder.build
-			if !u.hit || !config.FF.ImageStages || unpack {
+			if (!u.hit || !config.FF.ImageStages || unpack) && (u.consumer || len(uses[u.key]) == 0) {
 				uses[u.key] = append(uses[u.key], u)
 			}
 		}
