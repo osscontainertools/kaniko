@@ -48,6 +48,7 @@ FF_KANIKO_RUN_HEREDOC_SCRIPT=true
 FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=true
 FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
+FF_KANIKO_RUN_NETWORK_NONE=true
 FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
@@ -595,6 +596,17 @@ Supports `--mount=type=tmpfs` flags in `RUN` instructions. The target is an empt
 Set this flag to `true` to enable tmpfs mounts in `RUN` statements.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_RUN_NETWORK_NONE`
+
+Supports `RUN --network=none` flags in `RUN` instructions. With this flag on, that step runs through a seccomp helper that denies `socket` for `AF_INET`, `AF_INET6`, `AF_PACKET` and `AF_VSOCK`, so it cannot open an external connection. `AF_UNIX`, `AF_NETLINK` and `AF_ALG` sockets keep working. This is a guard against accidental network use, not a sandbox against a hostile Dockerfile: the step shares the executor's user and network namespaces.
+Loopback TCP/UDP is unavailable inside the step: `socket(AF_INET)`/`socket(AF_INET6)` fail with `EAFNOSUPPORT` instead of reaching `127.0.0.1`/`::1`. The step also cannot use `io_uring` (`ENOSYS`), `pidfd_getfd`, `setns` or `unshare` (`EPERM`).
+The filter runs with `PR_SET_NO_NEW_PRIVS`, so a setuid/setgid or file-capability binary executed by the step does not gain privileges.
+Supported on all Linux arches kaniko builds: `amd64`, `arm64`, `arm/v7`, `s390x`, `riscv64` and `ppc64le`. On `arm`, the `socketcall` entry (number 102) is denied, closing the `CONFIG_OABI_COMPAT` path; EABI calls already return `ENOSYS`. On `ppc64le`, `socketcall` returns `ENOSYS`, so libc falls back to the checked direct `socket`. On `s390x`, the whole `socketcall` entry is denied with `EAFNOSUPPORT`: programs that issue direct `socket`/`socketpair` keep `AF_UNIX`, while programs that use only `socketcall` (including `x/sys/unix`'s socket helpers) lose all socket access, including `AF_UNIX`; this does not weaken network isolation.
+`RUN --network=default` is a no-op, matching the Dockerfile specification. `RUN --network=host` remains unsupported and warns.
+With this flag off, kaniko keeps its legacy behaviour: it warns that `--network` is unsupported and runs the step with the executor's network.
+Fail-closed: an unsupported platform or a filter build/install failure fails the build before the command runs; kaniko never falls back to running the step with network.
+Defaults to `false`.
 
 ## Flag `FF_KANIKO_RUN_VIA_TINI`
 

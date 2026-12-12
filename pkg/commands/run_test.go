@@ -17,6 +17,7 @@ limitations under the License.
 package commands
 
 import (
+	"bytes"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -24,11 +25,13 @@ import (
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/sirupsen/logrus"
 
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/seccomp"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/testutil"
 )
@@ -224,4 +227,185 @@ func TestRunCommandWithFlags_TmpfsMount_NonExistentTarget(t *testing.T) {
 	if _, err := os.Stat(targetPath); !os.IsNotExist(err) {
 		t.Errorf("expected targetPath %s to be cleaned up, but it exists", targetPath)
 	}
+}
+
+func parseTestRunCommand(t *testing.T, snippet string) *instructions.RunCommand {
+	t.Helper()
+	res, err := parser.Parse(strings.NewReader(snippet))
+	if err != nil {
+		t.Fatalf("failed to parse Dockerfile snippet: %v", err)
+	}
+	inst, err := instructions.ParseInstruction(res.AST.Children[0])
+	if err != nil {
+		t.Fatalf("failed to parse instruction: %v", err)
+	}
+	cmdRun, ok := inst.(*instructions.RunCommand)
+	if !ok {
+		t.Fatalf("expected *instructions.RunCommand, got %T", inst)
+	}
+	return cmdRun
+}
+
+func TestRunNetworkMode(t *testing.T) {
+	tests := map[string]instructions.NetworkMode{
+		"RUN echo hi":                   instructions.NetworkDefault,
+		"RUN --network=default echo hi": instructions.NetworkDefault,
+		"RUN --network=none echo hi":    instructions.NetworkNone,
+		"RUN --network=host echo hi":    instructions.NetworkHost,
+	}
+	for snippet, want := range tests {
+		t.Run(snippet, func(t *testing.T) {
+			if got := runNetworkMode(parseTestRunCommand(t, snippet)); got != want {
+				t.Errorf("runNetworkMode() = %q, want %q", got, want)
+			}
+		})
+	}
+	// Hand-built commands have no parser state; runNetworkMode must not call GetNetwork.
+	if got := runNetworkMode(&instructions.RunCommand{}); got != instructions.NetworkDefault {
+		t.Errorf("runNetworkMode(empty) = %q, want %q", got, instructions.NetworkDefault)
+	}
+}
+
+// The vendored parser validates the literal mode, so --network=$MODE fails at parse time
+// and never reaches the cache key or the runner as an expanded value.
+func TestRunNetworkModeVariableIsRejected(t *testing.T) {
+	res, err := parser.Parse(strings.NewReader("RUN --network=$MODE echo hi"))
+	if err != nil {
+		t.Fatalf("failed to parse Dockerfile snippet: %v", err)
+	}
+	if _, err := instructions.ParseInstruction(res.AST.Children[0]); err == nil {
+		t.Fatal("expected a variable network mode to be rejected at parse time")
+	}
+}
+
+func TestWarnUnsupportedRunFlags(t *testing.T) {
+	tests := []struct {
+		name     string
+		snippet  string
+		flag     bool
+		wantWarn bool
+	}{
+		{"flag off none warns", "RUN --network=none echo hi", false, true},
+		{"flag off default warns", "RUN --network=default echo hi", false, true},
+		{"flag on none is quiet", "RUN --network=none echo hi", true, false},
+		{"flag on default is quiet", "RUN --network=default echo hi", true, false},
+		{"flag on host warns", "RUN --network=host echo hi", true, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			previous := kConfig.FF.RunNetworkNone
+			kConfig.FF.RunNetworkNone = test.flag
+			t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
+
+			cmdRun := parseTestRunCommand(t, test.snippet)
+			var output bytes.Buffer
+			previousOutput := logrus.StandardLogger().Out
+			logrus.SetOutput(&output)
+			t.Cleanup(func() { logrus.SetOutput(previousOutput) })
+
+			warnUnsupportedRunFlags(cmdRun, runNetworkMode(cmdRun))
+			if got := strings.Contains(output.String(), "#969"); got != test.wantWarn {
+				t.Errorf("warning emitted = %v, want %v; output: %s", got, test.wantWarn, output.String())
+			}
+		})
+	}
+}
+
+func TestRunnerCommand(t *testing.T) {
+	direct := []string{"/bin/sh", "-c", "true"}
+
+	t.Run("flag off runs command directly", func(t *testing.T) {
+		previous := kConfig.FF.RunNetworkNone
+		kConfig.FF.RunNetworkNone = false
+		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
+
+		cmd, err := runnerCommand(direct, instructions.NetworkNone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cmd.Path != direct[0] || strings.Join(cmd.Args, " ") != strings.Join(direct, " ") {
+			t.Errorf("runnerCommand() = %q %q, want %q", cmd.Path, cmd.Args, direct)
+		}
+	})
+
+	t.Run("flag on default runs command directly", func(t *testing.T) {
+		previous := kConfig.FF.RunNetworkNone
+		kConfig.FF.RunNetworkNone = true
+		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
+
+		cmd, err := runnerCommand(direct, instructions.NetworkDefault)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cmd.Path != direct[0] {
+			t.Errorf("runnerCommand() path = %q, want %q", cmd.Path, direct[0])
+		}
+	})
+
+	t.Run("flag on host runs command directly", func(t *testing.T) {
+		previous := kConfig.FF.RunNetworkNone
+		kConfig.FF.RunNetworkNone = true
+		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
+
+		cmd, err := runnerCommand(direct, instructions.NetworkHost)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cmd.Path != direct[0] {
+			t.Errorf("runnerCommand() path = %q, want %q", cmd.Path, direct[0])
+		}
+	})
+
+	t.Run("flag on none runs through the helper", func(t *testing.T) {
+		previous := kConfig.FF.RunNetworkNone
+		kConfig.FF.RunNetworkNone = true
+		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
+
+		cmd, err := runnerCommand(direct, instructions.NetworkNone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := append([]string{"/proc/self/exe", seccomp.RunnerArg, string(seccomp.ProfileNetworkNone)}, direct...)
+		if cmd.Path != "/proc/self/exe" || strings.Join(cmd.Args, " ") != strings.Join(want, " ") {
+			t.Errorf("runnerCommand() = %q %q, want %q", cmd.Path, cmd.Args, want)
+		}
+	})
+
+	t.Run("bare command is resolved for the helper", func(t *testing.T) {
+		previous := kConfig.FF.RunNetworkNone
+		kConfig.FF.RunNetworkNone = true
+		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
+
+		cmd, err := runnerCommand([]string{"sh", "-c", "true"}, instructions.NetworkNone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cmd.Args) < 4 || !filepath.IsAbs(cmd.Args[3]) {
+			t.Errorf("runnerCommand() args = %q, want an absolute command at args[3]", cmd.Args)
+		}
+	})
+
+	t.Run("relative command keeps its path", func(t *testing.T) {
+		previous := kConfig.FF.RunNetworkNone
+		kConfig.FF.RunNetworkNone = true
+		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
+
+		cmd, err := runnerCommand([]string{"./tool", "arg"}, instructions.NetworkNone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cmd.Args) < 4 || cmd.Args[3] != "./tool" {
+			t.Errorf("runnerCommand() args = %q, want ./tool at args[3]", cmd.Args)
+		}
+	})
+
+	t.Run("missing bare command is an error", func(t *testing.T) {
+		previous := kConfig.FF.RunNetworkNone
+		kConfig.FF.RunNetworkNone = true
+		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
+
+		if _, err := runnerCommand([]string{"kaniko-no-such-command-for-seccomp-test"}, instructions.NetworkNone); err == nil {
+			t.Fatal("expected an error for a missing command")
+		}
+	})
 }
