@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -36,6 +37,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/osscontainertools/kaniko/pkg/seccomp"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	otiai10Cpy "github.com/otiai10/copy"
@@ -64,12 +66,52 @@ func (r *RunCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	return runCommandWithFlags(config, buildArgs, r.cmd, r.fileContext, r.secrets)
 }
 
-func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, fileContext util.FileContext, secrets kConfig.SecretOptions) (reterr error) {
-	for _, f := range cmdRun.FlagsUsed {
-		if f != "mount" {
-			logrus.Warnf("#969 kaniko does not support '--%s' flags in RUN statements - relying on unsupported flags can lead to invalid builds", f)
-		}
+// runNetworkMode returns the RUN network mode. GetNetwork reads parser state that
+// only exists when the flag is present, so hand-built commands must not call it.
+func runNetworkMode(cmdRun *instructions.RunCommand) instructions.NetworkMode {
+	if slices.Contains(cmdRun.FlagsUsed, "network") {
+		return instructions.GetNetwork(cmdRun)
 	}
+	return instructions.NetworkDefault
+}
+
+func warnUnsupportedRunFlags(cmdRun *instructions.RunCommand, networkMode instructions.NetworkMode) {
+	for _, f := range cmdRun.FlagsUsed {
+		if f == "mount" {
+			continue
+		}
+		if f == "network" && kConfig.FF.RunNetworkNone && (networkMode == instructions.NetworkNone || networkMode == instructions.NetworkDefault) {
+			continue
+		}
+		logrus.Warnf("#969 kaniko does not support '--%s' flags in RUN statements - relying on unsupported flags can lead to invalid builds", f)
+	}
+}
+
+// runnerCommand builds the process for a RUN step. A --network=none step runs
+// through /proc/self/exe, which installs the network filter on the thread that
+// execs the command. An earlier RUN can replace the executor on disk but not
+// /proc/self/exe.
+func runnerCommand(newCommand []string, networkMode instructions.NetworkMode) (*exec.Cmd, error) {
+	switch {
+	case !kConfig.FF.RunNetworkNone || networkMode != instructions.NetworkNone:
+		return exec.Command(newCommand[0], newCommand[1:]...), nil
+	default:
+		argv := append([]string(nil), newCommand...)
+		if !strings.Contains(argv[0], string(os.PathSeparator)) {
+			commandPath, err := exec.LookPath(argv[0])
+			if err != nil {
+				return nil, fmt.Errorf("finding command for seccomp runner: %w", err)
+			}
+			argv[0] = commandPath
+		}
+		helperArgs := append([]string{seccomp.RunnerArg, string(seccomp.ProfileNetworkNone)}, argv...)
+		return exec.Command("/proc/self/exe", helperArgs...), nil
+	}
+}
+
+func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, fileContext util.FileContext, secrets kConfig.SecretOptions) (reterr error) {
+	networkMode := runNetworkMode(cmdRun)
+	warnUnsupportedRunFlags(cmdRun, networkMode)
 	var secretEnvs []string
 	if len(cmdRun.FlagsUsed) > 0 {
 		replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
@@ -364,10 +406,10 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 			}
 		}
 	}
-	return runCommandInExec(config, buildArgs, cmdRun, secretEnvs)
+	return runCommandInExec(config, buildArgs, cmdRun, networkMode, secretEnvs)
 }
 
-func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, secretEnvs []string) error {
+func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, networkMode instructions.NetworkMode, secretEnvs []string) error {
 	var newCommand []string
 	if cmdRun.PrependShell {
 		// This is the default shell on Linux
@@ -459,7 +501,10 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 		newCommand = append([]string{kConfig.TiniExec, "-s", "--"}, newCommand...)
 	}
 
-	cmd := exec.Command(newCommand[0], newCommand[1:]...)
+	cmd, err := runnerCommand(newCommand, networkMode)
+	if err != nil {
+		return err
+	}
 
 	cmd.Dir = setWorkDirIfExists(config.WorkingDir)
 	cmd.Stdout = os.Stdout
@@ -497,7 +542,7 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 
 	cmd.Env = append(env, secretEnvs...)
 
-	logrus.Infof("Running: %s", cmd.Args)
+	logrus.Infof("Running: %s", newCommand)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("starting command: %w", err)
 	}
