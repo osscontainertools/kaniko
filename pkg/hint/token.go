@@ -54,7 +54,6 @@ func shannonEntropy(s string) float64 {
 	return h
 }
 
-// tokenSecrets returns the [start, end) offsets of the random part of every token in s.
 func tokenSecrets(s string) [][2]int {
 	var spans [][2]int
 	for _, m := range tokenFormat.FindAllStringSubmatchIndex(s, -1) {
@@ -74,8 +73,6 @@ func ContainsToken(s string) bool {
 	return len(tokenSecrets(s)) > 0
 }
 
-// RedactTokens replaces the random part of every token in s with ***, keeping
-// the vendor prefix so the log still says which kind of token it was.
 func RedactTokens(s string) string {
 	spans := tokenSecrets(s)
 	if len(spans) == 0 {
