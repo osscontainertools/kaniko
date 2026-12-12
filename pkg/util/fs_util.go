@@ -1782,7 +1782,7 @@ func InitIgnoreList() error {
 
 type walkFSResult struct {
 	filesAdded    []string
-	hashes        map[string]string
+	hashes        map[string]Digest
 	existingPaths map[string]struct{}
 	err           error
 }
@@ -1798,9 +1798,9 @@ type walkFSResult struct {
 func WalkFS(
 	dir string,
 	existingPaths map[string]struct{},
-	changeFunc func(string) (string, bool, error),
+	changeFunc func(string) (Digest, bool, error),
 	workers int,
-) ([]string, map[string]string, map[string]struct{}, error) {
+) ([]string, map[string]Digest, map[string]struct{}, error) {
 	timeOutStr := os.Getenv(snapshotTimeout)
 	if timeOutStr == "" {
 		logrus.Tracef("Environment '%s' not set. Using default snapshot timeout '%s'", snapshotTimeout, defaultTimeout)
@@ -1831,9 +1831,9 @@ func WalkFS(
 	}
 }
 
-func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(string) (string, bool, error), workers int) ([]string, map[string]string, map[string]struct{}, error) {
+func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(string) (Digest, bool, error), workers int) ([]string, map[string]Digest, map[string]struct{}, error) {
 	foundPaths := make([]string, 0)
-	hashes := map[string]string{}
+	hashes := map[string]Digest{}
 	deletedFiles := existingPaths // Make a reference.
 	paths := make([]string, 0)
 
@@ -1881,7 +1881,7 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		hashes = make(map[string]string, len(paths))
+		hashes = make(map[string]Digest, len(paths))
 		for i, path := range paths {
 			hashes[path] = hashed[i]
 			if changed[i] {
@@ -1896,8 +1896,8 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 // runChangeFunc calls changeFunc on every path with workers goroutines. It
 // returns, per index, the hash and whether the path changed, or the first
 // error any worker hit.
-func runChangeFunc(paths []string, changeFunc func(string) (string, bool, error), workers int) ([]string, []bool, error) {
-	hashed := make([]string, len(paths))
+func runChangeFunc(paths []string, changeFunc func(string) (Digest, bool, error), workers int) ([]Digest, []bool, error) {
+	hashed := make([]Digest, len(paths))
 	changed := make([]bool, len(paths))
 	var next atomic.Int64
 	g, ctx := errgroup.WithContext(context.Background())

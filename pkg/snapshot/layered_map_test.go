@@ -18,20 +18,22 @@ package snapshot
 
 import (
 	"testing"
+
+	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
 func Test_FlattenPaths(t *testing.T) {
-	layers := []map[string]string{
+	layers := []map[string]util.Digest{
 		{
-			"a": "2",
-			"b": "3",
+			"a": {2},
+			"b": {3},
 		},
 		{
-			"b": "5",
-			"c": "6",
+			"b": {5},
+			"c": {6},
 		},
 		{
-			"a": "8",
+			"a": {8},
 		},
 	}
 
@@ -48,7 +50,7 @@ func Test_FlattenPaths(t *testing.T) {
 	}
 
 	lm := LayeredMap{
-		adds:    []map[string]string{layers[0]},
+		adds:    []map[string]util.Digest{layers[0]},
 		deletes: []map[string]struct{}{whiteouts[0]},
 	}
 
@@ -67,7 +69,7 @@ func Test_FlattenPaths(t *testing.T) {
 	assertPath("b", true)
 
 	lm = LayeredMap{
-		adds:    []map[string]string{layers[0], layers[1]},
+		adds:    []map[string]util.Digest{layers[0], layers[1]},
 		deletes: []map[string]struct{}{whiteouts[0], whiteouts[1]},
 	}
 	paths = lm.GetCurrentPaths()
@@ -77,7 +79,7 @@ func Test_FlattenPaths(t *testing.T) {
 	assertPath("c", true)
 
 	lm = LayeredMap{
-		adds:    []map[string]string{layers[0], layers[1], layers[2]},
+		adds:    []map[string]util.Digest{layers[0], layers[1], layers[2]},
 		deletes: []map[string]struct{}{whiteouts[0], whiteouts[1], whiteouts[2]},
 	}
 	paths = lm.GetCurrentPaths()
