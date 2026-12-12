@@ -62,7 +62,7 @@ func (d Digest) String() string {
 // Redo mode stores the file size in Content.
 type FileState struct {
 	Content Digest
-	Mtime   int64
+	Mtime   syscall.Timespec
 	Mode    os.FileMode
 	UID     uint32
 	GID     uint32
@@ -84,7 +84,7 @@ func Hasher() func(string) (FileState, error) {
 		}
 		if config.FF.SnapshotFileState {
 			s.Mode = fi.Mode()
-			s.Mtime = fi.ModTime().UnixNano()
+			s.Mtime = fi.Sys().(*syscall.Stat_t).Mtim
 			s.UID = fi.Sys().(*syscall.Stat_t).Uid
 			s.GID = fi.Sys().(*syscall.Stat_t).Gid
 		} else {
@@ -187,7 +187,7 @@ func MtimeHasher() func(string) (FileState, error) {
 			return s, err
 		}
 		if config.FF.SnapshotFileState {
-			s.Mtime = fi.ModTime().UnixNano()
+			s.Mtime = fi.Sys().(*syscall.Stat_t).Mtim
 		} else {
 			h := md5.New()
 			h.Write([]byte(fi.ModTime().String()))
@@ -218,7 +218,7 @@ func RedoHasher() func(string) (FileState, error) {
 
 		if config.FF.SnapshotFileState {
 			s.Mode = fi.Mode()
-			s.Mtime = fi.ModTime().UnixNano()
+			s.Mtime = fi.Sys().(*syscall.Stat_t).Mtim
 			binary.LittleEndian.PutUint64(s.Content[:8], uint64(fi.Size()))
 			s.UID = fi.Sys().(*syscall.Stat_t).Uid
 			s.GID = fi.Sys().(*syscall.Stat_t).Gid

@@ -17,6 +17,7 @@ limitations under the License.
 package snapshot
 
 import (
+	"syscall"
 	"testing"
 
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -25,15 +26,15 @@ import (
 func Test_FlattenPaths(t *testing.T) {
 	layers := []map[string]util.FileState{
 		{
-			"a": {Mtime: 2},
-			"b": {Mtime: 3},
+			"a": {Mtime: syscall.Timespec{Sec: 2}},
+			"b": {Mtime: syscall.Timespec{Sec: 3}},
 		},
 		{
-			"b": {Mtime: 5},
-			"c": {Mtime: 6},
+			"b": {Mtime: syscall.Timespec{Sec: 5}},
+			"c": {Mtime: syscall.Timespec{Sec: 6}},
 		},
 		{
-			"a": {Mtime: 8},
+			"a": {Mtime: syscall.Timespec{Sec: 8}},
 		},
 	}
 
