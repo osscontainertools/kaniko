@@ -57,13 +57,18 @@ func shannonEntropy(s string) float64 {
 func tokenSecrets(s string) [][2]int {
 	var spans [][2]int
 	for _, m := range tokenFormat.FindAllStringSubmatchIndex(s, -1) {
-		for g := 2; g < len(m); g += 2 {
-			if m[g] >= 0 {
-				if shannonEntropy(s[m[g]:m[g+1]]) >= minTokenEntropy {
-					spans = append(spans, [2]int{m[g], m[g+1]})
-				}
-				break
+		g := 2
+		for m[g] < 0 {
+			g += 2
+		}
+		// A URL match consumes its username, which can itself be a token.
+		if g == 2 {
+			for _, sp := range tokenSecrets(s[m[0]:m[2]]) {
+				spans = append(spans, [2]int{m[0] + sp[0], m[0] + sp[1]})
 			}
+		}
+		if shannonEntropy(s[m[g]:m[g+1]]) >= minTokenEntropy {
+			spans = append(spans, [2]int{m[g], m[g+1]})
 		}
 	}
 	return spans
