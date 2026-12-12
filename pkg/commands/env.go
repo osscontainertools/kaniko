@@ -29,8 +29,10 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
-// tokenFormats capture the random part of vendor tokens, which must also pass minTokenEntropy.
+// tokenFormats capture the random part of credentials, which must also pass minTokenEntropy.
 var tokenFormats = []*regexp.Regexp{
+	regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:([^\s/@$][^\s/@]*)@`),
+	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----([A-Za-z0-9+/=\s\\]{32,})-----END`),
 	regexp.MustCompile(`\bgh[pousr]_([A-Za-z0-9]{36})\b`),
 	regexp.MustCompile(`\bgithub_pat_([A-Za-z0-9_]{82})\b`),
 	regexp.MustCompile(`\bglpat-([A-Za-z0-9_-]{20,})`),
