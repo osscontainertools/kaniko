@@ -16,13 +16,7 @@ limitations under the License.
 
 package config
 
-import (
-	"bytes"
-	"strings"
-	"testing"
-
-	"github.com/sirupsen/logrus"
-)
+import "testing"
 
 func TestMultiArg_Set_shouldAppendValue(t *testing.T) {
 	var arg multiArg
@@ -39,26 +33,6 @@ func TestMultiArg_Set_shouldAppendValue(t *testing.T) {
 	}
 	if len(arg) != 2 || arg[1] != "value2" {
 		t.Error("Second value was not appended")
-	}
-}
-
-func TestMultiArg_Set_doesNotLogValue(t *testing.T) {
-	logger := logrus.StandardLogger()
-	oldOutput, oldLevel := logger.Out, logger.Level
-	var output bytes.Buffer
-	logger.SetOutput(&output)
-	logger.SetLevel(logrus.DebugLevel)
-	t.Cleanup(func() {
-		logger.SetOutput(oldOutput)
-		logger.SetLevel(oldLevel)
-	})
-
-	var arg multiArg
-	if err := arg.Set("TOKEN=secret-value"); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(output.String(), "secret-value") {
-		t.Fatalf("multiArg.Set logged its value: %s", output.String())
 	}
 }
 

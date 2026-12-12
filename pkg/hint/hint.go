@@ -36,6 +36,7 @@ const (
 	RunApkCacheMount      Rule = "RunApkCacheMount"
 	WorkdirIgnored        Rule = "WorkdirIgnored"
 	EnvSecret             Rule = "EnvSecret"
+	ArgSecret             Rule = "ArgSecret"
 )
 
 var ignoredHints map[Rule]struct{}

@@ -38,6 +38,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/executor"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/logging"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
@@ -800,7 +801,7 @@ func exit(err error) {
 
 // exits with the given error and exit code
 func exitWithCode(err error, exitCode int) {
-	fmt.Fprintln(os.Stderr, err)
+	fmt.Fprintln(os.Stderr, hint.RedactTokens(err.Error()))
 	util.LogRegistryConnections()
 	tracing.Shutdown(err)
 	os.Exit(exitCode)

@@ -20,8 +20,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/sirupsen/logrus"
 )
 
 // This type is used to supported passing in multiple flags
@@ -36,7 +34,6 @@ func (b *multiArg) String() string {
 
 // The second method is Set(value string) error
 func (b *multiArg) Set(value string) error {
-	logrus.Debug("Appending to multi args")
 	*b = append(*b, value)
 	return nil
 }
