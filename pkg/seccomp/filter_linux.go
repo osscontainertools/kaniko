@@ -134,7 +134,8 @@ func allowedSyscallNumbers() ([]uint32, error) {
 	for _, name := range DefaultSyscalls {
 		n, ok := nativeArch.syscallNumbers[name]
 		if !ok {
-			if _, unavailable := nativeArch.unavailable[name]; unavailable {
+			_, unavailable := nativeArch.unavailable[name]
+			if unavailable {
 				continue
 			}
 			return nil, fmt.Errorf("unknown syscall %q in default seccomp profile for %s", name, runtime.GOARCH)
@@ -212,7 +213,8 @@ func installFilter(filter []FilterInstruction) error {
 	if len(filter) == 0 {
 		return fmt.Errorf("seccomp filter is empty")
 	}
-	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
+	err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
+	if err != nil {
 		return fmt.Errorf("setting no_new_privs: %w", err)
 	}
 	sockFilter := make([]unix.SockFilter, len(filter))
@@ -228,7 +230,8 @@ func installFilter(filter []FilterInstruction) error {
 		Len:    uint16(len(sockFilter)),
 		Filter: &sockFilter[0],
 	}
-	if err := unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program)), 0, 0); err != nil {
+	err = unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program)), 0, 0)
+	if err != nil {
 		return fmt.Errorf("installing seccomp filter: %w", err)
 	}
 	runtime.KeepAlive(sockFilter)

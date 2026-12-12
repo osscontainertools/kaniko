@@ -34,7 +34,8 @@ import (
 func TestMain(m *testing.M) {
 	if os.Getenv("KANIKO_SECCOMP_HELPER") == "1" {
 		env := removeEnv(os.Environ(), "KANIKO_SECCOMP_HELPER")
-		if err := RunAndExec(string(ProfileNetworkNone), os.Args, env); err != nil {
+		err := RunAndExec(string(ProfileNetworkNone), os.Args[0], os.Args, env)
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -124,10 +125,12 @@ func TestBuildFilterProfiles(t *testing.T) {
 }
 
 func TestBuildFilterRejectsUnknownProfile(t *testing.T) {
-	if _, err := BuildFilter("custom.json"); err == nil {
+	_, err := BuildFilter("custom.json")
+	if err == nil {
 		t.Fatal("expected unknown profile to be rejected")
 	}
-	if _, err := ParseProfile("bogus"); err == nil {
+	_, err = ParseProfile("bogus")
+	if err == nil {
 		t.Fatal("expected unknown profile token to be rejected")
 	}
 }
@@ -182,7 +185,8 @@ func TestFilterRejectsForeignArchAndX32(t *testing.T) {
 }
 
 func TestRunAndExecRejectsUnknownProfile(t *testing.T) {
-	if err := RunAndExec("bogus", []string{"/bin/true"}, os.Environ()); err == nil {
+	err := RunAndExec("bogus", "/bin/true", []string{"/bin/true"}, os.Environ())
+	if err == nil {
 		t.Fatal("expected unknown profile to fail before exec")
 	}
 }
@@ -318,7 +322,7 @@ func TestNetworkNoneProbe(t *testing.T) {
 
 	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM, 0)
 	if err == nil {
-		unix.Close(fd)
+		closeFD(t, fd)
 		t.Fatal("socket(AF_INET) unexpectedly succeeded")
 	}
 	if !errors.Is(err, unix.EAFNOSUPPORT) {
@@ -328,8 +332,9 @@ func TestNetworkNoneProbe(t *testing.T) {
 	if runtime.GOARCH == "s390x" {
 		// x/sys/unix routes socket() through socketcall on s390x, which the profile
 		// denies; only the direct syscall keeps AF_UNIX available.
-		if fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM, 0); err == nil {
-			unix.Close(fd)
+		fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+		if err == nil {
+			closeFD(t, fd)
 			t.Fatal("socketcall-based socket(AF_UNIX) unexpectedly succeeded")
 		}
 		// The direct syscall still has to read the big-endian domain argument at offset 20.
@@ -341,15 +346,15 @@ func TestNetworkNoneProbe(t *testing.T) {
 		if errno != 0 {
 			t.Fatalf("direct socket(AF_UNIX) error = %v", errno)
 		}
-		unix.Close(int(direct))
+		closeFD(t, int(direct))
 
 		var fds [2]int32
 		_, _, errno = unix.Syscall6(unix.SYS_SOCKETPAIR, uintptr(unix.AF_UNIX), uintptr(unix.SOCK_STREAM), 0, uintptr(unsafe.Pointer(&fds[0])), 0, 0)
 		if errno != 0 {
 			t.Fatalf("direct socketpair(AF_UNIX) error = %v", errno)
 		}
-		unix.Close(int(fds[0]))
-		unix.Close(int(fds[1]))
+		closeFD(t, int(fds[0]))
+		closeFD(t, int(fds[1]))
 		return
 	}
 
@@ -357,12 +362,20 @@ func TestNetworkNoneProbe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("socket(AF_UNIX) error = %v", err)
 	}
-	unix.Close(fd)
+	closeFD(t, fd)
 
 	fds, err := unix.Socketpair(unix.AF_UNIX, unix.SOCK_STREAM, 0)
 	if err != nil {
 		t.Fatalf("socketpair(AF_UNIX) error = %v", err)
 	}
-	unix.Close(fds[0])
-	unix.Close(fds[1])
+	closeFD(t, fds[0])
+	closeFD(t, fds[1])
+}
+
+func closeFD(t *testing.T, fd int) {
+	t.Helper()
+	err := unix.Close(fd)
+	if err != nil {
+		t.Errorf("close(%d): %v", fd, err)
+	}
 }

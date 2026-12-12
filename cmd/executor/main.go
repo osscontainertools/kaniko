@@ -30,7 +30,8 @@ import (
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == seccomp.RunnerArg {
-		if err := seccomp.RunAndExecFromArgs(); err != nil {
+		err := seccomp.RunAndExecFromArgs()
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -50,6 +51,7 @@ func main() {
 		os.Exit(code)
 	}
 
+	util.LoadSystemCertPool()
 	if err := cmd.RootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}

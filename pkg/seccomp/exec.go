@@ -27,7 +27,9 @@ import (
 // RunnerArg selects the helper in the executor's argv before the real CLI is parsed.
 const RunnerArg = "--internal-seccomp-run"
 
-func RunAndExec(profileName string, args []string, env []string) error {
+// RunAndExec execs path with args unchanged, so args[0] stays what the RUN
+// passed even when path was resolved through PATH.
+func RunAndExec(profileName string, path string, args []string, env []string) error {
 	profile, err := ParseProfile(profileName)
 	if err != nil {
 		return err
@@ -39,18 +41,20 @@ func RunAndExec(profileName string, args []string, env []string) error {
 	// Seccomp filters are per-thread, so keep exec on the thread that installs it.
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if err := InstallFilter(profile); err != nil {
+	err = InstallFilter(profile)
+	if err != nil {
 		return err
 	}
-	if err := unix.Exec(args[0], args, env); err != nil {
-		return fmt.Errorf("executing command %q: %w", args[0], err)
+	err = unix.Exec(path, args, env)
+	if err != nil {
+		return fmt.Errorf("executing command %q: %w", path, err)
 	}
 	return nil
 }
 
 func RunAndExecFromArgs() error {
-	if len(os.Args) < 3 {
-		return fmt.Errorf("usage: %s %s <profile> <command> [args...]", os.Args[0], RunnerArg)
+	if len(os.Args) < 5 {
+		return fmt.Errorf("usage: %s %s <profile> <path> <argv0> [args...]", os.Args[0], RunnerArg)
 	}
-	return RunAndExec(os.Args[2], os.Args[3:], os.Environ())
+	return RunAndExec(os.Args[2], os.Args[3], os.Args[4:], os.Environ())
 }

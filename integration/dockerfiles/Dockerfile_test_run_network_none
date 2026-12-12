@@ -13,15 +13,12 @@
 # limitations under the License.
 
 # Runs under both Docker/BuildKit and kaniko with FF_KANIKO_RUN_NETWORK_NONE=1.
-# python:3.12-slim ships python3, bash and timeout on every kaniko Linux arch.
+# python:3.12-slim ships python3 on every kaniko Linux arch.
 
 FROM python:3.12-slim
 
-# 203.0.113.1 is TEST-NET-3 and must be unreachable. Docker's network namespace
-# fails the connect, kaniko's seccomp profile fails at socket(AF_INET); both
-# record the failure so the next RUN can fail the build if the probe succeeded.
-RUN --network=none bash -c 'if timeout 5 bash -c "exec 3<>/dev/tcp/203.0.113.1/9" 2>/dev/null; then echo reachable > /tmp/net_none; else echo blocked > /tmp/net_none; fi'
-RUN --network=none test "$(cat /tmp/net_none)" = blocked
+COPY dockerfiles/run_network_none_inet_check.py /tmp/inet_check.py
+RUN --network=none python3 /tmp/inet_check.py
 
 # AF_UNIX IPC stays available under the network filter: bind, listen, connect,
 # exchange a byte, then remove the socket so the image is deterministic.

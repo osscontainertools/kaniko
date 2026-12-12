@@ -96,15 +96,15 @@ func runnerCommand(newCommand []string, networkMode instructions.NetworkMode) (*
 	case !kConfig.FF.RunNetworkNone || networkMode != instructions.NetworkNone:
 		return exec.Command(newCommand[0], newCommand[1:]...), nil
 	default:
-		argv := append([]string(nil), newCommand...)
-		if !strings.Contains(argv[0], string(os.PathSeparator)) {
-			commandPath, err := exec.LookPath(argv[0])
+		commandPath := newCommand[0]
+		if !strings.Contains(commandPath, string(os.PathSeparator)) {
+			var err error
+			commandPath, err = exec.LookPath(commandPath)
 			if err != nil {
 				return nil, fmt.Errorf("finding command for seccomp runner: %w", err)
 			}
-			argv[0] = commandPath
 		}
-		helperArgs := append([]string{seccomp.RunnerArg, string(seccomp.ProfileNetworkNone)}, argv...)
+		helperArgs := append([]string{seccomp.RunnerArg, string(seccomp.ProfileNetworkNone), commandPath}, newCommand...)
 		return exec.Command("/proc/self/exe", helperArgs...), nil
 	}
 }
