@@ -324,9 +324,14 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 					// mz280: remind users that DOCKER_AUTH_CONFIG gets prioritized by docker-cli
 					// https://github.com/docker/cli/pull/6171
 					dockerAuthConfig := os.Getenv("DOCKER_AUTH_CONFIG")
-					if dockerAuthConfig != "" && creds.CheckDockerAuthConfig(dockerAuthConfig) == nil {
-						logrus.Warnf("note that your DOCKER_AUTH_CONFIG env variable can shadow credentials from configfile")
-						logrus.Warnf("see https://github.com/osscontainertools/kaniko/issues/280#issuecomment-3498449955")
+					if dockerAuthConfig != "" {
+						authErr := creds.CheckDockerAuthConfig(dockerAuthConfig)
+						if authErr != nil {
+							logrus.Debugf("DOCKER_AUTH_CONFIG is ignored, so it does not shadow the configfile: %v", authErr)
+						} else {
+							logrus.Warnf("note that your DOCKER_AUTH_CONFIG env variable can shadow credentials from configfile")
+							logrus.Warnf("see https://github.com/osscontainertools/kaniko/issues/280#issuecomment-3498449955")
+						}
 					}
 					return fmt.Errorf("error checking push permissions: %w", err)
 				}
