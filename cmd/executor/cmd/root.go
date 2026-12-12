@@ -167,8 +167,7 @@ func setupBuild() error {
 	return nil
 }
 
-// gitTokenFilePaths returns the absolute token path and, when it differs, its
-// symlink target, which covers a Kubernetes Secret volume's ..data symlink.
+// The symlink target covers a Kubernetes Secret volume's ..data symlink.
 // A missing or unreadable file still fails at clone time with its read error.
 func gitTokenFilePaths(tokenFile string) []string {
 	resolved, err := filepath.EvalSymlinks(tokenFile)
