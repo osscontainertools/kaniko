@@ -610,9 +610,7 @@ Becomes default in `v1.30.0`.
 
 Supports `RUN --network=none`, the command runs without network access, including `localhost`. Unix sockets keep working.
 Some programs cannot use unix sockets either, for example Debian's on `s390x` or 32-bit `x86`.
-Setuid programs such as `sudo` don't gain privileges in these steps.
-A command that deliberately targets the kaniko process can still reach the network.
-Set this flag to `true` to enable `RUN --network=none`.
+Setuid programs such as `sudo` don't gain privileges in these steps.Set this flag to `true` to enable `RUN --network=none`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
