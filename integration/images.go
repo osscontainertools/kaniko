@@ -729,23 +729,20 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
-	"Dockerfile_test_cache_mount_env_mismatch": func(_ string, out []byte) error {
-		outStr := string(out)
+	"Dockerfile_test_snapshot_hints_cache_env": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT RunCacheMountMismatch: cache mount at /root/.cache/pip may be ineffective because PIP_CACHE_DIR=../var/cache/pip points outside the mount target",
-			"HINT RunCacheMountMismatch: cache mount at /root/.cache/go-build may be ineffective because GOCACHE=/go/cache points outside the mount target",
-			"HINT RunCacheMountMismatch: cache mount at /cache-link may be ineffective because PIP_CACHE_DIR=/realcache points outside the mount target",
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/pip, use RUN --mount=type=cache,target=/var/cache/pip or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/uv, use RUN --mount=type=cache,target=/var/cache/uv or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /opt/cargo/registry, use RUN --mount=type=cache,target=/opt/cargo/registry or remove it in the same RUN",
 		} {
-			if !strings.Contains(outStr, s) {
+			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
 			}
 		}
-		if strings.Contains(outStr, "HINT RunCacheMountMismatch:") && strings.Contains(outStr, "because UV_CACHE_DIR=") {
-			return fmt.Errorf("output must not report RunCacheMountMismatch for UV_CACHE_DIR inside mount target")
-		}
-		// Ensure we don't report unrelated env/mount pairings (e.g. PIP_CACHE_DIR vs go-build mount).
-		if strings.Count(outStr, "RunCacheMountMismatch") != 3 {
-			return fmt.Errorf("output must contain exactly 3 RunCacheMountMismatch hints, got %d: %s", strings.Count(outStr, "RunCacheMountMismatch"), outStr)
+		for _, s := range []string{"under /opt/cargo/bin", "under /opt/cargo,", "under /var/cache/gobuild"} {
+			if strings.Contains(string(out), s) {
+				return fmt.Errorf("output must not contain %s", s)
+			}
 		}
 		return nil
 	},

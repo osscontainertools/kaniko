@@ -1,0 +1,10 @@
+FROM debian:13.7
+WORKDIR /app
+ARG UV=../var/cache/uv
+ENV PIP_CACHE_DIR=/var/cache/pip UV_CACHE_DIR=$UV CARGO_HOME=/opt/cargo GOCACHE=/var/cache/gobuild
+
+# The mount is at pip's default path, PIP_CACHE_DIR moves the cache out of it.
+RUN --mount=type=cache,target=/root/.cache/pip mkdir -p /var/cache/pip && echo cache > /var/cache/pip/index
+RUN mkdir -p /var/cache/uv && echo cache > /var/cache/uv/index
+RUN mkdir -p /opt/cargo/bin /opt/cargo/registry && echo tool > /opt/cargo/bin/tool && echo cache > /opt/cargo/registry/index
+RUN --mount=type=cache,target=/var/cache/gobuild echo cache > /var/cache/gobuild/index

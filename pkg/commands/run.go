@@ -24,7 +24,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -81,7 +80,6 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 		if err != nil {
 			return err
 		}
-		var cacheTargets []string
 		for _, m := range instructions.GetMounts(cmdRun) {
 			switch {
 			// https://docs.docker.com/reference/dockerfile/#run---mounttypecache
@@ -106,7 +104,6 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 						return removeEmptyDirs(m.Target, created)
 					})
 				}
-				cacheTargets = append(cacheTargets, m.Target)
 				err = swapDir(cacheDir, m.Target)
 				if err != nil {
 					return err
@@ -366,128 +363,8 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 				logrus.Warnf("Kaniko does not support '--mount=type=%s' flags in RUN statements - relying on unsupported flags can lead to invalid builds", m.Type)
 			}
 		}
-		// After the swaps, so paths resolve as the RUN sees them.
-		if kConfig.FF.LayerHints && len(cacheTargets) > 0 {
-			reportCacheMountEnvMismatch(cacheTargets, config.WorkingDir, replacementEnvs)
-		}
 	}
 	return runCommandInExec(config, buildArgs, cmdRun, secretEnvs)
-}
-
-type cacheMountEnvMismatchVar struct {
-	name          string
-	mountPatterns []string
-}
-
-var cacheMountEnvMismatchVars = []cacheMountEnvMismatchVar{
-	{name: "PIP_CACHE_DIR", mountPatterns: []string{"/pip"}},
-	{name: "UV_CACHE_DIR", mountPatterns: []string{"/uv"}},
-	{name: "GOCACHE", mountPatterns: []string{"/go-build"}},
-	{name: "GOMODCACHE", mountPatterns: []string{"/pkg/mod", "/gomodcache", "/gomod"}},
-	{name: "CARGO_HOME", mountPatterns: []string{"/.cargo"}},
-	{name: "NPM_CONFIG_CACHE", mountPatterns: []string{"/.npm", "/npm"}},
-	{name: "npm_config_cache", mountPatterns: []string{"/.npm", "/npm"}},
-	{name: "YARN_CACHE_FOLDER", mountPatterns: []string{"/yarn"}},
-	{name: "PNPM_STORE_PATH", mountPatterns: []string{"/pnpm"}},
-	{name: "BUNDLE_PATH", mountPatterns: []string{"/bundle"}},
-	{name: "CCACHE_DIR", mountPatterns: []string{"/ccache"}},
-}
-
-func reportCacheMountEnvMismatch(targets []string, workdir string, envs []string) {
-	mounts := make([]string, len(targets))
-	for i, t := range targets {
-		mounts[i] = resolveHintPath(t, workdir)
-	}
-	for _, v := range cacheMountEnvMismatchVars {
-		val, ok := envValue(envs, v.name)
-		if !ok || strings.TrimSpace(val) == "" {
-			continue
-		}
-		envPath := resolveHintPath(val, workdir)
-		if slices.ContainsFunc(mounts, func(m string) bool { return pathWithin(m, envPath) }) {
-			continue
-		}
-		for i, m := range mounts {
-			if !mountRelevantToCacheEnvVar(m, v.mountPatterns) {
-				continue
-			}
-			hint.Report(hint.RunCacheMountMismatch,
-				"cache mount at %s may be ineffective because %s=%s points outside the mount target; mount %s or set %s to a path under the mount target",
-				filepath.Clean(targets[i]), v.name, val, envPath, v.name)
-		}
-	}
-}
-
-func mountRelevantToCacheEnvVar(mountTarget string, patterns []string) bool {
-	mt := filepath.Clean(mountTarget)
-	// If this mount clearly belongs to a different known cache tool, skip.
-	matchesOther := false
-	for _, other := range cacheMountEnvMismatchVars {
-		if mountMatchesPatterns(mt, other.mountPatterns) {
-			if mountMatchesPatterns(mt, patterns) {
-				return true
-			}
-			matchesOther = true
-		}
-	}
-	if matchesOther {
-		return false
-	}
-	// Generic mount target (e.g. /cache, /root/.cache): allow comparison.
-	return true
-}
-
-func mountMatchesPatterns(mountTarget string, patterns []string) bool {
-	for _, pattern := range patterns {
-		p := filepath.Clean(pattern)
-		if mountTarget == p || strings.HasSuffix(mountTarget, p) {
-			return true
-		}
-	}
-	return false
-}
-
-func envValue(envs []string, key string) (string, bool) {
-	for _, env := range slices.Backward(envs) {
-		k, v, ok := strings.Cut(env, "=")
-		if ok && k == key {
-			return v, true
-		}
-	}
-	return "", false
-}
-
-func resolveHintPath(path, workdir string) string {
-	if strings.TrimSpace(path) == "" {
-		return ""
-	}
-	existing := filepath.Clean(ToAbsPath(path, workdir))
-	missing := ""
-	for {
-		resolved, err := filepath.EvalSymlinks(existing)
-		switch {
-		case err == nil:
-			return filepath.Join(resolved, missing)
-		case !errors.Is(err, os.ErrNotExist) || existing == "/":
-			logrus.Debugf("resolving %s for cache mount hint: %v", path, err)
-			return filepath.Join(existing, missing)
-		}
-		missing = filepath.Join(filepath.Base(existing), missing)
-		existing = filepath.Dir(existing)
-	}
-}
-
-func pathWithin(base, target string) bool {
-	base = filepath.Clean(base)
-	target = filepath.Clean(target)
-	if base == target {
-		return true
-	}
-	rel, err := filepath.Rel(base, target)
-	if err != nil {
-		return false
-	}
-	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, secretEnvs []string) error {
