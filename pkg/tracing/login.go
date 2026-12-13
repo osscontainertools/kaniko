@@ -176,10 +176,11 @@ func identityToken() (string, string, error) {
 
 func exchange(ctx context.Context, client *http.Client, exchangeURL, identity string) (string, error) {
 	form := url.Values{
-		"grant_type":         {"urn:ietf:params:oauth:grant-type:token-exchange"},
-		"subject_token":      {identity},
-		"subject_token_type": {"urn:ietf:params:oauth:token-type:jwt"},
-		"audience":           {"kaniko-telemetry"},
+		"grant_type":           {"urn:ietf:params:oauth:grant-type:token-exchange"},
+		"subject_token":        {identity},
+		"subject_token_type":   {"urn:ietf:params:oauth:token-type:jwt"},
+		"audience":             {"kaniko-telemetry"},
+		"requested_token_type": {"urn:ietf:params:oauth:token-type:access_token"},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, exchangeURL, strings.NewReader(form.Encode()))
 	if err != nil {
