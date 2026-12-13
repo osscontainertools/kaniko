@@ -77,12 +77,9 @@ func evalFilter(filter []unix.SockFilter, arch, nr uint32, args map[uint32]uint3
 			} else {
 				pc += int(instruction.Jf) + 1
 			}
-		case bpfJGEK:
-			if accumulator >= instruction.K {
-				pc += int(instruction.Jt) + 1
-			} else {
-				pc += int(instruction.Jf) + 1
-			}
+		case bpfANDK:
+			accumulator &= instruction.K
+			pc++
 		case bpfRETK:
 			return instruction.K
 		default:
@@ -92,54 +89,70 @@ func evalFilter(filter []unix.SockFilter, arch, nr uint32, args map[uint32]uint3
 	panic("seccomp filter ran off the end")
 }
 
-// testArchs covers the arch-dependent branches on whichever host runs the tests.
-var testArchs = map[string]archConfig{
-	"native":         nativeArch,
-	"x32":            {auditArch: unix.AUDIT_ARCH_X86_64, arg0Low: seccompDataArg0Offset, x32: true},
-	"socketcall":     {auditArch: unix.AUDIT_ARCH_PPC64LE, arg0Low: seccompDataArg0Offset, socketcall: 102},
-	"big-endian arg": {auditArch: unix.AUDIT_ARCH_S390X, arg0Low: seccompDataArg0Offset + 4, socketcall: 102},
+// testABIs covers the ABI-dependent branches on whichever host runs the tests.
+var testABIs = map[string][]abi{
+	"host": abis,
+	"amd64": {
+		{auditArch: unix.AUDIT_ARCH_X86_64, arg0Low: seccompDataArg0Offset, socket: 41, x32: true},
+		{auditArch: unix.AUDIT_ARCH_I386, arg0Low: seccompDataArg0Offset, socket: 359, socketcall: 102},
+	},
+	"s390x": {
+		{auditArch: unix.AUDIT_ARCH_S390X, arg0Low: seccompDataArg0Offset + 4, socket: 359, socketcall: 102},
+		{auditArch: unix.AUDIT_ARCH_S390, arg0Low: seccompDataArg0Offset + 4, socket: 359, socketcall: 102},
+	},
 }
 
 func TestFilter(t *testing.T) {
-	for name, arch := range testArchs {
-		t.Run(name, func(t *testing.T) {
-			filter := buildFilter(arch)
-			eval := func(nr, arg0 uint32) uint32 {
-				return evalFilter(filter, arch.auditArch, nr, map[uint32]uint32{arch.arg0Low: arg0})
+	for name, abis := range testABIs {
+		filter := buildFilter(abis)
+		t.Run(name+"/foreign arch", func(t *testing.T) {
+			got := evalFilter(filter, unix.AUDIT_ARCH_MIPS, 0, nil)
+			if got != retKill {
+				t.Errorf("action = %#x, want %#x", got, uint32(retKill))
 			}
-			expect := func(what string, got, want uint32) {
-				t.Helper()
-				if got != want {
-					t.Errorf("%s action = %#x, want %#x", what, got, want)
-				}
-			}
-
-			expect("foreign arch", evalFilter(filter, arch.auditArch^1, uint32(unix.SYS_SOCKET), nil), retKill)
-			if arch.x32 {
-				expect("x32 syscall", eval(0x40000000|uint32(unix.SYS_SOCKET), unix.AF_INET), retKill)
-			}
-
-			for _, family := range allowedFamilies {
-				expect(fmt.Sprintf("socket(%d)", family), eval(uint32(unix.SYS_SOCKET), family), retAllow)
-			}
-			for _, family := range []uint32{unix.AF_INET, unix.AF_INET6, unix.AF_PACKET, unix.AF_VSOCK, unix.AF_SMC, unix.AF_RDS, unix.AF_TIPC, 0, 0xffff} {
-				expect(fmt.Sprintf("socket(%d)", family), eval(uint32(unix.SYS_SOCKET), family), retEAFNOSUPPORT)
-			}
-
-			if arch.socketcall != 0 {
-				expect("socketcall(SYS_SOCKET)", eval(arch.socketcall, socketcallSocket), retEAFNOSUPPORT)
-				expect("socketcall(SYS_CONNECT)", eval(arch.socketcall, 3), retAllow)
-				expect("socketcall(SYS_SOCKETPAIR)", eval(arch.socketcall, 8), retAllow)
-			}
-
-			for _, nr := range []uint32{uint32(unix.SYS_IO_URING_SETUP), uint32(unix.SYS_IO_URING_ENTER), uint32(unix.SYS_IO_URING_REGISTER)} {
-				expect(fmt.Sprintf("io_uring syscall %d", nr), eval(nr, 0), retENOSYS)
-			}
-			expect("pidfd_getfd", eval(uint32(unix.SYS_PIDFD_GETFD), 0), retEPERM)
-			expect("unshare", eval(uint32(unix.SYS_UNSHARE), unix.CLONE_NEWNET), retAllow)
-			expect("unlisted syscall", eval(9999, 0), retAllow)
 		})
+		for _, a := range abis {
+			t.Run(fmt.Sprintf("%s/%#x", name, a.auditArch), func(t *testing.T) {
+				testABI(t, filter, a, 0)
+			})
+			if a.x32 {
+				t.Run(fmt.Sprintf("%s/x32", name), func(t *testing.T) {
+					testABI(t, filter, a, x32SyscallBit)
+				})
+			}
+		}
 	}
+}
+
+func testABI(t *testing.T, filter []unix.SockFilter, a abi, nrBits uint32) {
+	eval := func(nr, arg0 uint32) uint32 {
+		return evalFilter(filter, a.auditArch, nr|nrBits, map[uint32]uint32{a.arg0Low: arg0})
+	}
+	expect := func(what string, got, want uint32) {
+		t.Helper()
+		if got != want {
+			t.Errorf("%s action = %#x, want %#x", what, got, want)
+		}
+	}
+
+	for _, family := range allowedFamilies {
+		expect(fmt.Sprintf("socket(%d)", family), eval(a.socket, family), retAllow)
+	}
+	for _, family := range []uint32{unix.AF_INET, unix.AF_INET6, unix.AF_PACKET, unix.AF_VSOCK, unix.AF_SMC, unix.AF_RDS, unix.AF_TIPC, 0, 0xffff} {
+		expect(fmt.Sprintf("socket(%d)", family), eval(a.socket, family), retEAFNOSUPPORT)
+	}
+
+	if a.socketcall != 0 {
+		expect("socketcall(SYS_SOCKET)", eval(a.socketcall, socketcallSocket), retEAFNOSUPPORT)
+		expect("socketcall(SYS_CONNECT)", eval(a.socketcall, 3), retAllow)
+		expect("socketcall(SYS_SOCKETPAIR)", eval(a.socketcall, 8), retAllow)
+	}
+
+	for _, nr := range []uint32{425, 426, 427} {
+		expect(fmt.Sprintf("io_uring syscall %d", nr), eval(nr, 0), retENOSYS)
+	}
+	expect("pidfd_getfd", eval(438, 0), retEPERM)
+	expect("unlisted syscall", eval(9999, unix.AF_INET), retAllow)
 }
 
 func TestNetworkNoneRuntime(t *testing.T) {

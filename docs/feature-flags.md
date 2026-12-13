@@ -610,7 +610,7 @@ Becomes default in `v1.30.0`.
 
 Supports `RUN --network=none`, the command runs without network access, including `localhost`. Unix sockets keep working.
 This prevents accidental network use, it does not sandbox an untrusted Dockerfile.
-32-bit programs on `amd64` fail, and on `arm/v7`, `ppc64le` and `s390x` some programs cannot use unix sockets.
+Some programs cannot use unix sockets either, for example Debian's on `s390x` or 32-bit `x86`.
 Set this flag to `true` to enable `RUN --network=none`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.

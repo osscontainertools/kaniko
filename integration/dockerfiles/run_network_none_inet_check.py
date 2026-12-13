@@ -13,7 +13,7 @@
 # limitations under the License.
 
 # Runs inside a --network=none step. Only the two errors isolation produces
-# count: kaniko's seccomp profile fails socket(AF_INET) with EAFNOSUPPORT,
+# count: kaniko's seccomp filter fails socket(AF_INET) with EAFNOSUPPORT,
 # Docker's empty network namespace has no route and fails connect with
 # ENETUNREACH. With networking, 203.0.113.1 (TEST-NET-3) is routed and the
 # connect times out or is refused, which fails the build.

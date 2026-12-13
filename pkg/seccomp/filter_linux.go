@@ -29,7 +29,7 @@ import (
 const (
 	bpfLDWABS = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS
 	bpfJEQK   = unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K
-	bpfJGEK   = unix.BPF_JMP | unix.BPF_JGE | unix.BPF_K
+	bpfANDK   = unix.BPF_ALU | unix.BPF_AND | unix.BPF_K
 	bpfRETK   = unix.BPF_RET | unix.BPF_K
 
 	seccompDataNrOffset   = 0
@@ -37,6 +37,7 @@ const (
 	seccompDataArg0Offset = 16
 
 	socketcallSocket = 1
+	x32SyscallBit    = 0x40000000
 
 	retAllow        = unix.SECCOMP_RET_ALLOW
 	retKill         = unix.SECCOMP_RET_KILL_PROCESS
@@ -45,15 +46,16 @@ const (
 	retEPERM        = unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)
 )
 
-type archConfig struct {
+// abi is one syscall ABI the kernel accepts, such as i386 on amd64.
+type abi struct {
 	auditArch uint32
 	// arg0Low is the offset of the low 32 bits of the first syscall argument,
 	// which moves on big-endian architectures.
 	arg0Low uint32
-	// socketcall is the multiplexed socket syscall, or 0 where the arch has none.
+	socket  uint32
+	// socketcall is the multiplexed socket syscall, or 0 where the ABI has none.
 	socketcall uint32
-	// x32 marks amd64, where x32 syscalls share AUDIT_ARCH_X86_64 and are
-	// distinguished by bit 30 of the syscall number.
+	// x32 syscalls share AUDIT_ARCH_X86_64 and set bit 30 of the syscall number.
 	x32 bool
 }
 
@@ -63,31 +65,37 @@ func stmt(code uint16, k uint32) unix.SockFilter {
 	return unix.SockFilter{Code: code, K: k}
 }
 
-func jump(code uint16, k uint32, jt, jf uint8) unix.SockFilter {
-	return unix.SockFilter{Code: code, Jt: jt, Jf: jf, K: k}
+func jeq(k uint32, jt, jf uint8) unix.SockFilter {
+	return unix.SockFilter{Code: bpfJEQK, Jt: jt, Jf: jf, K: k}
 }
 
-func buildFilter(arch archConfig) []unix.SockFilter {
-	filter := []unix.SockFilter{
-		stmt(bpfLDWABS, seccompDataArchOffset),
-		jump(bpfJEQK, arch.auditArch, 1, 0),
-		stmt(bpfRETK, retKill),
-		stmt(bpfLDWABS, seccompDataNrOffset),
-	}
-	if arch.x32 {
+// buildFilter kills syscalls from any ABI not in abis.
+func buildFilter(abis []abi) []unix.SockFilter {
+	var filter []unix.SockFilter
+	for _, a := range abis {
+		rules := abiFilter(a)
 		filter = append(filter,
-			jump(bpfJGEK, 0x40000000, 0, 1),
-			stmt(bpfRETK, retKill),
+			stmt(bpfLDWABS, seccompDataArchOffset),
+			jeq(a.auditArch, 0, uint8(len(rules))),
 		)
+		filter = append(filter, rules...)
+	}
+	return append(filter, stmt(bpfRETK, retKill))
+}
+
+func abiFilter(a abi) []unix.SockFilter {
+	filter := []unix.SockFilter{stmt(bpfLDWABS, seccompDataNrOffset)}
+	if a.x32 {
+		filter = append(filter, stmt(bpfANDK, ^uint32(x32SyscallBit)))
 	}
 
 	n := len(allowedFamilies)
 	filter = append(filter,
-		jump(bpfJEQK, uint32(unix.SYS_SOCKET), 0, uint8(n+3)),
-		stmt(bpfLDWABS, arch.arg0Low),
+		jeq(a.socket, 0, uint8(n+3)),
+		stmt(bpfLDWABS, a.arg0Low),
 	)
 	for i, family := range allowedFamilies {
-		filter = append(filter, jump(bpfJEQK, family, uint8(n-i), 0))
+		filter = append(filter, jeq(family, uint8(n-i), 0))
 	}
 	filter = append(filter,
 		stmt(bpfRETK, retEAFNOSUPPORT),
@@ -96,31 +104,32 @@ func buildFilter(arch archConfig) []unix.SockFilter {
 
 	// socketcall(2) passes the socket arguments behind a pointer seccomp cannot
 	// follow, so socket creation through it fails for every domain.
-	if arch.socketcall != 0 {
+	if a.socketcall != 0 {
 		filter = append(filter,
-			jump(bpfJEQK, arch.socketcall, 0, 4),
-			stmt(bpfLDWABS, arch.arg0Low),
-			jump(bpfJEQK, socketcallSocket, 0, 1),
+			jeq(a.socketcall, 0, 4),
+			stmt(bpfLDWABS, a.arg0Low),
+			jeq(socketcallSocket, 0, 1),
 			stmt(bpfRETK, retEAFNOSUPPORT),
 			stmt(bpfRETK, retAllow),
 		)
 	}
 
-	// IORING_OP_SOCKET creates sockets without socket(2).
+	// IORING_OP_SOCKET creates sockets without socket(2). io_uring and
+	// pidfd_getfd have the same number in every ABI.
 	for _, nr := range []uint32{
 		uint32(unix.SYS_IO_URING_SETUP),
 		uint32(unix.SYS_IO_URING_ENTER),
 		uint32(unix.SYS_IO_URING_REGISTER),
 	} {
 		filter = append(filter,
-			jump(bpfJEQK, nr, 0, 1),
+			jeq(nr, 0, 1),
 			stmt(bpfRETK, retENOSYS),
 		)
 	}
 
 	// pidfd_getfd could copy a socket out of the executor.
 	return append(filter,
-		jump(bpfJEQK, uint32(unix.SYS_PIDFD_GETFD), 0, 1),
+		jeq(uint32(unix.SYS_PIDFD_GETFD), 0, 1),
 		stmt(bpfRETK, retEPERM),
 		stmt(bpfRETK, retAllow),
 	)
@@ -133,7 +142,7 @@ func InstallFilter() error {
 	if err != nil {
 		return fmt.Errorf("setting no_new_privs: %w", err)
 	}
-	filter := buildFilter(nativeArch)
+	filter := buildFilter(abis)
 	program := unix.SockFprog{
 		Len:    uint16(len(filter)),
 		Filter: &filter[0],

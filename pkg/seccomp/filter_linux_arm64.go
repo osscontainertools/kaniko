@@ -20,7 +20,7 @@ package seccomp
 
 import "golang.org/x/sys/unix"
 
-var nativeArch = archConfig{
-	auditArch: unix.AUDIT_ARCH_AARCH64,
-	arg0Low:   seccompDataArg0Offset,
+var abis = []abi{
+	{auditArch: unix.AUDIT_ARCH_AARCH64, arg0Low: seccompDataArg0Offset, socket: unix.SYS_SOCKET},
+	{auditArch: unix.AUDIT_ARCH_ARM, arg0Low: seccompDataArg0Offset, socket: 281, socketcall: 102},
 }
