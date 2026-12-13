@@ -608,9 +608,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_RUN_NETWORK_NONE`
 
-Supports `RUN --network=none`, the command runs without network access, including `localhost`. Unix sockets keep working.
-Some programs cannot use unix sockets either, for example Debian's on `s390x` or 32-bit `x86`.
-Setuid programs such as `sudo` don't gain privileges in these steps.
+Supports `RUN --network=none`, the command runs without network access.
+As a side effect of how this is implemented, `localhost` and setuid programs such as `sudo` don't work either, and on `s390x` and 32-bit `x86` some programs cannot use unix sockets.
 Set this flag to `true` to enable `RUN --network=none`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
