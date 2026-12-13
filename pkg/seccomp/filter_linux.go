@@ -69,11 +69,11 @@ var abisByGOARCH = map[string][]abi{
 	"arm": {
 		{auditArch: unix.AUDIT_ARCH_ARM, arg0Low: seccompDataArg0Offset, socket: 281, socketcall: 102},
 	},
-	// 32-bit tasks share the syscall table and report AUDIT_ARCH_PPC with the
-	// little-endian bit.
+	// 32-bit tasks share the syscall table and report the big-endian
+	// AUDIT_ARCH_PPC.
 	"ppc64le": {
 		{auditArch: unix.AUDIT_ARCH_PPC64LE, arg0Low: seccompDataArg0Offset, socket: 326, socketcall: 102},
-		{auditArch: unix.AUDIT_ARCH_PPC | 0x40000000, arg0Low: seccompDataArg0Offset, socket: 326, socketcall: 102},
+		{auditArch: unix.AUDIT_ARCH_PPC, arg0Low: seccompDataArg0Offset, socket: 326, socketcall: 102},
 	},
 	"riscv64": {
 		{auditArch: unix.AUDIT_ARCH_RISCV64, arg0Low: seccompDataArg0Offset, socket: 198},
