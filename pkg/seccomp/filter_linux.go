@@ -49,8 +49,8 @@ type abi struct {
 	auditArch uint32
 	// arg0Low is the offset of the low 32 bits of the first syscall argument,
 	// which moves on big-endian architectures.
-	arg0Low uint32
-	socket  uint32
+	arg0Low    uint32
+	socket     uint32
 	socketcall uint32
 	// x32 syscalls share AUDIT_ARCH_X86_64 and set bit 30 of the syscall number.
 	x32 bool
