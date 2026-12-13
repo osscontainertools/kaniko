@@ -1,5 +1,3 @@
-//go:build linux && (amd64 || arm64 || arm || s390x || riscv64 || ppc64le)
-
 /*
 Copyright 2026 OSS Container Tools
 
@@ -68,21 +66,18 @@ func evalFilter(filter []unix.SockFilter, arch, nr uint32, args map[uint32]uint3
 	panic("seccomp filter ran off the end")
 }
 
-// testABIs covers the ABI-dependent branches on whichever host runs the tests.
-var testABIs = map[string][]abi{
-	"host": abis,
-	"amd64": {
-		{auditArch: unix.AUDIT_ARCH_X86_64, arg0Low: seccompDataArg0Offset, socket: 41, x32: true},
-		{auditArch: unix.AUDIT_ARCH_I386, arg0Low: seccompDataArg0Offset, socket: 359, socketcall: 102},
-	},
-	"s390x": {
-		{auditArch: unix.AUDIT_ARCH_S390X, arg0Low: seccompDataArg0Offset + 4, socket: 359, socketcall: 102},
-		{auditArch: unix.AUDIT_ARCH_S390, arg0Low: seccompDataArg0Offset + 4, socket: 359, socketcall: 102},
-	},
+func TestHostABI(t *testing.T) {
+	abis, ok := abisByGOARCH[runtime.GOARCH]
+	if !ok {
+		t.Skipf("no ABIs for %s", runtime.GOARCH)
+	}
+	if abis[0].socket != unix.SYS_SOCKET {
+		t.Errorf("socket = %d, want %d", abis[0].socket, unix.SYS_SOCKET)
+	}
 }
 
 func TestFilter(t *testing.T) {
-	for name, abis := range testABIs {
+	for name, abis := range abisByGOARCH {
 		filter := buildFilter(abis)
 		t.Run(name+"/foreign arch", func(t *testing.T) {
 			got := evalFilter(filter, unix.AUDIT_ARCH_MIPS, 0, nil)

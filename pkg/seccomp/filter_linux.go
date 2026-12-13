@@ -1,5 +1,3 @@
-//go:build linux && (amd64 || arm64 || arm || s390x || riscv64 || ppc64le)
-
 /*
 Copyright 2026 OSS Container Tools
 
@@ -61,6 +59,34 @@ type abi struct {
 }
 
 var allowedFamilies = []uint32{unix.AF_UNIX, unix.AF_NETLINK, unix.AF_ALG}
+
+var abisByGOARCH = map[string][]abi{
+	"amd64": {
+		{auditArch: unix.AUDIT_ARCH_X86_64, arg0Low: seccompDataArg0Offset, socket: 41, x32: true},
+		{auditArch: unix.AUDIT_ARCH_I386, arg0Low: seccompDataArg0Offset, socket: 359, socketcall: 102},
+	},
+	"arm64": {
+		{auditArch: unix.AUDIT_ARCH_AARCH64, arg0Low: seccompDataArg0Offset, socket: 198},
+		{auditArch: unix.AUDIT_ARCH_ARM, arg0Low: seccompDataArg0Offset, socket: 281, socketcall: 102},
+	},
+	"arm": {
+		{auditArch: unix.AUDIT_ARCH_ARM, arg0Low: seccompDataArg0Offset, socket: 281, socketcall: 102},
+	},
+	// 32-bit tasks share the syscall table and report AUDIT_ARCH_PPC with the
+	// little-endian bit.
+	"ppc64le": {
+		{auditArch: unix.AUDIT_ARCH_PPC64LE, arg0Low: seccompDataArg0Offset, socket: 326, socketcall: 102},
+		{auditArch: unix.AUDIT_ARCH_PPC | 0x40000000, arg0Low: seccompDataArg0Offset, socket: 326, socketcall: 102},
+	},
+	"riscv64": {
+		{auditArch: unix.AUDIT_ARCH_RISCV64, arg0Low: seccompDataArg0Offset, socket: 198},
+		{auditArch: unix.AUDIT_ARCH_RISCV32, arg0Low: seccompDataArg0Offset, socket: 198},
+	},
+	"s390x": {
+		{auditArch: unix.AUDIT_ARCH_S390X, arg0Low: seccompDataArg0Offset + 4, socket: 359, socketcall: 102},
+		{auditArch: unix.AUDIT_ARCH_S390, arg0Low: seccompDataArg0Offset + 4, socket: 359, socketcall: 102},
+	},
+}
 
 func stmt(code uint16, k uint32) unix.SockFilter {
 	return unix.SockFilter{Code: code, K: k}
@@ -142,6 +168,10 @@ func abiFilter(a abi) []unix.SockFilter {
 // the start to another thread.
 // That exit also delivers cmd.SysProcAttr.Pdeathsig, so it must stay unset.
 func Start(cmd *exec.Cmd) error {
+	abis, ok := abisByGOARCH[runtime.GOARCH]
+	if !ok {
+		return fmt.Errorf("seccomp is not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
+	}
 	errc := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
