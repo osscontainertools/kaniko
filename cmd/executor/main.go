@@ -41,7 +41,6 @@ func main() {
 		os.Exit(code)
 	}
 
-	util.LoadSystemCertPool()
 	if err := cmd.RootCmd.Execute(); err != nil {
 		os.Exit(1)
 	}

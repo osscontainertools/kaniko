@@ -40,13 +40,11 @@ type CertPool interface {
 }
 
 type X509CertPool struct {
-	once  sync.Once
-	inner *x509.CertPool
+	inner x509.CertPool
 }
 
 func (p *X509CertPool) value() *x509.CertPool {
-	p.once.Do(func() { p.inner = systemRoots().Clone() })
-	return p.inner
+	return &p.inner
 }
 
 func (p *X509CertPool) append(path string) error {
@@ -54,27 +52,13 @@ func (p *X509CertPool) append(path string) error {
 	if err != nil {
 		return err
 	}
-	p.value().AppendCertsFromPEM(pem)
+	p.inner.AppendCertsFromPEM(pem)
 	return nil
 }
 
-var systemCertLoader CertPool = &X509CertPool{}
+var systemCertLoader CertPool
 
-// SSL_CERT_FILE, SSL_CERT_DIR and the default certificate paths are read
-// from /, which the build filesystem takes over, so the executor loads the
-// pool through LoadSystemCertPool before it starts a build.
-var systemRoots = sync.OnceValue(func() *x509.CertPool {
-	pool, err := x509.SystemCertPool()
-	if err != nil {
-		logrus.Warn("Failed to load system cert pool. Loading empty one instead.")
-		return x509.NewCertPool()
-	}
-	return pool
-})
-
-func LoadSystemCertPool() {
-	systemRoots()
-}
+var systemRoots *x509.CertPool
 
 type KeyPairLoader interface {
 	load(string, string) (tls.Certificate, error)
@@ -86,7 +70,21 @@ func (p *X509KeyPairLoader) load(certFile, keyFile string) (tls.Certificate, err
 	return tls.LoadX509KeyPair(certFile, keyFile)
 }
 
-var systemKeyPairLoader KeyPairLoader = &X509KeyPairLoader{}
+var systemKeyPairLoader KeyPairLoader
+
+func init() {
+	systemCertPool, err := x509.SystemCertPool()
+	if err != nil {
+		logrus.Warn("Failed to load system cert pool. Loading empty one instead.")
+		systemCertPool = x509.NewCertPool()
+	}
+	systemRoots = systemCertPool.Clone()
+	systemCertLoader = &X509CertPool{
+		inner: *systemCertPool,
+	}
+
+	systemKeyPairLoader = &X509KeyPairLoader{}
+}
 
 // connstats.Trace drops CloseIdleConnections, which nothing notices while
 // go-containerregistry's own wrapper drops it too.
@@ -158,7 +156,7 @@ func makeTransport(opts config.RegistryOptions, registryName string) (*http.Tran
 		if err != nil {
 			return nil, fmt.Errorf("failed to load certificate %s for %s: %w", certificatePath, registryName, err)
 		}
-		pool := systemRoots().Clone()
+		pool := systemRoots.Clone()
 		if !pool.AppendCertsFromPEM(pem) {
 			return nil, fmt.Errorf("no valid certificates in %s for %s", certificatePath, registryName)
 		}
