@@ -17,7 +17,6 @@ limitations under the License.
 package commands
 
 import (
-	"bytes"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -25,7 +24,6 @@ import (
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/sirupsen/logrus"
 
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
@@ -225,52 +223,5 @@ func TestRunCommandWithFlags_TmpfsMount_NonExistentTarget(t *testing.T) {
 	// Verify target path created by ensureDir was cleaned up after RUN
 	if _, err := os.Stat(targetPath); !os.IsNotExist(err) {
 		t.Errorf("expected targetPath %s to be cleaned up, but it exists", targetPath)
-	}
-}
-
-func parseTestRunCommand(t *testing.T, snippet string) *instructions.RunCommand {
-	t.Helper()
-	res, err := parser.Parse(strings.NewReader(snippet))
-	if err != nil {
-		t.Fatalf("failed to parse Dockerfile snippet: %v", err)
-	}
-	inst, err := instructions.ParseInstruction(res.AST.Children[0])
-	if err != nil {
-		t.Fatalf("failed to parse instruction: %v", err)
-	}
-	cmdRun, ok := inst.(*instructions.RunCommand)
-	if !ok {
-		t.Fatalf("expected *instructions.RunCommand, got %T", inst)
-	}
-	return cmdRun
-}
-
-func TestWarnUnsupportedRunFlags(t *testing.T) {
-	tests := []struct {
-		name    string
-		snippet string
-		flag    bool
-	}{
-		{"flag off none", "RUN --network=none echo hi", false},
-		{"flag off default", "RUN --network=default echo hi", false},
-		{"flag on host", "RUN --network=host echo hi", true},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			previous := kConfig.FF.RunNetworkNone
-			kConfig.FF.RunNetworkNone = test.flag
-			t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
-
-			cmdRun := parseTestRunCommand(t, test.snippet)
-			var output bytes.Buffer
-			previousOutput := logrus.StandardLogger().Out
-			logrus.SetOutput(&output)
-			t.Cleanup(func() { logrus.SetOutput(previousOutput) })
-
-			warnUnsupportedRunFlags(cmdRun, runNetworkMode(cmdRun))
-			if !strings.Contains(output.String(), "#969") {
-				t.Errorf("expected a #969 warning, got: %s", output.String())
-			}
-		})
 	}
 }

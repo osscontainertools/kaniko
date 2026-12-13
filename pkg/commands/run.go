@@ -24,7 +24,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -66,29 +65,18 @@ func (r *RunCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	return runCommandWithFlags(config, buildArgs, r.cmd, r.fileContext, r.secrets)
 }
 
-// GetNetwork reads parser state that only exists when the flag is present.
-func runNetworkMode(cmdRun *instructions.RunCommand) instructions.NetworkMode {
-	if slices.Contains(cmdRun.FlagsUsed, "network") {
-		return instructions.GetNetwork(cmdRun)
-	}
-	return instructions.NetworkDefault
-}
-
-func warnUnsupportedRunFlags(cmdRun *instructions.RunCommand, networkMode instructions.NetworkMode) {
-	for _, f := range cmdRun.FlagsUsed {
-		if f == "mount" {
-			continue
-		}
-		if f == "network" && kConfig.FF.RunNetworkNone && (networkMode == instructions.NetworkNone || networkMode == instructions.NetworkDefault) {
-			continue
-		}
-		logrus.Warnf("#969 kaniko does not support '--%s' flags in RUN statements - relying on unsupported flags can lead to invalid builds", f)
-	}
-}
-
 func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, fileContext util.FileContext, secrets kConfig.SecretOptions) (reterr error) {
-	networkMode := runNetworkMode(cmdRun)
-	warnUnsupportedRunFlags(cmdRun, networkMode)
+	networkNone := false
+	for _, f := range cmdRun.FlagsUsed {
+		switch {
+		case f == "mount":
+		case f == "network" && kConfig.FF.RunNetworkNone && instructions.GetNetwork(cmdRun) == instructions.NetworkNone:
+			networkNone = true
+		case f == "network" && kConfig.FF.RunNetworkNone && instructions.GetNetwork(cmdRun) == instructions.NetworkDefault:
+		default:
+			logrus.Warnf("#969 kaniko does not support '--%s' flags in RUN statements - relying on unsupported flags can lead to invalid builds", f)
+		}
+	}
 	var secretEnvs []string
 	if len(cmdRun.FlagsUsed) > 0 {
 		replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
@@ -383,10 +371,10 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 			}
 		}
 	}
-	return runCommandInExec(config, buildArgs, cmdRun, networkMode, secretEnvs)
+	return runCommandInExec(config, buildArgs, cmdRun, networkNone, secretEnvs)
 }
 
-func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, networkMode instructions.NetworkMode, secretEnvs []string) error {
+func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, networkNone bool, secretEnvs []string) error {
 	var newCommand []string
 	if cmdRun.PrependShell {
 		// This is the default shell on Linux
@@ -517,7 +505,7 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	cmd.Env = append(env, secretEnvs...)
 
 	logrus.Infof("Running: %s", cmd.Args)
-	if kConfig.FF.RunNetworkNone && networkMode == instructions.NetworkNone {
+	if networkNone {
 		err = seccomp.Start(cmd)
 	} else {
 		err = cmd.Start()
