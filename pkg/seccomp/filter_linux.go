@@ -36,7 +36,6 @@ const (
 	seccompDataArchOffset = 4
 	seccompDataArg0Offset = 16
 
-	// socketcall(2) call number for socket(2).
 	socketcallSocket = 1
 
 	retAllow        = unix.SECCOMP_RET_ALLOW
@@ -58,7 +57,6 @@ type archConfig struct {
 	x32 bool
 }
 
-// allowedFamilies are the socket domains that cannot reach a network.
 var allowedFamilies = []uint32{unix.AF_UNIX, unix.AF_NETLINK, unix.AF_ALG}
 
 func stmt(code uint16, k uint32) unix.SockFilter {
@@ -83,7 +81,6 @@ func buildFilter(arch archConfig) []unix.SockFilter {
 		)
 	}
 
-	// socket(2): every domain outside allowedFamilies fails.
 	n := len(allowedFamilies)
 	filter = append(filter,
 		jump(bpfJEQK, uint32(unix.SYS_SOCKET), 0, uint8(n+3)),
@@ -129,8 +126,8 @@ func buildFilter(arch archConfig) []unix.SockFilter {
 	)
 }
 
-// InstallFilter restricts the calling thread to sockets that cannot reach a
-// network. Callers must hold the thread with runtime.LockOSThread.
+// InstallFilter only covers the calling thread, so callers hold it with
+// runtime.LockOSThread.
 func InstallFilter() error {
 	err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
 	if err != nil {

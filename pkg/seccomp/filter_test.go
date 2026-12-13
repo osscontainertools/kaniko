@@ -163,8 +163,6 @@ func TestNetworkNoneProbe(t *testing.T) {
 		t.Skip("only runs inside the filtered subprocess")
 	}
 
-	// PR_SET_NO_NEW_PRIVS is what stops a setuid binary from gaining
-	// privileges, so assert the kernel actually recorded it.
 	status, err := os.ReadFile("/proc/self/status")
 	if err != nil {
 		t.Fatalf("reading /proc/self/status: %v", err)

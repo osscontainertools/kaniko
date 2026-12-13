@@ -24,7 +24,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// RunnerArg selects the helper in the executor's argv before the real CLI is parsed.
 const RunnerArg = "--internal-seccomp-run"
 
 // RunAndExec execs path with args unchanged, so args[0] stays what the RUN

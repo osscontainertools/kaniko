@@ -12,22 +12,15 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Runs under both Docker/BuildKit and kaniko with FF_KANIKO_RUN_NETWORK_NONE=1.
-# python:3.12-slim ships python3 on every kaniko Linux arch.
-
 FROM python:3.12-slim
 
 COPY dockerfiles/run_network_none_inet_check.py /tmp/inet_check.py
 RUN --network=none python3 /tmp/inet_check.py
 
-# AF_UNIX IPC stays available under the network filter: bind, listen, connect,
-# exchange a byte, then remove the socket so the image is deterministic.
-# The script also covers s390x, where Debian's glibc uses socketcall.
 COPY dockerfiles/run_network_none_unix_check.py /tmp/unix_check.py
 RUN --network=none python3 /tmp/unix_check.py
 RUN --network=none test "$(cat /tmp/unix_none)" = ok
 
-# --network=default is a no-op for the feature and must not warn when it is on.
 WORKDIR /app
 RUN --network=default echo default > /app/default
 RUN test "$(cat /app/default)" = default

@@ -66,8 +66,7 @@ func (r *RunCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	return runCommandWithFlags(config, buildArgs, r.cmd, r.fileContext, r.secrets)
 }
 
-// runNetworkMode returns the RUN network mode. GetNetwork reads parser state that
-// only exists when the flag is present, so hand-built commands must not call it.
+// GetNetwork reads parser state that only exists when the flag is present.
 func runNetworkMode(cmdRun *instructions.RunCommand) instructions.NetworkMode {
 	if slices.Contains(cmdRun.FlagsUsed, "network") {
 		return instructions.GetNetwork(cmdRun)
@@ -87,10 +86,8 @@ func warnUnsupportedRunFlags(cmdRun *instructions.RunCommand, networkMode instru
 	}
 }
 
-// runnerCommand builds the process for a RUN step. A --network=none step runs
-// through /proc/self/exe, which installs the network filter on the thread that
-// execs the command. An earlier RUN can replace the executor on disk but not
-// /proc/self/exe.
+// runnerCommand starts a --network=none step through /proc/self/exe because an
+// earlier RUN can replace the executor on disk.
 func runnerCommand(newCommand []string, networkMode instructions.NetworkMode) (*exec.Cmd, error) {
 	switch {
 	case !kConfig.FF.RunNetworkNone || networkMode != instructions.NetworkNone:

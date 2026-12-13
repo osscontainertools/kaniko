@@ -260,7 +260,6 @@ func TestRunNetworkMode(t *testing.T) {
 			}
 		})
 	}
-	// Hand-built commands have no parser state; runNetworkMode must not call GetNetwork.
 	if got := runNetworkMode(&instructions.RunCommand{}); got != instructions.NetworkDefault {
 		t.Errorf("runNetworkMode(empty) = %q, want %q", got, instructions.NetworkDefault)
 	}

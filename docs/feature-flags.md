@@ -608,13 +608,14 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_RUN_NETWORK_NONE`
 
-Supports `RUN --network=none` flags in `RUN` instructions. Kaniko cannot create a network namespace without `CAP_SYS_ADMIN`, so with this flag on, that step runs through a seccomp filter instead: `socket` only succeeds for `AF_UNIX`, `AF_NETLINK` and `AF_ALG`, every other address family fails with `EAFNOSUPPORT`. This is a guard against accidental network use, not a sandbox against a hostile Dockerfile: the step shares the executor's user and network namespaces.
-Unlike docker, which gives the step its own loopback interface, loopback TCP/UDP is unavailable: `socket(AF_INET)`/`socket(AF_INET6)` fail instead of reaching `127.0.0.1`/`::1`. The step also cannot use `io_uring` (`ENOSYS`), which can create sockets without `socket`, or `pidfd_getfd` (`EPERM`), which could copy a socket out of the executor.
-The filter runs with `PR_SET_NO_NEW_PRIVS`, so a setuid/setgid or file-capability binary executed by the step does not gain privileges. Syscalls from a foreign ABI, such as 32-bit or x32 binaries on `amd64`, kill the step.
-Supported on all Linux arches kaniko builds: `amd64`, `arm64`, `arm/v7`, `s390x`, `riscv64` and `ppc64le`. Where the arch has `socketcall` (`arm`, `ppc64le`, `s390x`), seccomp cannot see the address family behind its argument pointer, so socket creation through `socketcall` fails for every family, `AF_UNIX` included; the other `socketcall` operations keep working. This affects programs whose libc creates sockets through `socketcall`, such as Debian's glibc on `s390x`.
+With this flag on, `RUN --network=none` runs the step without network access: the command cannot open network connections. Unix sockets keep working.
+This guards against accidental network use; it is not a sandbox against a hostile Dockerfile.
+Unlike docker, the step has no loopback either, so it cannot reach services on `127.0.0.1` or `::1`.
+Setuid binaries run by the step do not gain privileges, and 32-bit binaries on `amd64` are killed.
+On `arm/v7`, `ppc64le` and `s390x`, some programs cannot create unix sockets either, for example those linked against Debian's glibc on `s390x`.
+If kaniko cannot cut the network off, the build fails rather than running the step with network.
 `RUN --network=default` is a no-op, matching the Dockerfile specification. `RUN --network=host` remains unsupported and warns.
-With this flag off, kaniko keeps its legacy behaviour: it warns that `--network` is unsupported and runs the step with the executor's network.
-Fail-closed: an unsupported platform or a filter build/install failure fails the build before the command runs; kaniko never falls back to running the step with network.
+With this flag off, kaniko warns that `--network` is unsupported and runs the step with network.
 Defaults to `false`.
 
 ## Flag `FF_KANIKO_RUN_VIA_TINI`
