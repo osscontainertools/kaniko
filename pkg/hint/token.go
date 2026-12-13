@@ -26,7 +26,7 @@ import (
 // exactly one group, which must also pass minTokenEntropy. It runs on every log
 // line, so the formats share a single pass.
 var tokenFormat = regexp.MustCompile(strings.Join([]string{
-	`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:([^\s/@$][^\s/@]*)@`,
+	`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:([^\s/@$][^\s/?#]*)@`,
 	`-----BEGIN [A-Z ]*PRIVATE KEY-----([A-Za-z0-9+/=\s\\]{32,})-----END`,
 	`gh[pousr]_([A-Za-z0-9]{36})\b`,
 	`github_pat_([A-Za-z0-9_]{82})\b`,

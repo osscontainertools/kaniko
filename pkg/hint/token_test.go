@@ -44,6 +44,7 @@ func TestRedactTokens(t *testing.T) {
 		{"HTTP_PROXY=http://u:" + password + "@proxy:3128", "HTTP_PROXY=http://u:***@proxy:3128"},
 		{"RUN git clone https://" + gh + ghRandom + ":x@github.com/o/r.git", "RUN git clone https://" + gh + "***:x@github.com/o/r.git"},
 		{"RUN git clone https://" + gh + ghRandom + ":" + password + "@github.com/o/r.git", "RUN git clone https://" + gh + "***:***@github.com/o/r.git"},
+		{"HTTP_PROXY=http://u:x@" + password + "@proxy:3128", "HTTP_PROXY=http://u:***@proxy:3128"},
 		{"DB=postgres://app:password@db:5432/app", "DB=postgres://app:password@db:5432/app"},
 		{"DB=postgres://app:${DB_PASS}@db:5432/app", "DB=postgres://app:${DB_PASS}@db:5432/app"},
 		{"FROM localhost:5000/busybox@sha256:abc", "FROM localhost:5000/busybox@sha256:abc"},
