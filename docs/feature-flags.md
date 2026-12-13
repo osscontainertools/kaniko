@@ -608,7 +608,7 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_RUN_NETWORK_NONE`
 
-Supports `RUN --network=none`. Unlike docker, the step has no loopback either.
+Supports `RUN --network=none`. Unlike docker, the command cannot reach `localhost` either.
 Set this flag to `true` to enable `RUN --network=none`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
