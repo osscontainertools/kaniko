@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -66,13 +67,10 @@ func (r *RunCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 }
 
 func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, fileContext util.FileContext, secrets kConfig.SecretOptions) (reterr error) {
-	networkNone := false
 	for _, f := range cmdRun.FlagsUsed {
 		switch {
 		case f == "mount":
-		case f == "network" && kConfig.FF.RunNetworkNone && instructions.GetNetwork(cmdRun) == instructions.NetworkNone:
-			networkNone = true
-		case f == "network" && kConfig.FF.RunNetworkNone && instructions.GetNetwork(cmdRun) == instructions.NetworkDefault:
+		case f == "network" && kConfig.FF.RunNetworkNone && instructions.GetNetwork(cmdRun) != instructions.NetworkHost:
 		default:
 			logrus.Warnf("#969 kaniko does not support '--%s' flags in RUN statements - relying on unsupported flags can lead to invalid builds", f)
 		}
@@ -371,10 +369,10 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 			}
 		}
 	}
-	return runCommandInExec(config, buildArgs, cmdRun, networkNone, secretEnvs)
+	return runCommandInExec(config, buildArgs, cmdRun, secretEnvs)
 }
 
-func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, networkNone bool, secretEnvs []string) error {
+func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, secretEnvs []string) error {
 	var newCommand []string
 	if cmdRun.PrependShell {
 		// This is the default shell on Linux
@@ -505,7 +503,7 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	cmd.Env = append(env, secretEnvs...)
 
 	logrus.Infof("Running: %s", cmd.Args)
-	if networkNone {
+	if kConfig.FF.RunNetworkNone && slices.Contains(cmdRun.FlagsUsed, "network") && instructions.GetNetwork(cmdRun) == instructions.NetworkNone {
 		err = seccomp.Start(cmd)
 	} else {
 		err = cmd.Start()
