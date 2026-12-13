@@ -29,19 +29,14 @@ const RunnerArg = "--internal-seccomp-run"
 
 // RunAndExec execs path with args unchanged, so args[0] stays what the RUN
 // passed even when path was resolved through PATH.
-func RunAndExec(profileName string, path string, args []string, env []string) error {
-	profile, err := ParseProfile(profileName)
-	if err != nil {
-		return err
-	}
+func RunAndExec(path string, args []string, env []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("no command supplied to seccomp runner")
 	}
 
 	// Seccomp filters are per-thread, so keep exec on the thread that installs it.
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	err = InstallFilter(profile)
+	err := InstallFilter()
 	if err != nil {
 		return err
 	}
@@ -53,8 +48,8 @@ func RunAndExec(profileName string, path string, args []string, env []string) er
 }
 
 func RunAndExecFromArgs() error {
-	if len(os.Args) < 5 {
-		return fmt.Errorf("usage: %s %s <profile> <path> <argv0> [args...]", os.Args[0], RunnerArg)
+	if len(os.Args) < 4 {
+		return fmt.Errorf("usage: %s %s <path> <argv0> [args...]", os.Args[0], RunnerArg)
 	}
-	return RunAndExec(os.Args[2], os.Args[3], os.Args[4:], os.Environ())
+	return RunAndExec(os.Args[2], os.Args[3:], os.Environ())
 }

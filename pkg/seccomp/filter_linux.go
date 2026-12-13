@@ -27,226 +27,124 @@ import (
 )
 
 const (
-	bpfLDWABS             = 0x20
-	bpfJEQK               = 0x15
-	bpfJGEK               = 0x35
-	bpfJSETK              = 0x45
-	bpfRETK               = 0x06
+	bpfLDWABS = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS
+	bpfJEQK   = unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K
+	bpfJGEK   = unix.BPF_JMP | unix.BPF_JGE | unix.BPF_K
+	bpfRETK   = unix.BPF_RET | unix.BPF_K
+
 	seccompDataNrOffset   = 0
 	seccompDataArchOffset = 4
 	seccompDataArg0Offset = 16
-	seccompDataArg0Hi     = 20
-	seccompDataArg1Hi     = 28
 
-	// BPF_MAXINSNS is the kernel's limit for a classic BPF program.
-	maxFilterInstructions = 4096
+	// socketcall(2) call number for socket(2).
+	socketcallSocket = 1
+
+	retAllow        = unix.SECCOMP_RET_ALLOW
+	retKill         = unix.SECCOMP_RET_KILL_PROCESS
+	retEAFNOSUPPORT = unix.SECCOMP_RET_ERRNO | uint32(unix.EAFNOSUPPORT)
+	retENOSYS       = unix.SECCOMP_RET_ERRNO | uint32(unix.ENOSYS)
+	retEPERM        = unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)
 )
 
 type archConfig struct {
-	auditArch             uint32
-	syscallNumbers        map[string]uint32
-	unavailable           map[string]struct{}
-	cloneArgOffset        uint32
-	socketDomainArgOffset uint32
-	checkX32Syscalls      bool
-	hasDirectSocket       bool
-	hasSocketcall         bool
-	socketcallUsedByGo    bool
+	auditArch uint32
+	// arg0Low is the offset of the low 32 bits of the first syscall argument,
+	// which moves on big-endian architectures.
+	arg0Low uint32
+	// socketcall is the multiplexed socket syscall, or 0 where the arch has none.
+	socketcall uint32
+	// x32 marks amd64, where x32 syscalls share AUDIT_ARCH_X86_64 and are
+	// distinguished by bit 30 of the syscall number.
+	x32 bool
 }
 
-var networkDeniedFamilies = []uint32{
-	uint32(unix.AF_INET),
-	uint32(unix.AF_INET6),
-	uint32(unix.AF_PACKET),
-	uint32(unix.AF_VSOCK),
+// allowedFamilies are the socket domains that cannot reach a network.
+var allowedFamilies = []uint32{unix.AF_UNIX, unix.AF_NETLINK, unix.AF_ALG}
+
+func stmt(code uint16, k uint32) unix.SockFilter {
+	return unix.SockFilter{Code: code, K: k}
 }
 
-func BuildFilter(profile FilterProfile) ([]FilterInstruction, error) {
-	switch profile {
-	case ProfileDefault, ProfileNetworkNone, ProfileCombined:
-	default:
-		return nil, fmt.Errorf("unknown seccomp profile %q", profile)
-	}
+func jump(code uint16, k uint32, jt, jf uint8) unix.SockFilter {
+	return unix.SockFilter{Code: code, Jt: jt, Jf: jf, K: k}
+}
 
-	filter := []FilterInstruction{
-		{Code: bpfLDWABS, K: seccompDataArchOffset},
-		{Code: bpfJEQK, Jt: 1, K: nativeArch.auditArch},
-		{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_KILL_PROCESS)},
-		{Code: bpfLDWABS, K: seccompDataNrOffset},
+func buildFilter(arch archConfig) []unix.SockFilter {
+	filter := []unix.SockFilter{
+		stmt(bpfLDWABS, seccompDataArchOffset),
+		jump(bpfJEQK, arch.auditArch, 1, 0),
+		stmt(bpfRETK, retKill),
+		stmt(bpfLDWABS, seccompDataNrOffset),
 	}
-	if nativeArch.checkX32Syscalls {
+	if arch.x32 {
 		filter = append(filter,
-			FilterInstruction{Code: bpfJGEK, Jf: 1, K: 0x40000000},
-			FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_KILL_PROCESS)},
+			jump(bpfJGEK, 0x40000000, 0, 1),
+			stmt(bpfRETK, retKill),
 		)
 	}
 
-	if profile == ProfileNetworkNone || profile == ProfileCombined {
-		var err error
-		filter, err = appendNetworkRules(filter)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	if profile == ProfileDefault || profile == ProfileCombined {
-		allowed, err := allowedSyscallNumbers()
-		if err != nil {
-			return nil, err
-		}
-		for _, n := range allowed {
-			filter = append(filter,
-				FilterInstruction{Code: bpfJEQK, Jf: 1, K: n},
-				FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ALLOW)},
-			)
-		}
-
-		clone, ok := nativeArch.syscallNumbers["clone"]
-		if !ok {
-			return nil, fmt.Errorf("clone syscall is not defined for %s", runtime.GOARCH)
-		}
-		clone3, ok := nativeArch.syscallNumbers["clone3"]
-		if !ok {
-			return nil, fmt.Errorf("clone3 syscall is not defined for %s", runtime.GOARCH)
-		}
-		filter = append(filter,
-			FilterInstruction{Code: bpfJEQK, Jf: 4, K: clone},
-			FilterInstruction{Code: bpfLDWABS, K: nativeArch.cloneArgOffset},
-			FilterInstruction{Code: bpfJSETK, Jf: 1, K: 0x7e020080},
-			FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_KILL_PROCESS)},
-			FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ALLOW)},
-			FilterInstruction{Code: bpfJEQK, Jf: 1, K: clone3},
-			FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ERRNO) | uint32(unix.ENOSYS)},
-			FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_KILL_PROCESS)},
-		)
-	} else {
-		filter = append(filter, FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ALLOW)})
-	}
-
-	if len(filter) > maxFilterInstructions {
-		return nil, fmt.Errorf("seccomp filter is too large: %d instructions (limit %d)", len(filter), maxFilterInstructions)
-	}
-	return filter, nil
-}
-
-func allowedSyscallNumbers() ([]uint32, error) {
-	allowed := make([]uint32, 0, len(DefaultSyscalls))
-	for _, name := range DefaultSyscalls {
-		n, ok := nativeArch.syscallNumbers[name]
-		if !ok {
-			_, unavailable := nativeArch.unavailable[name]
-			if unavailable {
-				continue
-			}
-			return nil, fmt.Errorf("unknown syscall %q in default seccomp profile for %s", name, runtime.GOARCH)
-		}
-		allowed = append(allowed, n)
-	}
-	return allowed, nil
-}
-
-func appendNetworkRules(filter []FilterInstruction) ([]FilterInstruction, error) {
-	socket, ok := nativeArch.syscallNumbers["socket"]
-	if !ok || !nativeArch.hasDirectSocket {
-		return nil, fmt.Errorf("socket syscall is not defined for %s", runtime.GOARCH)
-	}
-
-	// socket(AF_INET|AF_INET6|AF_PACKET|AF_VSOCK) fails without trying the network;
-	// every other domain, including AF_UNIX/AF_NETLINK/AF_ALG, stays available.
+	// socket(2): every domain outside allowedFamilies fails.
+	n := len(allowedFamilies)
 	filter = append(filter,
-		FilterInstruction{Code: bpfJEQK, Jf: uint8(2 + 2*len(networkDeniedFamilies)), K: socket},
-		FilterInstruction{Code: bpfLDWABS, K: nativeArch.socketDomainArgOffset},
+		jump(bpfJEQK, uint32(unix.SYS_SOCKET), 0, uint8(n+3)),
+		stmt(bpfLDWABS, arch.arg0Low),
 	)
-	for _, family := range networkDeniedFamilies {
-		filter = append(filter,
-			FilterInstruction{Code: bpfJEQK, Jf: 1, K: family},
-			FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ERRNO) | uint32(unix.EAFNOSUPPORT)},
-		)
+	for i, family := range allowedFamilies {
+		filter = append(filter, jump(bpfJEQK, family, uint8(n-i), 0))
 	}
-	filter = append(filter, FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ALLOW)})
+	filter = append(filter,
+		stmt(bpfRETK, retEAFNOSUPPORT),
+		stmt(bpfRETK, retAllow),
+	)
 
-	if nativeArch.hasSocketcall {
-		nr, ok := nativeArch.syscallNumbers["socketcall"]
-		if !ok {
-			return nil, fmt.Errorf("socketcall syscall is not defined for %s", runtime.GOARCH)
-		}
-		errno := uint32(unix.ENOSYS)
-		if nativeArch.socketcallUsedByGo {
-			errno = uint32(unix.EAFNOSUPPORT)
-		}
+	// socketcall(2) passes the socket arguments behind a pointer seccomp cannot
+	// follow, so socket creation through it fails for every domain.
+	if arch.socketcall != 0 {
 		filter = append(filter,
-			FilterInstruction{Code: bpfJEQK, Jf: 1, K: nr},
-			FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ERRNO) | errno},
+			jump(bpfJEQK, arch.socketcall, 0, 4),
+			stmt(bpfLDWABS, arch.arg0Low),
+			jump(bpfJEQK, socketcallSocket, 0, 1),
+			stmt(bpfRETK, retEAFNOSUPPORT),
+			stmt(bpfRETK, retAllow),
 		)
 	}
 
-	// Force callers to fall back to syscalls the filter can inspect. io_uring performs
-	// connect/send inside the kernel without issuing them from the process.
+	// IORING_OP_SOCKET creates sockets without socket(2).
 	for _, nr := range []uint32{
 		uint32(unix.SYS_IO_URING_SETUP),
 		uint32(unix.SYS_IO_URING_ENTER),
 		uint32(unix.SYS_IO_URING_REGISTER),
 	} {
 		filter = append(filter,
-			FilterInstruction{Code: bpfJEQK, Jf: 1, K: nr},
-			FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ERRNO) | uint32(unix.ENOSYS)},
+			jump(bpfJEQK, nr, 0, 1),
+			stmt(bpfRETK, retENOSYS),
 		)
 	}
 
-	// pidfd_getfd could steal an inet socket fd from the executor; setns/unshare are not
-	// needed to enforce network-none and would only widen the trust boundary.
-	for _, nr := range []uint32{
-		uint32(unix.SYS_PIDFD_GETFD),
-		uint32(unix.SYS_SETNS),
-		uint32(unix.SYS_UNSHARE),
-	} {
-		filter = append(filter,
-			FilterInstruction{Code: bpfJEQK, Jf: 1, K: nr},
-			FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ERRNO) | uint32(unix.EPERM)},
-		)
-	}
-
-	return filter, nil
+	// pidfd_getfd could copy a socket out of the executor.
+	return append(filter,
+		jump(bpfJEQK, uint32(unix.SYS_PIDFD_GETFD), 0, 1),
+		stmt(bpfRETK, retEPERM),
+		stmt(bpfRETK, retAllow),
+	)
 }
 
-func installFilter(filter []FilterInstruction) error {
-	if len(filter) == 0 {
-		return fmt.Errorf("seccomp filter is empty")
-	}
+// InstallFilter restricts the calling thread to sockets that cannot reach a
+// network. Callers must hold the thread with runtime.LockOSThread.
+func InstallFilter() error {
 	err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
 	if err != nil {
 		return fmt.Errorf("setting no_new_privs: %w", err)
 	}
-	sockFilter := make([]unix.SockFilter, len(filter))
-	for i, instruction := range filter {
-		sockFilter[i] = unix.SockFilter{
-			Code: instruction.Code,
-			Jt:   instruction.Jt,
-			Jf:   instruction.Jf,
-			K:    instruction.K,
-		}
-	}
+	filter := buildFilter(nativeArch)
 	program := unix.SockFprog{
-		Len:    uint16(len(sockFilter)),
-		Filter: &sockFilter[0],
+		Len:    uint16(len(filter)),
+		Filter: &filter[0],
 	}
 	err = unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program)), 0, 0)
+	runtime.KeepAlive(filter)
 	if err != nil {
 		return fmt.Errorf("installing seccomp filter: %w", err)
 	}
-	runtime.KeepAlive(sockFilter)
-	runtime.KeepAlive(&program)
 	return nil
-}
-
-func InstallFilter(profile FilterProfile) error {
-	filter, err := BuildFilter(profile)
-	if err != nil {
-		return err
-	}
-	return installFilter(filter)
-}
-
-func InstallDefaultFilter() error {
-	return InstallFilter(ProfileDefault)
 }

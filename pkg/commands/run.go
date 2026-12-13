@@ -104,7 +104,7 @@ func runnerCommand(newCommand []string, networkMode instructions.NetworkMode) (*
 				return nil, fmt.Errorf("finding command for seccomp runner: %w", err)
 			}
 		}
-		helperArgs := append([]string{seccomp.RunnerArg, string(seccomp.ProfileNetworkNone), commandPath}, newCommand...)
+		helperArgs := append([]string{seccomp.RunnerArg, commandPath}, newCommand...)
 		return exec.Command("/proc/self/exe", helperArgs...), nil
 	}
 }

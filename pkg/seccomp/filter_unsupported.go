@@ -23,14 +23,6 @@ import (
 	"runtime"
 )
 
-func BuildFilter(FilterProfile) ([]FilterInstruction, error) {
-	return nil, fmt.Errorf("seccomp is not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
-}
-
-func InstallFilter(FilterProfile) error {
-	return fmt.Errorf("seccomp is not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
-}
-
-func InstallDefaultFilter() error {
+func InstallFilter() error {
 	return fmt.Errorf("seccomp is not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
 }

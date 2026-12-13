@@ -14,7 +14,7 @@
 
 # Runs inside a --network=none step. AF_UNIX sockets must keep working there,
 # except for the documented s390x caveat: Debian builds glibc for a 3.2 kernel,
-# so its socket() goes through socketcall, which the kaniko profile denies.
+# so its socket() goes through socketcall, where kaniko fails socket creation.
 # Detect that case and assert the direct s390x syscalls still work instead.
 import ctypes
 import errno

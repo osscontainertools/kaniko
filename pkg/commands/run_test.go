@@ -365,7 +365,7 @@ func TestRunnerCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := append([]string{"/proc/self/exe", seccomp.RunnerArg, string(seccomp.ProfileNetworkNone), direct[0]}, direct...)
+		want := append([]string{"/proc/self/exe", seccomp.RunnerArg, direct[0]}, direct...)
 		if cmd.Path != "/proc/self/exe" || strings.Join(cmd.Args, " ") != strings.Join(want, " ") {
 			t.Errorf("runnerCommand() = %q %q, want %q", cmd.Path, cmd.Args, want)
 		}
@@ -380,8 +380,8 @@ func TestRunnerCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(cmd.Args) != 7 || !filepath.IsAbs(cmd.Args[3]) || cmd.Args[4] != "sh" {
-			t.Errorf("runnerCommand() args = %q, want an absolute path at args[3] and argv[0] sh at args[4]", cmd.Args)
+		if len(cmd.Args) != 6 || !filepath.IsAbs(cmd.Args[2]) || cmd.Args[3] != "sh" {
+			t.Errorf("runnerCommand() args = %q, want an absolute path at args[2] and argv[0] sh at args[3]", cmd.Args)
 		}
 	})
 
@@ -394,8 +394,8 @@ func TestRunnerCommand(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(cmd.Args) != 6 || cmd.Args[3] != "./tool" || cmd.Args[4] != "./tool" {
-			t.Errorf("runnerCommand() args = %q, want ./tool at args[3] and args[4]", cmd.Args)
+		if len(cmd.Args) != 5 || cmd.Args[2] != "./tool" || cmd.Args[3] != "./tool" {
+			t.Errorf("runnerCommand() args = %q, want ./tool at args[2] and args[3]", cmd.Args)
 		}
 	})
 
