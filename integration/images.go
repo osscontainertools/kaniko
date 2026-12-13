@@ -702,6 +702,7 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT EnvSecret: GH_TOKEN holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_TOKEN",
 			"HINT EnvSecret: GH_PAIR holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_PAIR",
 			"HINT EnvSecret: DB_URL holds a token and is stored in the image config, use RUN --mount=type=secret,env=DB_URL",
+			"HINT ArgSecret: GH_TOKEN holds a token, which can end up in the image history, consider RUN --mount=type=secret,env=GH_TOKEN",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)

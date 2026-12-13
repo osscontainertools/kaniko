@@ -17,10 +17,6 @@ limitations under the License.
 package commands
 
 import (
-	"math"
-	"regexp"
-	"slices"
-
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
@@ -28,36 +24,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/util"
 )
-
-// tokenFormats capture the random part of credentials, which must also pass minTokenEntropy.
-var tokenFormats = []*regexp.Regexp{
-	regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:([^\s/@$][^\s/@]*)@`),
-	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----([A-Za-z0-9+/=\s\\]{32,})-----END`),
-	regexp.MustCompile(`\bgh[pousr]_([A-Za-z0-9]{36})\b`),
-	regexp.MustCompile(`\bgithub_pat_([A-Za-z0-9_]{82})\b`),
-	regexp.MustCompile(`\bglpat-([A-Za-z0-9_-]{20,})`),
-	regexp.MustCompile(`\bnpm_([A-Za-z0-9]{36})\b`),
-	regexp.MustCompile(`\bpypi-AgE([A-Za-z0-9_-]{50,})`),
-	regexp.MustCompile(`\bxox[bp]-([0-9A-Za-z-]{20,})`),
-	regexp.MustCompile(`\bsk-ant-([A-Za-z0-9_-]{32,})`),
-	regexp.MustCompile(`\bsk-proj-([A-Za-z0-9_-]{32,})`),
-}
-
-const minTokenEntropy = 3.0
-
-func shannonEntropy(s string) float64 {
-	counts := map[rune]int{}
-	for _, r := range s {
-		counts[r]++
-	}
-	n := float64(len(s))
-	h := 0.0
-	for _, c := range counts {
-		p := float64(c) / n
-		h -= p * math.Log2(p)
-	}
-	return h
-}
 
 type EnvCommand struct {
 	BaseCommand
@@ -81,11 +47,7 @@ func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			if err != nil {
 				return err
 			}
-			if slices.ContainsFunc(tokenFormats, func(re *regexp.Regexp) bool {
-				return slices.ContainsFunc(re.FindAllStringSubmatch(value, -1), func(m []string) bool {
-					return shannonEntropy(m[1]) >= minTokenEntropy
-				})
-			}) {
+			if hint.ContainsToken(value) {
 				hint.Report(hint.EnvSecret, "%s holds a token and is stored in the image config, use RUN --mount=type=secret,env=%s", key, key)
 			}
 		}
