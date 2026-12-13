@@ -20,6 +20,7 @@ package seccomp
 
 import (
 	"fmt"
+	"os/exec"
 	"runtime"
 	"unsafe"
 
@@ -135,22 +136,37 @@ func abiFilter(a abi) []unix.SockFilter {
 	)
 }
 
-// InstallFilter only covers the calling thread, so callers hold it with
-// runtime.LockOSThread.
-func InstallFilter() error {
-	err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
-	if err != nil {
-		return fmt.Errorf("setting no_new_privs: %w", err)
-	}
-	filter := buildFilter(abis)
-	program := unix.SockFprog{
-		Len:    uint16(len(filter)),
-		Filter: &filter[0],
-	}
-	err = unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program)), 0, 0)
-	runtime.KeepAlive(filter)
-	if err != nil {
-		return fmt.Errorf("installing seccomp filter: %w", err)
-	}
-	return nil
+// The thread is never unlocked, so the runtime terminates it when the
+// goroutine returns instead of reusing it with the filter attached. The main
+// thread would be parked rather than terminated, so it holds itself and hands
+// the start to another thread.
+// That exit also delivers cmd.SysProcAttr.Pdeathsig, so it must stay unset.
+func Start(cmd *exec.Cmd) error {
+	errc := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		if unix.Gettid() == unix.Getpid() {
+			errc <- Start(cmd)
+			runtime.UnlockOSThread()
+			return
+		}
+		err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
+		if err != nil {
+			errc <- fmt.Errorf("setting no_new_privs: %w", err)
+			return
+		}
+		filter := buildFilter(abis)
+		program := unix.SockFprog{
+			Len:    uint16(len(filter)),
+			Filter: &filter[0],
+		}
+		err = unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program)), 0, 0)
+		runtime.KeepAlive(filter)
+		if err != nil {
+			errc <- fmt.Errorf("installing seccomp filter: %w", err)
+			return
+		}
+		errc <- cmd.Start()
+	}()
+	return <-errc
 }

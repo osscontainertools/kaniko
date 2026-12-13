@@ -19,40 +19,19 @@ limitations under the License.
 package seccomp
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
-
-func TestMain(m *testing.M) {
-	if os.Getenv("KANIKO_SECCOMP_HELPER") == "1" {
-		env := removeEnv(os.Environ(), "KANIKO_SECCOMP_HELPER")
-		err := RunAndExec(os.Args[0], os.Args, env)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
-	}
-	os.Exit(m.Run())
-}
-
-func removeEnv(env []string, key string) []string {
-	prefix := key + "="
-	out := env[:0]
-	for _, entry := range env {
-		if !strings.HasPrefix(entry, prefix) {
-			out = append(out, entry)
-		}
-	}
-	return out
-}
 
 // evalFilter runs filter against a syscall whose argument words are keyed by
 // their seccomp_data offset.
@@ -157,18 +136,70 @@ func testABI(t *testing.T, filter []unix.SockFilter, a abi, nrBits uint32) {
 
 func TestNetworkNoneRuntime(t *testing.T) {
 	if os.Getenv("KANIKO_SECCOMP_PROBE") == "1" {
-		t.Skip("probe runs after exec")
+		t.Skip("only runs in the parent")
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(exe, "-test.run=TestNetworkNoneProbe")
-	cmd.Env = append(removeEnv(os.Environ(), "KANIKO_SECCOMP_PROBE"), "KANIKO_SECCOMP_HELPER=1", "KANIKO_SECCOMP_PROBE=1")
-	out, err := cmd.CombinedOutput()
+	self, err := os.ReadFile("/proc/thread-self/status")
 	if err != nil {
-		t.Fatalf("filtered subprocess failed: %v\n%s", err, out)
+		t.Fatal(err)
 	}
+	baseline, ok := seccompFilters(self)
+	if !ok {
+		t.Skip("kernel does not report Seccomp_filters")
+	}
+
+	cmd := exec.Command(exe, "-test.run=^TestNetworkNoneProbe$")
+	cmd.Env = append(os.Environ(), "KANIKO_SECCOMP_PROBE=1")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err = Start(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = cmd.Wait()
+	if err != nil {
+		t.Fatalf("filtered subprocess failed: %v\n%s", err, out.String())
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var filtered []string
+		tasks, err := os.ReadDir("/proc/self/task")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, task := range tasks {
+			status, err := os.ReadFile(filepath.Join("/proc/self/task", task.Name(), "status"))
+			if err != nil {
+				continue
+			}
+			count, _ := seccompFilters(status)
+			if count != baseline {
+				filtered = append(filtered, task.Name())
+			}
+		}
+		if len(filtered) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("threads %v of the parent %d still carry the filter", filtered, os.Getpid())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func seccompFilters(status []byte) (string, bool) {
+	for line := range strings.Lines(string(status)) {
+		value, ok := strings.CutPrefix(line, "Seccomp_filters:")
+		if ok {
+			return strings.TrimSpace(value), true
+		}
+	}
+	return "", false
 }
 
 func TestNetworkNoneProbe(t *testing.T) {

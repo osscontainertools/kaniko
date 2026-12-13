@@ -31,7 +31,6 @@ import (
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
-	"github.com/osscontainertools/kaniko/pkg/seccomp"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/testutil"
 )
@@ -308,104 +307,4 @@ func TestWarnUnsupportedRunFlags(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestRunnerCommand(t *testing.T) {
-	direct := []string{"/bin/sh", "-c", "true"}
-
-	t.Run("flag off runs command directly", func(t *testing.T) {
-		previous := kConfig.FF.RunNetworkNone
-		kConfig.FF.RunNetworkNone = false
-		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
-
-		cmd, err := runnerCommand(direct, instructions.NetworkNone)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cmd.Path != direct[0] || strings.Join(cmd.Args, " ") != strings.Join(direct, " ") {
-			t.Errorf("runnerCommand() = %q %q, want %q", cmd.Path, cmd.Args, direct)
-		}
-	})
-
-	t.Run("flag on default runs command directly", func(t *testing.T) {
-		previous := kConfig.FF.RunNetworkNone
-		kConfig.FF.RunNetworkNone = true
-		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
-
-		cmd, err := runnerCommand(direct, instructions.NetworkDefault)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cmd.Path != direct[0] {
-			t.Errorf("runnerCommand() path = %q, want %q", cmd.Path, direct[0])
-		}
-	})
-
-	t.Run("flag on host runs command directly", func(t *testing.T) {
-		previous := kConfig.FF.RunNetworkNone
-		kConfig.FF.RunNetworkNone = true
-		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
-
-		cmd, err := runnerCommand(direct, instructions.NetworkHost)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if cmd.Path != direct[0] {
-			t.Errorf("runnerCommand() path = %q, want %q", cmd.Path, direct[0])
-		}
-	})
-
-	t.Run("flag on none runs through the helper", func(t *testing.T) {
-		previous := kConfig.FF.RunNetworkNone
-		kConfig.FF.RunNetworkNone = true
-		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
-
-		cmd, err := runnerCommand(direct, instructions.NetworkNone)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := append([]string{"/proc/self/exe", seccomp.RunnerArg, direct[0]}, direct...)
-		if cmd.Path != "/proc/self/exe" || strings.Join(cmd.Args, " ") != strings.Join(want, " ") {
-			t.Errorf("runnerCommand() = %q %q, want %q", cmd.Path, cmd.Args, want)
-		}
-	})
-
-	t.Run("bare command is resolved for the helper", func(t *testing.T) {
-		previous := kConfig.FF.RunNetworkNone
-		kConfig.FF.RunNetworkNone = true
-		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
-
-		cmd, err := runnerCommand([]string{"sh", "-c", "true"}, instructions.NetworkNone)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(cmd.Args) != 6 || !filepath.IsAbs(cmd.Args[2]) || cmd.Args[3] != "sh" {
-			t.Errorf("runnerCommand() args = %q, want an absolute path at args[2] and argv[0] sh at args[3]", cmd.Args)
-		}
-	})
-
-	t.Run("relative command keeps its path", func(t *testing.T) {
-		previous := kConfig.FF.RunNetworkNone
-		kConfig.FF.RunNetworkNone = true
-		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
-
-		cmd, err := runnerCommand([]string{"./tool", "arg"}, instructions.NetworkNone)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(cmd.Args) != 5 || cmd.Args[2] != "./tool" || cmd.Args[3] != "./tool" {
-			t.Errorf("runnerCommand() args = %q, want ./tool at args[2] and args[3]", cmd.Args)
-		}
-	})
-
-	t.Run("missing bare command is an error", func(t *testing.T) {
-		previous := kConfig.FF.RunNetworkNone
-		kConfig.FF.RunNetworkNone = true
-		t.Cleanup(func() { kConfig.FF.RunNetworkNone = previous })
-
-		_, err := runnerCommand([]string{"kaniko-no-such-command-for-seccomp-test"}, instructions.NetworkNone)
-		if err == nil {
-			t.Fatal("expected an error for a missing command")
-		}
-	})
 }

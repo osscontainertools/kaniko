@@ -86,26 +86,6 @@ func warnUnsupportedRunFlags(cmdRun *instructions.RunCommand, networkMode instru
 	}
 }
 
-// runnerCommand starts a --network=none step through /proc/self/exe because an
-// earlier RUN can replace the executor on disk.
-func runnerCommand(newCommand []string, networkMode instructions.NetworkMode) (*exec.Cmd, error) {
-	switch {
-	case !kConfig.FF.RunNetworkNone || networkMode != instructions.NetworkNone:
-		return exec.Command(newCommand[0], newCommand[1:]...), nil
-	default:
-		commandPath := newCommand[0]
-		if !strings.Contains(commandPath, string(os.PathSeparator)) {
-			var err error
-			commandPath, err = exec.LookPath(commandPath)
-			if err != nil {
-				return nil, fmt.Errorf("finding command for seccomp runner: %w", err)
-			}
-		}
-		helperArgs := append([]string{seccomp.RunnerArg, commandPath}, newCommand...)
-		return exec.Command("/proc/self/exe", helperArgs...), nil
-	}
-}
-
 func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, fileContext util.FileContext, secrets kConfig.SecretOptions) (reterr error) {
 	networkMode := runNetworkMode(cmdRun)
 	warnUnsupportedRunFlags(cmdRun, networkMode)
@@ -498,10 +478,7 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 		newCommand = append([]string{kConfig.TiniExec, "-s", "--"}, newCommand...)
 	}
 
-	cmd, err := runnerCommand(newCommand, networkMode)
-	if err != nil {
-		return err
-	}
+	cmd := exec.Command(newCommand[0], newCommand[1:]...)
 
 	cmd.Dir = setWorkDirIfExists(config.WorkingDir)
 	cmd.Stdout = os.Stdout
@@ -539,8 +516,13 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 
 	cmd.Env = append(env, secretEnvs...)
 
-	logrus.Infof("Running: %s", newCommand)
-	if err := cmd.Start(); err != nil {
+	logrus.Infof("Running: %s", cmd.Args)
+	if kConfig.FF.RunNetworkNone && networkMode == instructions.NetworkNone {
+		err = seccomp.Start(cmd)
+	} else {
+		err = cmd.Start()
+	}
+	if err != nil {
 		return fmt.Errorf("starting command: %w", err)
 	}
 	assert.Assert("run.process-set", cmd.Process != nil, "cmd.Process must be set after a successful Start()")

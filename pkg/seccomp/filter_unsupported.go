@@ -20,9 +20,10 @@ package seccomp
 
 import (
 	"fmt"
+	"os/exec"
 	"runtime"
 )
 
-func InstallFilter() error {
+func Start(_ *exec.Cmd) error {
 	return fmt.Errorf("seccomp is not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
 }

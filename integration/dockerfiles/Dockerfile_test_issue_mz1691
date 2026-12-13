@@ -14,11 +14,9 @@ WORKDIR /app
 RUN --network=default echo default > /app/default
 RUN test "$(cat /app/default)" = default
 
-# Exec form resolves a relative command against WORKDIR, through the helper.
 RUN echo '#!/bin/sh' > tool && echo 'echo exec-form > /app/exec_form' >> tool && chmod +x tool
 RUN --network=none ["./tool"]
 RUN --network=none test "$(cat /app/exec_form)" = exec-form
 
-# A following plain RUN runs normally: the filter does not leak into the next step.
-RUN echo plain > /app/plain
-RUN test "$(cat /app/plain)" = plain
+# The filter does not leak into a following plain RUN.
+RUN bash -c ': >/dev/udp/203.0.113.1/9'
