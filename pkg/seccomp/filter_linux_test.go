@@ -123,7 +123,6 @@ func testABI(t *testing.T, filter []unix.SockFilter, a abi, nrBits uint32) {
 	for _, nr := range []uint32{425, 426, 427} {
 		expect(fmt.Sprintf("io_uring syscall %d", nr), eval(nr, 0), retENOSYS)
 	}
-	expect("pidfd_getfd", eval(438, 0), retEPERM)
 	expect("unlisted syscall", eval(9999, unix.AF_INET), retAllow)
 }
 

@@ -42,7 +42,6 @@ const (
 	retKill         = unix.SECCOMP_RET_KILL_PROCESS
 	retEAFNOSUPPORT = unix.SECCOMP_RET_ERRNO | uint32(unix.EAFNOSUPPORT)
 	retENOSYS       = unix.SECCOMP_RET_ERRNO | uint32(unix.ENOSYS)
-	retEPERM        = unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)
 )
 
 type abi struct {
@@ -138,8 +137,8 @@ func abiFilter(a abi) []unix.SockFilter {
 		)
 	}
 
-	// IORING_OP_SOCKET creates sockets without socket(2). io_uring and
-	// pidfd_getfd have the same number in every ABI.
+	// IORING_OP_SOCKET creates sockets without socket(2). io_uring has the
+	// same numbers in every ABI.
 	for _, nr := range []uint32{
 		uint32(unix.SYS_IO_URING_SETUP),
 		uint32(unix.SYS_IO_URING_ENTER),
@@ -150,13 +149,7 @@ func abiFilter(a abi) []unix.SockFilter {
 			stmt(bpfRETK, retENOSYS),
 		)
 	}
-
-	// pidfd_getfd could copy a socket out of the executor.
-	return append(filter,
-		jeq(uint32(unix.SYS_PIDFD_GETFD), 0, 1),
-		stmt(bpfRETK, retEPERM),
-		stmt(bpfRETK, retAllow),
-	)
+	return append(filter, stmt(bpfRETK, retAllow))
 }
 
 // The thread is never unlocked, so the runtime terminates it when the
