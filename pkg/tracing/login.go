@@ -88,8 +88,8 @@ func login(ctx context.Context, req exchangeRequest) string {
 		logrus.Warnf("ingest token exchange refused: %v", err)
 		return ""
 	}
-	logrus.Infof("ingest token issued from %s for tenant %s, expires %s", req.source, token.Tenant, token.ExpiresAt)
-	return token.Token
+	logrus.Infof("ingest token issued from %s for tenant %q, expires in %ds", req.source, token.Tenant, token.ExpiresIn)
+	return token.AccessToken
 }
 
 // exportAuth reads the identity before the build starts: a token file outside a
@@ -174,18 +174,33 @@ func identityToken() (string, string, error) {
 	}
 }
 
+// RFC 8693 token exchange, so any STS that speaks it can sit in front of the
+// collector. tenant is an extension member only some backends send.
+const (
+	tokenExchangeGrant = "urn:ietf:params:oauth:grant-type:token-exchange"
+	jwtTokenType       = "urn:ietf:params:oauth:token-type:jwt"
+	telemetryAudience  = "kaniko-telemetry"
+)
+
 type ingestToken struct {
-	Token     string `json:"token"`
-	ExpiresAt string `json:"expires_at"`
-	Tenant    string `json:"tenant"`
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+	ExpiresIn   int64  `json:"expires_in"`
+	Tenant      string `json:"tenant"`
 }
 
 func exchange(ctx context.Context, client *http.Client, exchangeURL, identity string) (ingestToken, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, exchangeURL, nil)
+	form := url.Values{
+		"grant_type":         {tokenExchangeGrant},
+		"subject_token":      {identity},
+		"subject_token_type": {jwtTokenType},
+		"audience":           {telemetryAudience},
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, exchangeURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return ingestToken{}, err
 	}
-	req.Header.Set("Authorization", "Bearer "+identity)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := client.Do(req)
@@ -205,8 +220,11 @@ func exchange(ctx context.Context, client *http.Client, exchangeURL, identity st
 	if err != nil {
 		return ingestToken{}, fmt.Errorf("exchange response is not the expected JSON: %w", err)
 	}
-	if token.Token == "" {
-		return ingestToken{}, errors.New("exchange returned no token")
+	if token.AccessToken == "" {
+		return ingestToken{}, errors.New("exchange returned no access_token")
+	}
+	if !strings.EqualFold(token.TokenType, "bearer") {
+		return ingestToken{}, fmt.Errorf("exchange returned token_type %q, want Bearer", token.TokenType)
 	}
 	return token, nil
 }
