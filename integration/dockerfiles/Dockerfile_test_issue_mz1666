@@ -1,3 +1,7 @@
+# mz1666: a variable such as PIP_CACHE_DIR moves a cache away from its default
+# path. The cache then lands in the layer even with a cache mount at the default
+# path, and the hint has to name the moved path.
+
 FROM debian:13.7
 WORKDIR /app
 ARG UV=../var/cache/uv

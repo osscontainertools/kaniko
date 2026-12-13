@@ -729,7 +729,7 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
-	"Dockerfile_test_snapshot_hints_cache_env": func(_ string, out []byte) error {
+	"Dockerfile_test_issue_mz1666": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/pip, use RUN --mount=type=cache,target=/var/cache/pip or remove it in the same RUN",
 			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/uv, use RUN --mount=type=cache,target=/var/cache/uv or remove it in the same RUN",
