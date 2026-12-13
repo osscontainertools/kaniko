@@ -24,7 +24,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -503,7 +502,7 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	cmd.Env = append(env, secretEnvs...)
 
 	logrus.Infof("Running: %s", cmd.Args)
-	if kConfig.FF.RunNetworkNone && slices.Contains(cmdRun.FlagsUsed, "network") && instructions.GetNetwork(cmdRun) == instructions.NetworkNone {
+	if kConfig.FF.RunNetworkNone && instructions.GetNetwork(cmdRun) == instructions.NetworkNone {
 		err = seccomp.Start(cmd)
 	} else {
 		err = cmd.Start()
