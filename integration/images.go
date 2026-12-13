@@ -639,6 +639,13 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_issue_mz1691": func(_ string, out []byte) error {
+		s := "#969 kaniko does not support '--network'"
+		if strings.Contains(string(out), s) {
+			return fmt.Errorf("output must not contain %s", s)
+		}
+		return nil
+	},
 	"Dockerfile_test_reproducible_mounted_base": func(_ string, out []byte) error {
 		if strings.Contains(string(out), "shared-base: stored") {
 			return fmt.Errorf("output must not contain shared-base: stored")
