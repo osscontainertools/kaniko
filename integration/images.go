@@ -276,6 +276,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=1",
 	"FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=1",
 	"FF_KANIKO_RUN_MOUNT_TMPFS=1",
+	"FF_KANIKO_RUN_NETWORK_NONE=1",
 	"FF_KANIKO_SCOPED_DOCKERIGNORE=1",
 	"FF_KANIKO_SHALLOW_SUBMODULES=1",
 	"FF_KANIKO_SHARED_BASE_CACHE=1",
@@ -635,6 +636,13 @@ var outputChecks = map[string]func(string, []byte) error{
 		_, afterWipe, found := strings.Cut(string(out), wipe)
 		if !found || !strings.Contains(afterWipe, s) {
 			return fmt.Errorf("output must contain %s after %s", s, wipe)
+		}
+		return nil
+	},
+	"Dockerfile_test_issue_mz1691": func(_ string, out []byte) error {
+		s := "#969 kaniko does not support '--network'"
+		if strings.Contains(string(out), s) {
+			return fmt.Errorf("output must not contain %s", s)
 		}
 		return nil
 	},

@@ -49,6 +49,7 @@ FF_KANIKO_RUN_HEREDOC_SCRIPT=true
 FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=true
 FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
+FF_KANIKO_RUN_NETWORK_NONE=true
 FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
@@ -602,6 +603,14 @@ Becomes default in `v1.30.0`.
 
 Supports `--mount=type=tmpfs` flags in `RUN` instructions. The target is an empty directory for the duration of the command, and its contents are discarded afterwards.
 Set this flag to `true` to enable tmpfs mounts in `RUN` statements.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_RUN_NETWORK_NONE`
+
+Supports `RUN --network=none`, the command runs without network access.
+As a side effect of how this is implemented, `localhost` and setuid programs such as `sudo` don't work either, and on `s390x` and 32-bit `x86` some programs cannot use unix sockets.
+Set this flag to `true` to enable `RUN --network=none`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
