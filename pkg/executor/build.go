@@ -86,6 +86,7 @@ type snapShotter interface {
 	TakeSnapshot([]string, bool) (string, []string, []string, error)
 	TakeSnapshotDeleted([]string, map[string]struct{}) (string, []string, []string, error)
 	Unchanged([]string) []string
+	RemovedLater() map[string][]string
 	Reset()
 }
 
@@ -702,6 +703,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	}
 
 	initSnapshotTaken := false
+	origins := map[string]snapshot.LayerOrigin{}
 	if opts.SingleSnapshot {
 		t := timing.StartCounted("Initial FS snapshot")
 		err := snapshotter.Init()
@@ -944,6 +946,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			snapshot.ReportHints(added, source, from)
 			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage || source == snapshot.SourceRemoteAdd) {
 				snapshot.ReportUnchanged(snapshotter.Unchanged(added), source, from)
+			}
+			if config.FF.LayerHints {
+				snapshot.ReportRemovedLater(snapshotter.RemovedLater(), origins)
+				origins[tarPath] = snapshot.LayerOrigin{Source: source, From: from, Line: s.lines[index]}
 			}
 			snapshotted := len(added) + len(whiteouts)
 
