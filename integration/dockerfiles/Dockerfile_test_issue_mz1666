@@ -2,7 +2,8 @@
 # path. The cache then lands in the layer even with a cache mount at the default
 # path, and the hint has to name the moved path.
 
-FROM debian:13.7
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
 WORKDIR /app
 ARG UV=../var/cache/uv
 ENV PIP_CACHE_DIR=/var/cache/pip UV_CACHE_DIR=$UV CARGO_HOME=/opt/cargo GOCACHE=/var/cache/gobuild
