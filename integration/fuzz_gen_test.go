@@ -1064,7 +1064,12 @@ func generate(s *source, bases []string) genResult {
 				fmt.Fprintf(&b, "RUN --mount=type=bind,source=%s,target=mnt%d/%s cat mnt%d/%s > /bwout%d\n", f, i, f, i, f, i)
 			case 42:
 				// A mount target whose parents do not exist yet. The RUN creates them, and they
-				// stay in the layer only where the command wrote into them (mz1336).
+				// stay in the layer only where the command wrote into them (mz1336). Or the
+				// parents exist from an earlier layer, so creating the target only touches
+				// their mtime (mz1666).
+				if s.chance(2) {
+					fmt.Fprintf(&b, "RUN mkdir -p /mp%d/sub\n", i)
+				}
 				var mnt string
 				switch s.intn(4) {
 				case 0:

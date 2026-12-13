@@ -58,6 +58,10 @@ var (
 	// the same paths as a layer entry, which the bake oracle compares
 	stageRootRuntimeLayerEntry = regexp.MustCompile(`^Layer\s+\S+\s+name "(ex|sd)[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)?" only appears`)
 	layerLengthMismatch        = regexp.MustCompile(`^Layer\s+\S+\s+length mismatch`)
+	// any layer entry under the mount-target shape
+	mountTargetLayerEntry = regexp.MustCompile(`^Layer\s+\S+\s+name "mp[0-9]+/`)
+	// the parent directories of that shape's mount target, never the target or its content
+	mountTargetParentLayerEntry = regexp.MustCompile(`^Layer\s+\S+\s+name "mp[0-9]+/(sub/)?" only appears in input [01]`)
 )
 
 // dockerKnownDivergences are the classes observed on the docker oracle. The cache
@@ -158,7 +162,15 @@ var dockerKnownDivergences = []knownDivergence{
 		why:  "when a RUN makes no net filesystem change, docker emits an empty layer but kaniko includes the unchanged parent directory, so layer contents and count diverge (mz595)",
 		flag: "",
 		match: func(row string) bool {
-			return strings.HasPrefix(row, "Layer") && (strings.Contains(row, "length mismatch") || strings.Contains(row, "only appears in input"))
+			return strings.HasPrefix(row, "Layer") && !mountTargetLayerEntry.MatchString(row) && (strings.Contains(row, "length mismatch") || strings.Contains(row, "only appears in input"))
+		},
+	},
+	{
+		name: "mount-target-touches-parent",
+		why:  "creating a mount target touches the mtime of its existing parent directories, and docker and kaniko each keep a different set of them in the layer (diffArgsMap mz1666)",
+		flag: "",
+		match: func(row string) bool {
+			return mountTargetParentLayerEntry.MatchString(row)
 		},
 	},
 }
