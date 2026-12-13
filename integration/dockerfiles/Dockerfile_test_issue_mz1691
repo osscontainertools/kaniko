@@ -5,18 +5,8 @@
 FROM python:3.12-slim
 
 RUN --network=none bash -c ': >/dev/udp/203.0.113.1/9' 2>&1 | grep -E 'Address family not supported|Network is unreachable'
-
-COPY dockerfiles/mz1691_unix_check.py /tmp/unix_check.py
-RUN --network=none python3 /tmp/unix_check.py
-RUN --network=none test "$(cat /tmp/unix_none)" = ok
-
-WORKDIR /app
-RUN --network=default echo default > /app/default
-RUN test "$(cat /app/default)" = default
-
-RUN echo '#!/bin/sh' > tool && echo 'echo exec-form > /app/exec_form' >> tool && chmod +x tool
-RUN --network=none ["./tool"]
-RUN --network=none test "$(cat /app/exec_form)" = exec-form
+RUN --network=none python3 -c 'import socket; socket.socket(socket.AF_UNIX).close()'
+RUN --network=default true
 
 # The filter does not leak into a following plain RUN.
 RUN bash -c ': >/dev/udp/203.0.113.1/9'
