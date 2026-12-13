@@ -608,9 +608,7 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_RUN_NETWORK_NONE`
 
-Supports `RUN --network=none`, which runs the step without network access. Unix sockets keep working.
-This guards against accidental network use, it is not a sandbox against a hostile Dockerfile. Unlike docker, the step has no loopback either, so it cannot reach services on `127.0.0.1` or `::1`.
-Setuid binaries run by the step do not gain privileges, and 32-bit binaries on `amd64` are killed. On `arm/v7`, `ppc64le` and `s390x`, some programs cannot create unix sockets either, for example those linked against Debian's glibc on `s390x`.
+Supports `RUN --network=none`. Unlike docker, the step has no loopback either.
 Set this flag to `true` to enable `RUN --network=none`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
