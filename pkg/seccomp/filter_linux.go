@@ -45,14 +45,12 @@ const (
 	retEPERM        = unix.SECCOMP_RET_ERRNO | uint32(unix.EPERM)
 )
 
-// abi is one syscall ABI the kernel accepts, such as i386 on amd64.
 type abi struct {
 	auditArch uint32
 	// arg0Low is the offset of the low 32 bits of the first syscall argument,
 	// which moves on big-endian architectures.
 	arg0Low uint32
 	socket  uint32
-	// socketcall is the multiplexed socket syscall, or 0 where the ABI has none.
 	socketcall uint32
 	// x32 syscalls share AUDIT_ARCH_X86_64 and set bit 30 of the syscall number.
 	x32 bool
@@ -96,7 +94,6 @@ func jeq(k uint32, jt, jf uint8) unix.SockFilter {
 	return unix.SockFilter{Code: bpfJEQK, Jt: jt, Jf: jf, K: k}
 }
 
-// buildFilter kills syscalls from any ABI not in abis.
 func buildFilter(abis []abi) []unix.SockFilter {
 	var filter []unix.SockFilter
 	for _, a := range abis {

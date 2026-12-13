@@ -31,8 +31,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// evalFilter runs filter against a syscall whose argument words are keyed by
-// their seccomp_data offset.
 func evalFilter(filter []unix.SockFilter, arch, nr uint32, args map[uint32]uint32) uint32 {
 	var accumulator uint32
 	for pc := 0; pc < len(filter); {
