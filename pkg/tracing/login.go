@@ -174,8 +174,6 @@ func identityToken() (string, string, error) {
 	}
 }
 
-// RFC 8693 token exchange, so any STS that speaks it can sit in front of the
-// collector. tenant is an extension member only some backends send.
 const (
 	tokenExchangeGrant = "urn:ietf:params:oauth:grant-type:token-exchange"
 	jwtTokenType       = "urn:ietf:params:oauth:token-type:jwt"
@@ -186,7 +184,7 @@ type ingestToken struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
 	ExpiresIn   int64  `json:"expires_in"`
-	Tenant      string `json:"tenant"`
+	Tenant      string `json:"tenant"` // not part of RFC 8693, only some backends send it
 }
 
 func exchange(ctx context.Context, client *http.Client, exchangeURL, identity string) (ingestToken, error) {
