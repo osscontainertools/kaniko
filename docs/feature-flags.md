@@ -608,7 +608,7 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_RUN_NETWORK_NONE`
 
-Supports `RUN --network=none`, the command runs without network access. Unlike docker, it cannot reach `localhost` either, unix sockets keep working.
+Supports `RUN --network=none`, the command runs without network access, including `localhost`. Unix sockets keep working.
 This prevents accidental network use, it does not sandbox an untrusted Dockerfile.
 32-bit programs on `amd64` fail, and on `arm/v7`, `ppc64le` and `s390x` some programs cannot use unix sockets.
 Set this flag to `true` to enable `RUN --network=none`.
