@@ -175,7 +175,7 @@ func (l *LayeredMap) MetadataRewritten(files []string) map[string]Rewritten {
 	}
 	added := l.addedBy(open, current)
 	rewritten := map[string]Rewritten{}
-	for i := 0; i < current; i++ {
+	for i := range current {
 		fs, ok := added[l.tars[i]]
 		if ok {
 			rewritten[l.tars[i]] = Rewritten{Files: fs, AllOfLayer: len(fs) == len(l.adds[i])}
