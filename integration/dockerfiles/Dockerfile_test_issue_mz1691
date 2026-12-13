@@ -6,7 +6,7 @@ FROM python:3.12-slim
 
 RUN --network=none bash -c ': >/dev/udp/203.0.113.1/9' 2>&1 | grep -E 'Address family not supported|Network is unreachable'
 
-COPY dockerfiles/Dockerfile_test_issue_mz1691_unix_check.py /tmp/unix_check.py
+COPY dockerfiles/mz1691_unix_check.py /tmp/unix_check.py
 RUN --network=none python3 /tmp/unix_check.py
 RUN --network=none test "$(cat /tmp/unix_none)" = ok
 
