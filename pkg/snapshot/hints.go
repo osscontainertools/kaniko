@@ -18,8 +18,10 @@ package snapshot
 
 import (
 	"archive/tar"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -185,8 +187,17 @@ func cacheEnvRules(env []string, workdir string) []pathRule {
 			val = filepath.Join("/", workdir, val)
 		}
 		target := filepath.Join(val, c.sub)
-		r := pathRule{hint.SnapshotCacheDir, target + "/", true, cacheAdvice}
-		if target == "/" || slices.ContainsFunc(pathRules, func(d pathRule) bool { return matchDir(r.dir, &d) != "" }) {
+		// The snapshot walk does not follow symlinks, it reports files under the link's target.
+		dir, err := filepath.EvalSymlinks(target)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				logrus.Debugf("Resolving cache directory %s: %v", target, err)
+			}
+			dir = target
+		}
+		r := pathRule{hint.SnapshotCacheDir, dir + "/", true, cacheAdvice}
+		known := func(d pathRule) bool { return matchDir(r.dir, &d) != "" }
+		if dir == "/" || slices.ContainsFunc(pathRules, known) || slices.ContainsFunc(rules, known) {
 			continue
 		}
 		fix := "use RUN --mount=type=cache,target=" + target + " or remove it in the same RUN"

@@ -17,6 +17,8 @@ limitations under the License.
 package snapshot
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -36,6 +38,7 @@ func TestCacheEnvRules(t *testing.T) {
 		{name: "cache inside the home", env: []string{"CARGO_HOME=/opt/cargo"}, want: []string{"/opt/cargo/registry/", "/opt/cargo/git/"}},
 		{name: "default path keeps its rule", env: []string{"PIP_CACHE_DIR=/root/.cache/pip", "CARGO_HOME=/usr/local/cargo"}, want: []string{"/usr/local/cargo/git/"}},
 		{name: "root", env: []string{"PIP_CACHE_DIR=/"}},
+		{name: "same target twice", env: []string{"NPM_CONFIG_CACHE=/var/toolcache", "npm_config_cache=/var/toolcache/"}, want: []string{"/var/toolcache/"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -47,6 +50,29 @@ func TestCacheEnvRules(t *testing.T) {
 				t.Errorf("got %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestCacheEnvRulesSymlink(t *testing.T) {
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual := filepath.Join(tmp, "actual")
+	if err := os.Mkdir(actual, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(tmp, "cache")
+	if err := os.Symlink(actual, link); err != nil {
+		t.Fatal(err)
+	}
+	rules := cacheEnvRules([]string{"PIP_CACHE_DIR=" + link}, "/")
+	if len(rules) != 1 || rules[0].dir != actual+"/" {
+		t.Fatalf("got %v, want one rule for %s/", rules, actual)
+	}
+	want := "use RUN --mount=type=cache,target=" + link + " or remove it in the same RUN"
+	if rules[0].advice[SourceRun] != want {
+		t.Errorf("got %q, want %q", rules[0].advice[SourceRun], want)
 	}
 }
 
