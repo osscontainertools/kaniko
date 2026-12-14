@@ -182,16 +182,17 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
-	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
-	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
-	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
-	"Dockerfile_test_issue_mz1336": {"SECRET=blubb"},
-	"Dockerfile_test_issue_mz1548": {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
-	"Dockerfile_test_issue_mz334":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
-	"Dockerfile_test_issue_mz960":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
-	"Dockerfile_test_issue_mz473":  {"KANIKO_DIR=/kaniko2"},
-	"Dockerfile_test_issue_mz661":  {"KANIKO_DIR=/kaniko2"},
-	"Dockerfile_test_issue_mz1065": {"KANIKO_DIR=/tmpdir/kaniko2"},
+	"Dockerfile_test_arg_secret":       {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
+	"Dockerfile_test_run_tini_seccomp": {"FF_KANIKO_RUN_VIA_TINI=1"},
+	"Dockerfile_test_issue_519":        {"DOCKER_BUILDKIT=0"},
+	"Dockerfile_test_issue_cg188":      {"SECRET=blubb"},
+	"Dockerfile_test_issue_mz1336":     {"SECRET=blubb"},
+	"Dockerfile_test_issue_mz1548":     {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
+	"Dockerfile_test_issue_mz334":      {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
+	"Dockerfile_test_issue_mz960":      {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
+	"Dockerfile_test_issue_mz473":      {"KANIKO_DIR=/kaniko2"},
+	"Dockerfile_test_issue_mz661":      {"KANIKO_DIR=/kaniko2"},
+	"Dockerfile_test_issue_mz1065":     {"KANIKO_DIR=/tmpdir/kaniko2"},
 	// mz970: layout layers carry no reference, so a stored base cannot be mounted
 	"Dockerfile_test_issue_mz1007":   {"FF_KANIKO_SHARED_BASE_CACHE=0"},
 	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
@@ -277,6 +278,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=1",
 	"FF_KANIKO_RUN_MOUNT_TMPFS=1",
 	"FF_KANIKO_RUN_NETWORK_NONE=1",
+	"FF_KANIKO_RUN_SECCOMP=1",
 	"FF_KANIKO_SCOPED_DOCKERIGNORE=1",
 	"FF_KANIKO_SHALLOW_SUBMODULES=1",
 	"FF_KANIKO_SHARED_BASE_CACHE=1",
@@ -336,6 +338,7 @@ var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=context/foo"},
 	"Dockerfile_test_issue_mz1336":         {"--secret=id=foo,env=SECRET"},
 	"Dockerfile_test_cross_compile":        {"--platform=linux/" + crossCompileArch},
+	"Dockerfile_test_run_seccomp_arm":      {"--platform=linux/arm/v7"},
 	"Dockerfile_test_issue_mz1559":         {"--platform=linux/" + crossCompileArch},
 	"Dockerfile_test_issue_mz1559_scratch": {"--platform=linux/" + crossCompileArch},
 	"Dockerfile_test_issue_mz849":          dockerV2Flags,
@@ -370,6 +373,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz824":                {"--cache=true"},
 	"Dockerfile_test_issue_mz1462":               {"--cache=true", "--no-push-cache", "--cache-dir=/plain-cache", "--image-format=oci"},
 	"Dockerfile_test_issue_519":                  {"--target=final_stage,nosquash1,nosquash2"},
+	"Dockerfile_test_run_seccomp_arm":            {"--custom-platform=linux/arm/v7"},
 	"Dockerfile_test_issue_mz849":                {"--image-format=docker"},
 	"Dockerfile_test_issue_mz849_dockerv2":       {"--image-format=docker"},
 	"Dockerfile_test_issue_mz849_ociv1":          {"--image-format=oci"},
@@ -538,6 +542,8 @@ var crossCompileArch = func() string {
 var platformMap = map[string]v1.Platform{
 	"TestRun/test_Dockerfile_test_cross_compile":                 {OS: "linux", Architecture: crossCompileArch},
 	"TestLayers/test_layer_Dockerfile_test_cross_compile":        {OS: "linux", Architecture: crossCompileArch},
+	"TestRun/test_Dockerfile_test_run_seccomp_arm":               {OS: "linux", Architecture: "arm", Variant: "v7"},
+	"TestLayers/test_layer_Dockerfile_test_run_seccomp_arm":      {OS: "linux", Architecture: "arm", Variant: "v7"},
 	"TestRun/test_Dockerfile_test_issue_mz1559":                  {OS: "linux", Architecture: crossCompileArch},
 	"TestLayers/test_layer_Dockerfile_test_issue_mz1559":         {OS: "linux", Architecture: crossCompileArch},
 	"TestRun/test_Dockerfile_test_issue_mz1559_scratch":          {OS: "linux", Architecture: crossCompileArch},
@@ -553,9 +559,10 @@ var diffArgsMap = map[string][]string{
 	// docker is wrong. we do copy the symlink correctly.
 	"TestRun/test_Dockerfile_test_copy_symlink": {"--ignore-path=workdirAnother/relative_link"},
 	// docker dereferences the symlink source, we preserve it, so dest/linkS diverges.
-	"TestRun/test_Dockerfile_test_issue_mz921":   {"--ignore-path=dest/linkS", "--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_multistage":    {"--extra-ignore-files=new", "--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_cross_compile": {"--platform=linux/" + crossCompileArch},
+	"TestRun/test_Dockerfile_test_issue_mz921":     {"--ignore-path=dest/linkS", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_multistage":      {"--extra-ignore-files=new", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_cross_compile":   {"--platform=linux/" + crossCompileArch},
+	"TestRun/test_Dockerfile_test_run_seccomp_arm": {"--platform=linux/arm/v7"},
 	// We don't handle user nobody=-1 nogroup=-1 correctly
 	// if group is not set, buildkit defaults to 0
 	"TestRun/test_Dockerfile_test_user_nonexisting": {"--extra-ignore-file-permissions"},
@@ -1129,6 +1136,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_cg326_2":  {},
 		"Dockerfile_test_issue_cg326_3":  {},
 		"Dockerfile_test_issue_cg533":    {},
+		"Dockerfile_test_run_seccomp":    {},
 		"Dockerfile_test_issue_mz444":    {},
 		"Dockerfile_test_issue_mz455":    {},
 		"Dockerfile_test_issue_mz473":    {},

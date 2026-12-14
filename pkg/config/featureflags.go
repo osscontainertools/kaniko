@@ -102,6 +102,7 @@ type FeatureFlags struct {
 	RunMountBindResolveSymlink     bool
 	RunMountTmpfs                  bool
 	RunNetworkNone                 bool
+	RunSeccomp                     bool
 	RunViaTini                     bool
 	ScopedDockerignore             bool
 	ScopedRegistryCertificates     bool
@@ -233,6 +234,7 @@ func InitFeatureFlags() {
 		RunMountBindResolveSymlink:     featureFlag("FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK", false),
 		RunMountTmpfs:                  featureFlag("FF_KANIKO_RUN_MOUNT_TMPFS", false),
 		RunNetworkNone:                 featureFlag("FF_KANIKO_RUN_NETWORK_NONE", false),
+		RunSeccomp:                     featureFlag("FF_KANIKO_RUN_SECCOMP", false),
 		RunViaTini:                     featureFlag("FF_KANIKO_RUN_VIA_TINI", false),
 		ScopedDockerignore:             featureFlag("FF_KANIKO_SCOPED_DOCKERIGNORE", false),
 		ScopedRegistryCertificates:     featureFlag("FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES", true),
