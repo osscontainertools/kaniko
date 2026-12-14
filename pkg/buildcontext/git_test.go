@@ -82,144 +82,103 @@ func TestGetGitPullMethod(t *testing.T) {
 }
 
 func TestGetGitAuth(t *testing.T) {
-	type envVars struct {
-		username string
-		password string
-		token    string
-	}
-
 	tests := []struct {
-		name        string
-		opts        BuildOptions
-		env         envVars
-		fileContent *string
-		missingFile bool
-		want        transport.AuthMethod
-		wantErr     bool
+		name    string
+		env     map[string]string
+		files   map[string]string // _FILE env key to file contents
+		missing string            // _FILE env key pointing at a missing file
+		want    transport.AuthMethod
+		wantErr bool
 	}{
-		// Env-only cases (rows 4-6): behaviour is unchanged when neither new
-		// flag is set.
 		{name: "noEnv", want: nil},
-		{name: "emptyUsernameEnv", env: envVars{username: ""}, want: nil},
-		{name: "emptyPasswordEnv", env: envVars{password: ""}, want: nil},
-		{name: "emptyEnv", want: nil},
+		{name: "emptyEnv", env: map[string]string{"GIT_USERNAME": "", "GIT_PASSWORD": ""}, want: nil},
 		{
 			name: "withUsername",
-			env:  envVars{username: "foo"},
+			env:  map[string]string{"GIT_USERNAME": "foo"},
 			want: &http.BasicAuth{Username: "foo"},
 		},
 		{
 			name: "withPassword",
-			env:  envVars{password: "super-secret-password-1234"},
+			env:  map[string]string{"GIT_PASSWORD": "super-secret-password-1234"},
 			want: &http.BasicAuth{Password: "super-secret-password-1234"},
 		},
 		{
 			name: "withUsernamePassword",
-			env:  envVars{username: "foo", password: "super-secret-password-1234"},
+			env:  map[string]string{"GIT_USERNAME": "foo", "GIT_PASSWORD": "super-secret-password-1234"},
 			want: &http.BasicAuth{Username: "foo", Password: "super-secret-password-1234"},
 		},
 		{
 			name: "withToken",
-			env:  envVars{token: "some-other-token"},
+			env:  map[string]string{"GIT_TOKEN": "some-other-token"},
 			want: &http.BasicAuth{Username: "some-other-token"},
 		},
 		{
 			name: "withTokenUsernamePassword",
-			env:  envVars{username: "foo-user", password: "some-password-12345", token: "some-token-45678"},
+			env:  map[string]string{"GIT_USERNAME": "foo-user", "GIT_PASSWORD": "some-password-12345", "GIT_TOKEN": "some-token-45678"},
 			want: &http.BasicAuth{Username: "some-token-45678"},
 		},
-
-		// File token cases (rows 1-2).
 		{
-			name:        "fileOnly",
-			fileContent: new("file-token\n"),
-			want:        &http.BasicAuth{Username: "file-token"},
+			name:  "withTokenFile",
+			env:   map[string]string{"GIT_USERNAME": "foo-user"},
+			files: map[string]string{"GIT_TOKEN_FILE": "  file-token\n"},
+			want:  &http.BasicAuth{Username: "file-token"},
 		},
 		{
-			name:        "fileWithFlagUser",
-			opts:        BuildOptions{GitTokenUser: "oauth2"},
-			fileContent: new("file-token\n"),
-			want:        &http.BasicAuth{Username: "oauth2", Password: "file-token"},
+			name:  "withUsernamePasswordFile",
+			env:   map[string]string{"GIT_USERNAME": "oauth2"},
+			files: map[string]string{"GIT_PASSWORD_FILE": "file-password\n"},
+			want:  &http.BasicAuth{Username: "oauth2", Password: "file-password"},
 		},
 		{
-			name:        "fileWithEnvUsername",
-			env:         envVars{username: "env-user"},
-			fileContent: new("  file-token  \n"),
-			want:        &http.BasicAuth{Username: "env-user", Password: "file-token"},
+			name:  "withTokenFilePasswordFile",
+			files: map[string]string{"GIT_TOKEN_FILE": "file-token", "GIT_PASSWORD_FILE": "file-password"},
+			want:  &http.BasicAuth{Username: "file-token"},
 		},
 		{
-			name:        "fileOverridesTokenAndPassword",
-			env:         envVars{password: "env-password", token: "env-token"},
-			fileContent: new("file-token"),
-			want:        &http.BasicAuth{Username: "file-token"},
+			name:    "withTokenAndTokenFile",
+			env:     map[string]string{"GIT_TOKEN": "env-token"},
+			files:   map[string]string{"GIT_TOKEN_FILE": "file-token"},
+			wantErr: true,
 		},
 		{
-			name:        "fileWithEnvUsernameAndPassword",
-			env:         envVars{username: "env-user", password: "env-password"},
-			fileContent: new("file-token"),
-			want:        &http.BasicAuth{Username: "env-user", Password: "file-token"},
+			name:    "withPasswordAndPasswordFile",
+			env:     map[string]string{"GIT_PASSWORD": "env-password"},
+			files:   map[string]string{"GIT_PASSWORD_FILE": "file-password"},
+			wantErr: true,
 		},
 		{
-			name:        "fileWithFlagUserAndEnvUsername",
-			opts:        BuildOptions{GitTokenUser: "flag-user"},
-			env:         envVars{username: "env-user"},
-			fileContent: new("file-token"),
-			want:        &http.BasicAuth{Username: "flag-user", Password: "file-token"},
+			name:    "withMissingTokenFile",
+			missing: "GIT_TOKEN_FILE",
+			wantErr: true,
 		},
 		{
-			name:        "fileMissing",
-			missingFile: true,
-			wantErr:     true,
-		},
-		{
-			name:        "fileWhitespaceOnly",
-			fileContent: new(" \t\n "),
-			wantErr:     true,
-		},
-
-		// --git-token-user without a token file (rows 3-5).
-		{
-			name: "flagUserWithToken",
-			opts: BuildOptions{GitTokenUser: "flag-user"},
-			env:  envVars{token: "env-token"},
-			want: &http.BasicAuth{Username: "flag-user", Password: "env-token"},
-		},
-		{
-			name: "flagUserWithPassword",
-			opts: BuildOptions{GitTokenUser: "flag-user"},
-			env:  envVars{password: "env-password"},
-			want: &http.BasicAuth{Username: "flag-user", Password: "env-password"},
-		},
-		{
-			name: "flagUserOnly",
-			opts: BuildOptions{GitTokenUser: "flag-user"},
-			want: &http.BasicAuth{Username: "flag-user"},
+			name:    "withEmptyPasswordFile",
+			files:   map[string]string{"GIT_PASSWORD_FILE": " \t\n "},
+			wantErr: true,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			// t.Setenv restores the environment after the subtest; setting empty
-			// values also overrides anything inherited from the parent process.
-			t.Setenv(gitAuthUsernameEnvKey, tt.env.username)
-			t.Setenv(gitAuthPasswordEnvKey, tt.env.password)
-			t.Setenv(gitAuthTokenEnvKey, tt.env.token)
-
-			switch {
-			case tt.missingFile:
-				tt.opts.GitTokenFile = filepath.Join(t.TempDir(), "does-not-exist")
-			case tt.fileContent != nil:
-				path := filepath.Join(t.TempDir(), "token")
-				if err := os.WriteFile(path, []byte(*tt.fileContent), 0o600); err != nil {
-					t.Fatalf("writing token file: %v", err)
+			for _, key := range []string{"GIT_USERNAME", "GIT_PASSWORD", "GIT_TOKEN", "GIT_PASSWORD_FILE", "GIT_TOKEN_FILE"} {
+				t.Setenv(key, tt.env[key])
+			}
+			dir := t.TempDir()
+			for key, contents := range tt.files {
+				path := filepath.Join(dir, key)
+				if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+					t.Fatal(err)
 				}
-				tt.opts.GitTokenFile = path
+				t.Setenv(key, path)
+			}
+			if tt.missing != "" {
+				t.Setenv(tt.missing, filepath.Join(dir, "does-not-exist"))
 			}
 
-			got, err := getGitAuth(tt.opts)
+			got, err := getGitAuth()
 			if tt.wantErr {
 				if err == nil {
-					t.Fatalf("getGitAuth() error = nil, want an error")
+					t.Fatal("getGitAuth() error = nil, want an error")
 				}
 				return
 			}

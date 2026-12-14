@@ -57,7 +57,7 @@ type Git struct {
 // UnpackTarFromBuildContext will provide the directory where Git Repository is Cloned
 func (g *Git) UnpackTarFromBuildContext() (string, error) {
 	directory := kConfig.BuildContextDir
-	auth, err := getGitAuth(g.opts)
+	auth, err := getGitAuth()
 	if err != nil {
 		return directory, err
 	}
@@ -201,51 +201,52 @@ func getRecurseSubmodules(v bool) git.SubmoduleRescursivity {
 	return git.NoRecurseSubmodules
 }
 
-func getGitAuth(opts BuildOptions) (transport.AuthMethod, error) {
-	flagUser := opts.GitTokenUser
-	envUser := os.Getenv(gitAuthUsernameEnvKey)
-	password := os.Getenv(gitAuthPasswordEnvKey)
-	token := os.Getenv(gitAuthTokenEnvKey)
-
-	username := flagUser
-	if username == "" {
-		username = envUser
+// GitSecretFiles lists the files GIT_TOKEN_FILE and GIT_PASSWORD_FILE point at.
+func GitSecretFiles() []string {
+	var files []string
+	for _, key := range []string{gitAuthTokenEnvKey, gitAuthPasswordEnvKey} {
+		if path := os.Getenv(key + "_FILE"); path != "" {
+			files = append(files, path)
+		}
 	}
+	return files
+}
 
-	if opts.GitTokenFile != "" {
-		contents, err := fs.ReadFile(util.FSys, opts.GitTokenFile)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read git token file %s: %w", opts.GitTokenFile, err)
-		}
-		fileToken := strings.TrimSpace(string(contents))
-		if fileToken == "" {
-			return nil, fmt.Errorf("git token file %s is empty", opts.GitTokenFile)
-		}
-		if username != "" {
-			return &http.BasicAuth{
-				Username: username,
-				Password: fileToken,
-			}, nil
-		}
-		return &http.BasicAuth{
-			Username: fileToken,
-			Password: "",
-		}, nil
+// envOrFile reads key from the environment, or from the file named by key_FILE.
+func envOrFile(key string) (string, error) {
+	value := os.Getenv(key)
+	path := os.Getenv(key + "_FILE")
+	if path == "" {
+		return value, nil
 	}
+	if value != "" {
+		return "", fmt.Errorf("%s and %s_FILE are mutually exclusive", key, key)
+	}
+	contents, err := fs.ReadFile(util.FSys, path)
+	if err != nil {
+		return "", fmt.Errorf("reading %s_FILE: %w", key, err)
+	}
+	value = strings.TrimSpace(string(contents))
+	if value == "" {
+		return "", fmt.Errorf("%s_FILE %s is empty", key, path)
+	}
+	return value, nil
+}
 
+func getGitAuth() (transport.AuthMethod, error) {
+	username := os.Getenv(gitAuthUsernameEnvKey)
+	password, err := envOrFile(gitAuthPasswordEnvKey)
+	if err != nil {
+		return nil, err
+	}
+	token, err := envOrFile(gitAuthTokenEnvKey)
+	if err != nil {
+		return nil, err
+	}
 	if token != "" {
-		if flagUser != "" {
-			return &http.BasicAuth{
-				Username: flagUser,
-				Password: token,
-			}, nil
-		}
-		return &http.BasicAuth{
-			Username: token,
-			Password: "",
-		}, nil
+		username = token
+		password = ""
 	}
-
 	if username != "" || password != "" {
 		return &http.BasicAuth{
 			Username: username,

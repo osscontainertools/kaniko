@@ -118,22 +118,10 @@ func setupBuild() error {
 		dir = opts.KanikoDir
 	}
 
-	if opts.Git.TokenFile != "" {
-		tokenFile, err := filepath.Abs(opts.Git.TokenFile)
-		if err != nil {
-			return fmt.Errorf("resolving git token file path %s: %w", opts.Git.TokenFile, err)
-		}
-		opts.Git.TokenFile = tokenFile
-	}
-
 	if dir != config.KanikoExeDir {
 		err := moveKanikoDir(config.KanikoExeDir, dir)
 		if err != nil {
 			return err
-		}
-		rest, moved := strings.CutPrefix(opts.Git.TokenFile, config.KanikoExeDir+"/")
-		if moved {
-			opts.Git.TokenFile = filepath.Join(dir, rest)
 		}
 	}
 
@@ -156,8 +144,8 @@ func setupBuild() error {
 			PrefixMatchOnly: false,
 		})
 	}
-	if opts.Git.TokenFile != "" {
-		for _, p := range gitTokenFilePaths(opts.Git.TokenFile) {
+	for _, f := range buildcontext.GitSecretFiles() {
+		for _, p := range gitSecretFilePaths(f) {
 			util.AddToDefaultIgnoreList(util.IgnoreListEntry{
 				Path:            p,
 				PrefixMatchOnly: false,
@@ -169,16 +157,21 @@ func setupBuild() error {
 
 // The symlink target covers a Kubernetes Secret volume's ..data symlink.
 // A missing or unreadable file still fails at clone time with its read error.
-func gitTokenFilePaths(tokenFile string) []string {
-	resolved, err := filepath.EvalSymlinks(tokenFile)
+func gitSecretFilePaths(file string) []string {
+	abs, err := filepath.Abs(file)
+	if err != nil {
+		logrus.Debugf("resolving git secret file %s: %v", file, err)
+		return []string{file}
+	}
+	resolved, err := filepath.EvalSymlinks(abs)
 	switch {
 	case err != nil:
-		logrus.Debugf("resolving symlinks of git token file %s: %v", tokenFile, err)
-		return []string{tokenFile}
-	case resolved != tokenFile:
-		return []string{tokenFile, resolved}
+		logrus.Debugf("resolving symlinks of git secret file %s: %v", abs, err)
+		return []string{abs}
+	case resolved != abs:
+		return []string{abs, resolved}
 	default:
-		return []string{tokenFile}
+		return []string{abs}
 	}
 }
 
@@ -479,14 +472,16 @@ func resolveContext(opts *config.KanikoOptions) error {
 		return fmt.Errorf("error resolving source context: %w", err)
 	}
 	// COPY reads the build context past the ignore list.
-	if opts.Git.TokenFile != "" {
+	if files := buildcontext.GitSecretFiles(); len(files) > 0 {
 		contextDir, err := filepath.Abs(opts.SrcContext)
 		if err != nil {
 			return fmt.Errorf("resolving build context %s: %w", opts.SrcContext, err)
 		}
-		for _, p := range gitTokenFilePaths(opts.Git.TokenFile) {
-			if util.HasFilepathPrefix(p, contextDir, false) {
-				return fmt.Errorf("git token file %s lies inside the build context %s, where COPY can read it", p, contextDir)
+		for _, f := range files {
+			for _, p := range gitSecretFilePaths(f) {
+				if util.HasFilepathPrefix(p, contextDir, false) {
+					return fmt.Errorf("git secret file %s lies inside the build context %s, where COPY can read it", p, contextDir)
+				}
 			}
 		}
 	}
@@ -546,8 +541,6 @@ func AddSharedBuildFlags(cmd *cobra.Command, opts *config.KanikoOptions) {
 	cmd.Flags().VarP(&opts.Labels, "label", "", "Set metadata for an image. Set it repeatedly for multiple labels.")
 	cmd.Flags().BoolVarP(&opts.RunV2, "use-new-run", "", false, "Use the experimental run implementation for detecting changes without requiring file system snapshots.")
 	cmd.Flags().Var(&opts.Git, "git", "Branch to clone if build context is a git repository")
-	cmd.Flags().StringVarP(&opts.Git.TokenFile, "git-token-file", "", "", "Path to a file containing the Git token for a git:// build context (e.g. a mounted Kubernetes Secret). Takes precedence over GIT_TOKEN.")
-	cmd.Flags().StringVarP(&opts.Git.TokenUser, "git-token-user", "", "", "Git auth username for a git:// build context. Takes precedence over GIT_USERNAME.")
 	cmd.Flags().BoolVarP(&opts.CacheCopyLayers, "cache-copy-layers", "", false, "Caches copy layers")
 	cmd.Flags().BoolVarP(&opts.CacheRunLayers, "cache-run-layers", "", true, "Caches run layers")
 	cmd.Flags().VarP(&opts.IgnorePaths, "ignore-path", "", "Ignore these paths when taking a snapshot. Set it repeatedly for multiple paths.")
@@ -789,8 +782,6 @@ func resolveSourceContext(opts *config.KanikoOptions) error {
 		GitDepth:             opts.Git.Depth,
 		GitRecurseSubmodules: opts.Git.RecurseSubmodules,
 		InsecureSkipTLS:      opts.Git.InsecureSkipTLS,
-		GitTokenFile:         opts.Git.TokenFile,
-		GitTokenUser:         opts.Git.TokenUser,
 	})
 	if err != nil {
 		return err

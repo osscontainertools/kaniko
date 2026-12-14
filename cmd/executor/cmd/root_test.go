@@ -101,7 +101,7 @@ func TestIsURL(t *testing.T) {
 	}
 }
 
-func TestGitTokenFilePaths(t *testing.T) {
+func TestGitSecretFilePaths(t *testing.T) {
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestGitTokenFilePaths(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "does-not-exist")
 
-	testutil.CheckDeepEqual(t, []string{target}, gitTokenFilePaths(target))
-	testutil.CheckDeepEqual(t, []string{link, target}, gitTokenFilePaths(link))
-	testutil.CheckDeepEqual(t, []string{missing}, gitTokenFilePaths(missing))
+	testutil.CheckDeepEqual(t, []string{target}, gitSecretFilePaths(target))
+	testutil.CheckDeepEqual(t, []string{link, target}, gitSecretFilePaths(link))
+	testutil.CheckDeepEqual(t, []string{missing}, gitSecretFilePaths(missing))
 }
