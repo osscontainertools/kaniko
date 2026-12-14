@@ -86,7 +86,8 @@ func hashFileInfo(p string, fi os.FileInfo, key []byte, pool *sync.Pool) (string
 
 	if fi.Mode().IsRegular() {
 		capability, err := Lgetxattr(p, "security.capability")
-		if err != nil {
+		// A cached hash must not miss the capability, an uncached one keeps hashing without it.
+		if err != nil && config.FF.StatHashCache {
 			return "", err
 		}
 		if capability != nil {
