@@ -121,11 +121,11 @@ func installFilter(filter []FilterInstruction) error {
 		Len:    uint16(len(sockFilter)),
 		Filter: &sockFilter[0],
 	}
-	if err := unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program)), 0, 0); err != nil {
-		return fmt.Errorf("installing seccomp filter: %w", err)
+	// The pointer conversion must sit in the Syscall6 argument list to keep program in place.
+	if _, _, errno := unix.Syscall6(unix.SYS_PRCTL, unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program)), 0, 0, 0); errno != 0 {
+		return fmt.Errorf("installing seccomp filter: %w", errno)
 	}
 	runtime.KeepAlive(sockFilter)
-	runtime.KeepAlive(&program)
 	return nil
 }
 
