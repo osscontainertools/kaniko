@@ -26,3 +26,5 @@ The attestation is an [in-toto v1 statement](https://github.com/in-toto/attestat
 With `--reproducible` the `metadata` is left out.
 
 Never recorded: build arg values, `--secret` values, registry credentials and the contents of the build context.
+
+`--provenance` and [`--sbom`](sbom.md) are independent and can be combined. When both are set the image manifest is referenced by a single OCI index whose one attestation manifest holds a layer per statement, each annotated with its own `in-toto.io/predicate-type`.

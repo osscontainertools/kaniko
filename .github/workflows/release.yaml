@@ -49,7 +49,7 @@ jobs:
           version=${GITHUB_REF/refs\/tags\//}
 
           # Must list every release-tag of the build-images matrix in build.yaml.
-          for release_tag in latest debug slim slim-fips warmer bootstrap alpine; do
+          for release_tag in latest debug slim slim-fips warmer bootstrap alpine alpine-ci; do
             if [[ "$release_tag" == "latest" ]]; then
               suffix=""
             else

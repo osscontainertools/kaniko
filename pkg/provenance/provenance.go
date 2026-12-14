@@ -18,6 +18,7 @@ package provenance
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
 	"strings"
 	"time"
@@ -36,6 +37,11 @@ const (
 	BuildType        = "https://github.com/osscontainertools/kaniko/blob/main/docs/provenance.md"
 	DefaultBuilderID = "https://github.com/osscontainertools/kaniko"
 
+	// PredicateTypeSPDX and PredicateTypeCycloneDX are the predicate types
+	// docker buildx and Docker Scout read for SBOM attestations.
+	PredicateTypeSPDX      = "https://spdx.dev/Document"
+	PredicateTypeCycloneDX = "https://cyclonedx.org/bom"
+
 	// the layout docker buildx imagetools and Docker Scout read
 	inTotoMediaType           = "application/vnd.in-toto+json"
 	annotationPredicateType   = "in-toto.io/predicate-type"
@@ -48,7 +54,34 @@ type Statement struct {
 	Type          string               `json:"_type"`
 	Subject       []ResourceDescriptor `json:"subject"`
 	PredicateType string               `json:"predicateType"`
-	Predicate     Predicate            `json:"predicate"`
+	// Predicate holds either a Predicate or, for SBOM attestations, the raw
+	// scanner document. A statement decoded from JSON carries a map.
+	Predicate any `json:"predicate"`
+}
+
+// ProvenancePredicate decodes Predicate as the SLSA v1 predicate.
+func (s Statement) ProvenancePredicate() (Predicate, error) {
+	var p Predicate
+	switch v := s.Predicate.(type) {
+	case nil:
+		return p, nil
+	case Predicate:
+		return v, nil
+	case *Predicate:
+		if v == nil {
+			return p, nil
+		}
+		return *v, nil
+	default:
+		data, err := json.Marshal(v)
+		if err != nil {
+			return p, err
+		}
+		if err := json.Unmarshal(data, &p); err != nil {
+			return p, err
+		}
+		return p, nil
+	}
 }
 
 type ResourceDescriptor struct {
@@ -132,22 +165,54 @@ func Digest(digest string) map[string]string {
 	return map[string]string{algorithm: hex}
 }
 
-func Attestation(statement Statement) (v1.Image, error) {
-	data, err := json.Marshal(statement)
+// Subjects names the image once per destination the way buildx does, with a
+// pkg:docker purl, or falls back to the bare digest when nothing is pushed.
+func Subjects(image v1.Image, destinations []string, platform string) ([]ResourceDescriptor, error) {
+	digest, err := image.Digest()
 	if err != nil {
 		return nil, err
 	}
-	layer := static.NewLayer(data, inTotoMediaType)
-	diffID, err := layer.DiffID()
-	if err != nil {
-		return nil, err
+	subject := make([]ResourceDescriptor, 0, len(destinations))
+	for _, destination := range destinations {
+		purl, err := PURL(destination, platform)
+		if err != nil {
+			return nil, err
+		}
+		subject = append(subject, ResourceDescriptor{Name: purl, Digest: Digest(digest.String())})
+	}
+	if len(subject) == 0 {
+		subject = append(subject, ResourceDescriptor{Digest: Digest(digest.String())})
+	}
+	return subject, nil
+}
+
+// Attestation builds one OCI manifest holding a layer per statement, the layout
+// buildx and Docker Scout read. Each layer carries its own predicate type.
+func Attestation(statements ...Statement) (v1.Image, error) {
+	if len(statements) == 0 {
+		return nil, errors.New("no attestation statements")
+	}
+	addendums := make([]mutate.Addendum, 0, len(statements))
+	diffIDs := make([]v1.Hash, 0, len(statements))
+	for _, statement := range statements {
+		data, err := json.Marshal(statement)
+		if err != nil {
+			return nil, err
+		}
+		layer := static.NewLayer(data, inTotoMediaType)
+		diffID, err := layer.DiffID()
+		if err != nil {
+			return nil, err
+		}
+		diffIDs = append(diffIDs, diffID)
+		addendums = append(addendums, mutate.Addendum{
+			Layer:       layer,
+			Annotations: map[string]string{annotationPredicateType: statement.PredicateType},
+		})
 	}
 	img := mutate.MediaType(empty.Image, types.OCIManifestSchema1)
 	img = mutate.ConfigMediaType(img, types.OCIConfigJSON)
-	img, err = mutate.Append(img, mutate.Addendum{
-		Layer:       layer,
-		Annotations: map[string]string{annotationPredicateType: statement.PredicateType},
-	})
+	img, err := mutate.Append(img, addendums...)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +220,7 @@ func Attestation(statement Statement) (v1.Image, error) {
 	return mutate.ConfigFile(img, &v1.ConfigFile{
 		Architecture: "unknown",
 		OS:           "unknown",
-		RootFS:       v1.RootFS{Type: "layers", DiffIDs: []v1.Hash{diffID}},
+		RootFS:       v1.RootFS{Type: "layers", DiffIDs: diffIDs},
 	})
 }
 

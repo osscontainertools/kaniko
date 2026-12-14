@@ -68,6 +68,7 @@ func ValidateBakeBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget
 			{"--image-name-with-digest-file", opts.ImageNameDigestFile},
 			{"--image-name-tag-with-digest-file", opts.ImageNameTagDigestFile},
 			{"--index-file", opts.IndexFile},
+			{"--sbom-file", opts.SBOMFile},
 			{"--tar-path", opts.TarPath},
 			{"--oci-layout-path", opts.OCILayoutPath},
 		} {

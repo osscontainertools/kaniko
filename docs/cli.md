@@ -381,7 +381,8 @@ is ignored.
 ## Flag `--reproducible`
 
 Set this flag to strip timestamps out of the built image and make it
-reproducible.
+reproducible. It also normalizes the timestamps and identifiers of an
+[SBOM](sbom.md#reproducible-builds) generated with `--sbom`.
 
 ## Flag `--secret`
 
@@ -537,9 +538,31 @@ The tag then points at an index holding the image and its attestation. `--digest
 
 The attestation lists the base images, the commit and the CI job. Build arg values and secrets are not recorded. See [Provenance](provenance.md) for every recorded field.
 
+## Flag `--sbom`
+
+Set `--sbom` to attach a software bill of materials attestation to the image. Defaults to `false`. SBOM generation is only available in the `executor:alpine-ci` image, which bundles the Syft scanner; every other executor image rejects the flag.
+
+The tag then points at an index holding the image and its attestation. With `--provenance` both statements share one attestation manifest.
+
+```bash
+docker run --rm -v "$PWD":/workspace \
+  ghcr.io/osscontainertools/kaniko:alpine-ci \
+  --context=/workspace --destination=registry.example.com/app:v1 --sbom
+```
+
+Docker Scout reads the attestation with `docker scout sbom registry.example.com/app:v1`. See [SBOM](sbom.md) for the formats, reproducibility and limitations.
+
+## Flag `--sbom-format`
+
+Set `--sbom-format` to `spdx-json` or `cyclonedx-json` to choose the SBOM format. Defaults to `spdx-json` and requires `--sbom`.
+
+## Flag `--sbom-file`
+
+Set `--sbom-file` to a path to save the raw SBOM document in addition to attaching it to the image. The file holds the scanner document, not the in-toto wrapper. Requires `--sbom`.
+
 ## Flag `--index-file`
 
-Set `--index-file` to save the OCI index to a file. It requires `--provenance`.
+Set `--index-file` to save the OCI index to a file. It requires `--provenance` or `--sbom`.
 
 ```bash
 jq -r '.manifests[] | select(.annotations["vnd.docker.reference.type"] != "attestation-manifest") | .digest' index.json

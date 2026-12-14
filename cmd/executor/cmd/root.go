@@ -41,6 +41,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/executor"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/logging"
+	"github.com/osscontainertools/kaniko/pkg/sbom"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -159,14 +160,33 @@ func validateOutputFlags(opts *config.KanikoOptions) error {
 	if opts.TarPath != "" && opts.Compression == config.ZStd {
 		return errors.New("--compression=zstd cannot be used with --tar-path, the Docker schema2 tarball has no zstd layer media type, use --oci-layout-path for zstd layers")
 	}
-	if opts.IndexFile != "" && !opts.Provenance {
-		return errors.New("--index-file requires --provenance, a build without it creates no index")
+	if opts.IndexFile != "" && !opts.Provenance && !opts.SBOM {
+		return errors.New("--index-file requires --provenance or --sbom, a build without them creates no index")
 	}
-	if opts.Provenance && opts.TarPath != "" && opts.IndexFile == "" {
-		return errors.New("--tar-path with --provenance requires --index-file, a Docker tarball cannot hold the attestation")
+	attest := opts.Provenance || opts.SBOM
+	if attest && opts.TarPath != "" && opts.IndexFile == "" {
+		return errors.New("--tar-path with --provenance or --sbom requires --index-file, a Docker tarball cannot hold the attestation")
 	}
-	if opts.Provenance && opts.NoPush && opts.OCILayoutPath == "" && (opts.TarPath != "" || opts.IndexFile != "") {
-		return errors.New("--provenance with --no-push stores the attestation only in --oci-layout-path, a Docker tarball cannot hold it and --index-file would point at a manifest stored nowhere")
+	if attest && opts.NoPush && opts.OCILayoutPath == "" && (opts.TarPath != "" || opts.IndexFile != "") {
+		return errors.New("--provenance or --sbom with --no-push stores the attestation only in --oci-layout-path, a Docker tarball cannot hold it and --index-file would point at a manifest stored nowhere")
+	}
+	if !opts.SBOM {
+		if opts.SBOMFormat != "" {
+			return errors.New("--sbom-format requires --sbom")
+		}
+		if opts.SBOMFile != "" {
+			return errors.New("--sbom-file requires --sbom")
+		}
+		return nil
+	}
+	if _, err := sbom.ParseFormat(opts.SBOMFormat); err != nil {
+		return err
+	}
+	if opts.Dryrun {
+		return nil
+	}
+	if !sbom.Available() {
+		return sbom.ErrUnavailable
 	}
 	return nil
 }
@@ -507,6 +527,9 @@ func AddSharedBuildFlags(cmd *cobra.Command, opts *config.KanikoOptions) {
 	cmd.Flags().VarP(&opts.Annotations, "annotation", "", "Set metadata annotations for the image in key=value format. Set it repeatedly for multiple annotations.")
 	cmd.Flags().BoolVarP(&opts.PredefinedAnnotations, "predefined-annotations", "", false, "Set the OCI pre-defined annotations kaniko can determine.")
 	cmd.Flags().BoolVarP(&opts.Provenance, "provenance", "", false, "Attach a SLSA provenance attestation and push an OCI index.")
+	cmd.Flags().BoolVarP(&opts.SBOM, "sbom", "", false, "Attach an SBOM attestation and push an OCI index, only supported in the executor:alpine-ci image.")
+	cmd.Flags().StringVarP(&opts.SBOMFormat, "sbom-format", "", "", "SBOM format, spdx-json or cyclonedx-json. Defaults to spdx-json.")
+	cmd.Flags().StringVarP(&opts.SBOMFile, "sbom-file", "", "", "Specify a file to save the generated SBOM to.")
 	cmd.Flags().BoolVarP(&opts.PreserveContext, "preserve-context", "", config.EnvBool("KANIKO_PRESERVE_CONTEXT"), "Preserve build context across build stages by taking a snapshot of the full filesystem before build and restore it after we switch stages. Restores in the end too if passed together with 'cleanup'")
 	cmd.Flags().BoolVarP(&opts.Materialize, "materialize", "", false, "Guarantee that the final state of the file system corresponds to what was specified as the build target, even if we have 100% cache hitrate and wouldn't need to unpack any layers")
 	opts.Secrets = make(config.SecretOptions)
@@ -561,6 +584,8 @@ func moveKanikoDir(src, target string) error {
 	if err != nil {
 		return err
 	}
+	config.KanikoDir = target
+	_ = os.Setenv("KANIKO_DIR", target)
 
 	// Update any env var pointing to the old Kaniko path
 	for _, e := range os.Environ() {
