@@ -11,7 +11,7 @@ The version number is decided in advance. A patch release will never contain beh
 
 ## Feature flags
 
-Because minor releases are infrequent, new behaviour ships immediately behind a [feature flag](../README.md#feature-flags) rather than waiting for the next minor cycle. This gives users who want to try the feature early a way to opt-in, while everyone else gets the usual patch-release stability guarantee.
+Because minor releases are infrequent, new behaviour ships immediately behind a [feature flag](feature-flags.md) rather than waiting for the next minor cycle. This gives users who want to try the feature early a way to opt-in, while everyone else gets the usual patch-release stability guarantee.
 
 The graduation lifecycle of a feature flag is:
 
@@ -31,6 +31,8 @@ The goal of a feature flag is to let users upgrade kaniko safely without surpris
 The only exception is a fix for behaviour that was so broken that no working workflow could have depended on it: kaniko was erroring out, crashing, or producing corrupt images. There is no stable behaviour to protect in that case, and making users wait three months for a minor release would cause more harm than the fix itself.
 
 There is a greyzone where the behaviour is genuinely new and a workflow might exist, but it would harm the majority of the users to wait, a security patch for example. A compromise is to skip the opt-in phase and release the feature flag as default `true` from the start. This way, if the behaviour does break someone's workflow they at least have an escape hatch and can disable the feature.
+Such a flag is removed in the next minor release if it was introduced in patch release `.0` to `.2`, and in the minor release after that otherwise.
+For example, a flag introduced in `v1.29.2` is removed in `v1.30.0`, and one introduced in `v1.29.3` in `v1.31.0`.
 
 When in doubt, open an issue and ask.
 

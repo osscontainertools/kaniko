@@ -1,0 +1,85 @@
+name: Build images
+
+on:
+  pull_request:
+    branches:
+      - 'main'
+  push:
+    branches:
+      - 'main'
+  workflow_call:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build-images:
+    concurrency:
+      # If a previous run is ongoing with the same head_ref (it's a run on the
+      # same PR) then cancel it to save time. If it isn't a PR, only cancel the
+      # previous run if it's on the same commit SHA and workflow ref. This prevents
+      # a run for a commit push or release tag from cancelling a previous commit
+      # push's build, since we want an image built and tagged for each commit.
+      group: build-images-${{ matrix.image }}-${{ github.ref }}-${{ github.head_ref || github.sha }}
+      cancel-in-progress: true
+
+    permissions:
+      contents: read  # Read the repo contents.
+      id-token: write # Produce identity token for keyless signing.
+      packages: write # push to ghcr registry
+      attestations: write
+      artifact-metadata: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - executor
+          - executor-debug
+          - executor-slim
+          - executor-slim-fips
+          - warmer
+          - bootstrap
+          - alpine
+
+        include:
+          - image: executor
+            target: kaniko-executor
+            platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/s390x,linux/riscv64,linux/ppc64le
+            release-tag: latest
+
+          - image: executor-debug
+            target: kaniko-debug
+            platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/s390x,linux/riscv64,linux/ppc64le
+            release-tag: debug
+
+          - image: executor-slim
+            target: kaniko-slim
+            platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/s390x,linux/riscv64,linux/ppc64le
+            release-tag: slim
+
+          - image: executor-slim-fips
+            target: kaniko-slim-fips
+            platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/s390x,linux/riscv64,linux/ppc64le
+            release-tag: slim-fips
+
+          - image: warmer
+            target: kaniko-warmer
+            platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/s390x,linux/riscv64,linux/ppc64le
+            release-tag: warmer
+
+          - image: bootstrap
+            target: kaniko-debug-2
+            platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/s390x,linux/riscv64,linux/ppc64le
+            release-tag: bootstrap
+
+          - image: alpine
+            target: kaniko-alpine
+            platforms: linux/amd64,linux/arm64,linux/arm/v7,linux/s390x,linux/riscv64,linux/ppc64le
+            release-tag: alpine
+
+    uses: ./.github/workflows/images.yaml
+    with:
+      target: ${{ matrix.target }}
+      platforms: ${{ matrix.platforms }}
+      release-tag: ${{ matrix.release-tag }}

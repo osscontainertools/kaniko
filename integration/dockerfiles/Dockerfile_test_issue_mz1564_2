@@ -1,0 +1,9 @@
+# mz1564: COPY --from=<image> copies files the image deleted, on v1.29.2.
+# kaniko extracts the image into /kaniko/deps/<image>.
+# Every whiteout there matches the /kaniko ignore list entry and is skipped.
+FROM busybox AS base
+RUN mkdir /data && touch /data/kept /data/deleted
+RUN rm /data/deleted
+
+FROM busybox
+COPY --from=localhost:5000/test-issue-mz1564-deps:latest /data /data

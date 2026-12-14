@@ -19,6 +19,7 @@ package logging
 import (
 	"fmt"
 
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/sirupsen/logrus"
 )
 
@@ -35,6 +36,27 @@ const (
 	// JSON format
 	FormatJSON = "json"
 )
+
+type redactHook struct{}
+
+func (redactHook) Levels() []logrus.Level { return logrus.AllLevels }
+
+func (redactHook) Fire(e *logrus.Entry) error {
+	e.Message = hint.RedactTokens(e.Message)
+	for k, v := range e.Data {
+		switch v := v.(type) {
+		case string:
+			e.Data[k] = hint.RedactTokens(v)
+		case error:
+			e.Data[k] = hint.RedactTokens(v.Error())
+		}
+	}
+	return nil
+}
+
+func init() {
+	logrus.AddHook(redactHook{})
+}
 
 // Configure sets the logrus logging level and formatter
 func Configure(level, format string, logTimestamp bool) error {

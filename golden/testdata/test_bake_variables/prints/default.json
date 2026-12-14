@@ -1,0 +1,13 @@
+{
+  "target": {
+    "app": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:latest"
+      ],
+      "build_arg": {
+        "VERSION": "latest"
+      }
+    }
+  }
+}

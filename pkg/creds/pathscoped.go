@@ -23,6 +23,7 @@ import (
 
 	"github.com/docker/cli/cli/config"
 	"github.com/docker/cli/cli/config/configfile"
+	"github.com/docker/cli/cli/config/credentials"
 	"github.com/docker/cli/cli/config/types"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -34,9 +35,11 @@ import (
 // for a repository it does not cover.
 var PathScopedKeychain authn.Keychain = pathScopedKeychain{}
 
-type pathScopedKeychain struct{}
+type pathScopedKeychain struct {
+	skipEnv bool
+}
 
-func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, error) {
+func (k pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, error) {
 	cf, err := loadDockerConfig()
 	if err != nil {
 		return nil, err
@@ -62,7 +65,13 @@ func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, e
 			// the exact resource and the bare host keep DefaultKeychain's credsStore/credHelpers lookup
 			lookup = cf
 		}
-		cfg, err := lookup.GetAuthConfig(key)
+		var cfg types.AuthConfig
+		switch {
+		case k.skipEnv:
+			cfg, err = storeAuthConfig(lookup, key)
+		default:
+			cfg, err = lookup.GetAuthConfig(key)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -85,6 +94,28 @@ func (pathScopedKeychain) Resolve(target authn.Resource) (authn.Authenticator, e
 	}
 
 	return authn.Anonymous, nil
+}
+
+// storeAuthConfig is ConfigFile.GetAuthConfig without the DOCKER_AUTH_CONFIG store.
+// The key and store choice follow GetAuthConfig and
+// GetCredentialsStore in github.com/docker/cli/cli/config/configfile.
+func storeAuthConfig(cf *configfile.ConfigFile, key string) (types.AuthConfig, error) {
+	if key == "docker.io" || key == name.DefaultRegistry {
+		key = authn.DefaultAuthKey
+	}
+	helper := cf.CredentialsStore
+	h, ok := cf.CredentialHelpers[key]
+	if ok {
+		helper = h
+	}
+	var store credentials.Store
+	switch {
+	case helper != "":
+		store = credentials.NewNativeStore(cf, helper)
+	default:
+		store = credentials.NewFileStore(cf)
+	}
+	return store.Get(key)
 }
 
 // authKeyLookupOrder returns the auth-file lookup keys for target, most specific first.

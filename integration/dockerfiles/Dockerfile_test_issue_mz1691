@@ -1,0 +1,12 @@
+# mz1691: RUN --network=none runs the command without network access.
+# Only the two errors isolation produces count: kaniko fails socket(AF_INET) with
+# EAFNOSUPPORT, docker's empty network namespace has no route and fails with ENETUNREACH.
+# With networking the UDP connect to 203.0.113.1 (TEST-NET-3) succeeds and grep fails the step.
+FROM python:3.12-slim
+
+RUN --network=none bash -c ': >/dev/udp/203.0.113.1/9' 2>&1 | grep -E 'Address family not supported|Network is unreachable'
+RUN --network=none python3 -c 'import socket; socket.socket(socket.AF_UNIX).close()'
+RUN --network=default true
+
+# The filter does not leak into a following plain RUN.
+RUN bash -c ': >/dev/udp/203.0.113.1/9'

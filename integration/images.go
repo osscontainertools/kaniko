@@ -33,7 +33,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/remote"
 	ggcrtypes "github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/provenance"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
@@ -55,6 +57,7 @@ const (
 	ExecutorImageMoved       = "executor-image-moved"
 	ExecutorImageTainted     = "executor-image-tainted"
 	ExecutorImageBakeContext = "executor-image-bake-context"
+	ExecutorImageWarmed      = "executor-image-warmed"
 	AlpineImage              = "alpine-image"
 )
 
@@ -167,6 +170,9 @@ var argsMap = map[string][]string{
 	},
 	"Dockerfile_test_issue_mz1375_arg_fail":       {"URL=https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz"},
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": {"SHA="},
+	"Dockerfile_test_issue_mz1539":                {`BASE="debian:13.7"`},
+	"Dockerfile_test_issue_mz1548":                {"UNSET_ARG", "EMPTY_ENV_ARG", "SET_ENV_ARG", "EXPLICIT_EMPTY="},
+	"Dockerfile_test_issue_mz1561":                {"BASE=", "REF=tag=busybox:1.38", "UNDECLARED=missing", "LATE=missing", "TARGETARCH=early-arch"},
 }
 
 var argsMapVersion1 = map[string][]string{
@@ -180,6 +186,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
 	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
 	"Dockerfile_test_issue_mz1336": {"SECRET=blubb"},
+	"Dockerfile_test_issue_mz1548": {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
 	"Dockerfile_test_issue_mz334":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
 	"Dockerfile_test_issue_mz960":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
 	"Dockerfile_test_issue_mz473":  {"KANIKO_DIR=/kaniko2"},
@@ -187,18 +194,25 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1065": {"KANIKO_DIR=/tmpdir/kaniko2"},
 	// mz970: layout layers carry no reference, so a stored base cannot be mounted
 	"Dockerfile_test_issue_mz1007":   {"FF_KANIKO_SHARED_BASE_CACHE=0"},
+	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
 	"Dockerfile_test_stopsignal":     {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_healthcheck":    {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_issue_mz1133_1": {"FF_KANIKO_COPY_AS_ROOT=0"},
-	"Dockerfile_test_issue_mz1133_2": {"FF_KANIKO_COPY_AS_ROOT=0"},
-	"Dockerfile_test_issue_mz881":    {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
+	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
+	"Dockerfile_test_issue_mz1565_volume": {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_cg574":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_mz1133_2":      {"FF_KANIKO_COPY_AS_ROOT=0"},
+	"Dockerfile_test_issue_mz881":         {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 }
 
 var KanikoEnv = []string{
 	"FF_KANIKO_ADD_CHECKSUM=1",
 	"FF_KANIKO_ADD_CHOWN_TAR=1",
 	"FF_KANIKO_ADD_FOLLOW_SYMLINK=1",
+	"FF_KANIKO_ADD_RESOLVE_ONCE=1",
 	"FF_KANIKO_ADD_UNPACK=1",
+	"FF_KANIKO_ALIGN_HISTORY=1",
+	"FF_KANIKO_CACHE_ADD_SOURCES=1",
 	"FF_KANIKO_CACHE_COPY_FROM=1",
 	"FF_KANIKO_CACHE_HASH_BLAKE3=1",
 	"FF_KANIKO_CACHE_IMAGE_INDEX=1",
@@ -206,24 +220,38 @@ var KanikoEnv = []string{
 	"FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS=1",
 	"FF_KANIKO_COPY_AS_ROOT=1",
 	"FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=1",
+	"FF_KANIKO_COPY_EXCLUDE=1",
+	"FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=1",
 	"FF_KANIKO_COPY_KEEP_DEST_OWNER=1",
 	"FF_KANIKO_COPY_LINK=1",
+	"FF_KANIKO_COPY_PARENTS=1",
 	"FF_KANIKO_COPY_SKIP_SPECIAL_FILES=1",
 	"FF_KANIKO_COPY_SUBDIR_MODE=1",
 	"FF_KANIKO_CROSS_REPO_MOUNT=1",
 	"FF_KANIKO_DEFER_CACHE_PUSH=1",
 	"FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES=1",
 	"FF_KANIKO_EXPAND_HEREDOC=1",
+	"FF_KANIKO_EXTRACT_FIFOS=1",
+	"FF_KANIKO_FAST_SECUREJOIN=1",
 	"FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=1",
+	"FF_KANIKO_FROM_LEX_ONCE=1",
+	"FF_KANIKO_FROM_PLATFORM=1",
 	"FF_KANIKO_FROM_PREDEFINED_ARGS=1",
+	"FF_KANIKO_GLOB_CHAR_PATHS=1",
+	"FF_KANIKO_GLOBAL_BUILD_ARGS=1",
 	"FF_KANIKO_HASH_DIR_FRAMING=1",
+	"FF_KANIKO_IGNORE_CACHE_DIR=1",
 	"FF_KANIKO_IMAGE_STAGES=1",
 	"FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY=1",
+	"FF_KANIKO_INHERIT_COMPRESSION=1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
 	"FF_KANIKO_LAYER_HINTS=1",
+	"FF_KANIKO_LITERAL_PATH_PREFIX=1",
 	"FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=1",
+	"FF_KANIKO_MAINTAINER=1",
 	"FF_KANIKO_NATIVE_COPY=1",
 	"FF_KANIKO_NATIVE_INIT=1",
+	"FF_KANIKO_NEW_RUN_DELETES=1",
 	"FF_KANIKO_OCI_SCRATCH_BASE=1",
 	"FF_KANIKO_PARALLEL_GUNZIP=1",
 	"FF_KANIKO_PARALLEL_HASH=1",
@@ -234,9 +262,13 @@ var KanikoEnv = []string{
 	"FF_KANIKO_PRECOMPILE_DOCKERIGNORE=1",
 	"FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS=1",
 	"FF_KANIKO_PROBE_CREDENTIALS=1",
+	"FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=1",
+	"FF_KANIKO_REJECT_FORWARD_STAGE_REFS=1",
 	"FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS=1",
 	"FF_KANIKO_REPRODUCIBLE_PRESERVE_FORMAT=1",
+	"FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=1",
 	"FF_KANIKO_RESOLVE_CACHE_KEY=1",
+	"FF_KANIKO_RESUME_BLOB_DOWNLOADS=1",
 	"FF_KANIKO_ROLLING_CACHE_KEY=1",
 	"FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT=1",
 	"FF_KANIKO_RUN_HEREDOC_SCRIPT=1",
@@ -244,15 +276,23 @@ var KanikoEnv = []string{
 	"FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=1",
 	"FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=1",
 	"FF_KANIKO_RUN_MOUNT_TMPFS=1",
+	"FF_KANIKO_RUN_NETWORK_NONE=1",
 	"FF_KANIKO_SCOPED_DOCKERIGNORE=1",
+	"FF_KANIKO_SHALLOW_SUBMODULES=1",
 	"FF_KANIKO_SHARED_BASE_CACHE=1",
 	"FF_KANIKO_SKIP_RELABEL_RECOMPRESS=1",
+	"FF_KANIKO_SKIP_UNSET_BUILD_ARGS=1",
 	"FF_KANIKO_SKIP_WRITE_WHITEOUTS=1",
+	"FF_KANIKO_SNAPSHOT_FILE_STATE=1",
 	"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=1",
+	"FF_KANIKO_SNAPSHOT_VOLUMES=1",
+	"FF_KANIKO_STRICT_WHITEOUTS=1",
 	"FF_KANIKO_UNPACK_XZ=1",
 	"FF_KANIKO_UNPACK_ZSTD=1",
 	"FF_KANIKO_UNTAR_SKIP_ROOT=1",
+	"FF_KANIKO_VERIFY_LAYER_DIGEST=1",
 	"FF_KANIKO_WARMER_BUILD_ARGS=1",
+	"FF_KANIKO_WARMER_EXECUTOR_PARITY=1",
 	"FF_KANIKO_WARMER_FAIL_ON_ERROR=1",
 	"FF_KANIKO_WARMER_PREDEFINED_ARGS=1",
 	"KANIKO_PRINT_PLAN=1",
@@ -274,8 +314,13 @@ var KanikoEnv = []string{
 }
 
 var WarmerEnv = []string{
+	"FF_KANIKO_CACHE_ADD_SOURCES=1",
 	"FF_KANIKO_CACHE_COPY_FROM=1",
 	"FF_KANIKO_CACHE_IMAGE_INDEX=1",
+	"FF_KANIKO_FROM_PLATFORM=1",
+	"FF_KANIKO_FROM_PREDEFINED_ARGS=1",
+	"FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT=1",
+	"FF_KANIKO_WARMER_EXECUTOR_PARITY=1",
 	"FF_KANIKO_WARMER_FAIL_ON_ERROR=1",
 }
 
@@ -286,10 +331,13 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 // Arguments to build Dockerfiles with when building with docker
 var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_target":               {"--target=second"},
+	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
 	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=context/foo"},
 	"Dockerfile_test_issue_mz1336":         {"--secret=id=foo,env=SECRET"},
 	"Dockerfile_test_cross_compile":        {"--platform=linux/" + crossCompileArch},
+	"Dockerfile_test_issue_mz1559":         {"--platform=linux/" + crossCompileArch},
+	"Dockerfile_test_issue_mz1559_scratch": {"--platform=linux/" + crossCompileArch},
 	"Dockerfile_test_issue_mz849":          dockerV2Flags,
 	"Dockerfile_test_issue_mz849_dockerv2": dockerV2Flags,
 	"Dockerfile_test_issue_mz1066_docker":  dockerV2Flags,
@@ -307,17 +355,20 @@ var additionalDockerFlagsMap = map[string][]string{
 
 // Override which kaniko executor image to use for a specific test
 var executorImages = map[string]string{
-	"Dockerfile_test_issue_mz444": ExecutorImageMoved,
-	"Dockerfile_test_issue_mz455": ExecutorImageTainted,
-	"Dockerfile_test_issue_mz595": AlpineImage,
+	"Dockerfile_test_issue_mz444":  ExecutorImageMoved,
+	"Dockerfile_test_issue_mz455":  ExecutorImageTainted,
+	"Dockerfile_test_issue_mz595":  AlpineImage,
+	"Dockerfile_test_issue_mz1462": ExecutorImageWarmed,
 }
 
 // Arguments to build Dockerfiles with when building with kaniko
 var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz822":                {"--cache=true", "--cache-copy-layers=true"},
+	"Dockerfile_test_digest_retry":               {"--image-fs-extract-retry=2"},
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz1201":               {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz824":                {"--cache=true"},
+	"Dockerfile_test_issue_mz1462":               {"--cache=true", "--no-push-cache", "--cache-dir=/plain-cache", "--image-format=oci"},
 	"Dockerfile_test_issue_519":                  {"--target=final_stage,nosquash1,nosquash2"},
 	"Dockerfile_test_issue_mz849":                {"--image-format=docker"},
 	"Dockerfile_test_issue_mz849_dockerv2":       {"--image-format=docker"},
@@ -327,6 +378,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_multistage_args_issue_1911": {"--target=base-custom2,nosquash1,nosquash2,nosquash3"},
 	"Dockerfile_test_cmd":                        {"--target=final,nosquash"},
 	"Dockerfile_test_issue_mz247":                {"--target=final,nosquash"},
+	"Dockerfile_test_issue_mz1648":               {"--target=final,nosquash"},
 	"Dockerfile_test_issue_mz276":                {"--target=second,nosquash"},
 	"Dockerfile_test_pre_defined_build_args":     {"--target=final,nosquash"},
 	"Dockerfile_test_issue_1837":                 {"--target=final,nosquash"},
@@ -341,9 +393,11 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_scratch":                    {"--single-snapshot"},
 	"Dockerfile_test_maintainer":                 {"--single-snapshot"},
 	"Dockerfile_test_target":                     {"--target=second"},
+	"Dockerfile_test_issue_mz1567":               {"--target=app"},
 	"Dockerfile_test_snapshotter_ignorelist":     {"--use-new-run=true", "-v=trace"},
 	"Dockerfile_test_issue_mz334":                {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz960":                {"--cache-copy-layers=true"},
+	"Dockerfile_test_cache_shared_base":          {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz876":                {"--use-new-run"},
 	"Dockerfile_test_issue_mz876_add":            {"--cache-copy-layers=true", "--cache-run-layers=false", "--reproducible"},
 	"Dockerfile_test_issue_mz876_link":           {"--cache-copy-layers=true", "--reproducible"},
@@ -367,14 +421,16 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_cg188":                {"--secret=id=netrc,env=SECRET"},
 	// mz511: we're using /etc/nsswitch.conf because it pre-exists
 	// in the kaniko image and can therefore safely be deleted.
-	"Dockerfile_test_issue_mz511":   {"--secret=id=netrc,src=/etc/nsswitch.conf", "--target=second,nosquash"},
-	"Dockerfile_test_ignore_path":   {"--ignore-path=/kaniko-extra-file", "--ignore-path=/kaniko-extra-dir"},
-	"Dockerfile_test_cross_compile": {"--custom-platform=linux/" + crossCompileArch},
-	"Dockerfile_test_issue_mz529":   {"--cleanup", "--target=final,nosquash"},
-	"Dockerfile_test_issue_mz595":   {"--cleanup"},
-	"Dockerfile_test_issue_mz661":   {"--secret=id=kaniko,src=/kaniko/executor"},
-	"Dockerfile_test_issue_mz1336":  {"--secret=id=foo,env=SECRET"},
-	"Dockerfile_test_issue_mz992":   {"--dryrun", "--tar-path=/kaniko/dryrun.tar", "--oci-layout-path=/kaniko/dryrun-layout"},
+	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=/etc/nsswitch.conf", "--target=second,nosquash"},
+	"Dockerfile_test_ignore_path":          {"--ignore-path=/kaniko-extra-file", "--ignore-path=/kaniko-extra-dir"},
+	"Dockerfile_test_cross_compile":        {"--custom-platform=linux/" + crossCompileArch},
+	"Dockerfile_test_issue_mz1559":         {"--custom-platform=linux/" + crossCompileArch},
+	"Dockerfile_test_issue_mz1559_scratch": {"--custom-platform=linux/" + crossCompileArch},
+	"Dockerfile_test_issue_mz529":          {"--cleanup", "--target=final,nosquash"},
+	"Dockerfile_test_issue_mz595":          {"--cleanup"},
+	"Dockerfile_test_issue_mz661":          {"--secret=id=kaniko,src=/kaniko/executor"},
+	"Dockerfile_test_issue_mz1336":         {"--secret=id=foo,env=SECRET"},
+	"Dockerfile_test_issue_mz992":          {"--dryrun", "--tar-path=/kaniko/dryrun.tar", "--oci-layout-path=/kaniko/dryrun-layout"},
 	"Dockerfile_test_issue_mz881": {
 		"--registry-certificate=localhost:5000=/mz881/registry-ca.crt",
 		"--registry-certificate=127.0.0.2:5001=/kaniko/ssl/certs/ca-certificates.crt",
@@ -403,11 +459,17 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": {"--require-add-checksum"},
 	"Dockerfile_test_issue_mz1375_stage_fail":     {"--require-add-checksum"},
 	"issue-mz1374": {"-c", "/workspace/../workspace"},
+	"Dockerfile_test_issue_mz1469_surplus_reproducible": {"--reproducible"},
+	"Dockerfile_test_issue_mz1480":                      {"--reproducible"},
+	"Dockerfile_test_issue_mz1565":                      {"-c", "/ctx[1]"},
+	"Dockerfile_test_issue_cg574":                       {"-c", `/vol[1]/ctx\x`},
+	"Dockerfile_test_registry_map_path_prefix":          {"--registry-map=localhost:5000=localhost:5000/mirror.example.com", "--skip-default-registry-fallback"},
 }
 
 var expectErr = map[string]int{
 	"Dockerfile_test_issue_cg326_1":  1,
 	"Dockerfile_test_issue_mz1140":   1,
+	"Dockerfile_test_issue_mz1564_1": 1,
 	"Dockerfile_test_add_404":        1,
 	"Dockerfile_test_issue_3373_1":   1,
 	"Dockerfile_test_issue_3373_2":   1,
@@ -430,11 +492,16 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": 1,
 	"Dockerfile_test_issue_mz1375_stage_fail":     1,
 	"Dockerfile_test_issue_mz1374":                1,
+	"Dockerfile_test_issue_mz1567":                1,
+	"Dockerfile_test_verify_layer_digest":         1,
+	"Dockerfile_test_issue_mz1539":                1,
 }
 
 var expectErrOutput = map[string]string{
+	"Dockerfile_test_issue_mz1539":                "could not parse reference",
 	"Dockerfile_test_issue_cg326_1":               "is not allowed: references parent directory",
 	"Dockerfile_test_issue_mz1140":                "must fit a 32 bit id",
+	"Dockerfile_test_issue_mz1564_1":              "invalid whiteout entry",
 	"Dockerfile_test_add_404":                     "invalid response status 404",
 	"Dockerfile_test_issue_3373_1":                "digest mismatch",
 	"Dockerfile_test_issue_3373_2":                "checksum requires HTTP(S) sources",
@@ -445,7 +512,7 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1160_3":              "in the kaniko directory",
 	"Dockerfile_test_issue_mz1160_4":              "in the kaniko directory",
 	"Dockerfile_test_issue_mz881":                 "x509: certificate signed by unknown authority",
-	"Dockerfile_test_issue_mz1133_2":              "COPY --link needs a numeric USER or --chown",
+	"Dockerfile_test_issue_mz1133_2":              "--link needs a numeric USER or --chown",
 	"Dockerfile_test_issue_mz1230_no_index":       "--index-file requires --provenance",
 	"Dockerfile_test_issue_mz1230_no_push_tar":    "--provenance with --no-push stores the attestation only in --oci-layout-path",
 	"Dockerfile_test_issue_mz1230_tar_no_index":   "--tar-path with --provenance requires --index-file",
@@ -456,6 +523,8 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": "invalid checksum digest format",
 	"Dockerfile_test_issue_mz1375_stage_fail":     "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
 	"Dockerfile_test_issue_mz1374":                "resolves to excluded path",
+	"Dockerfile_test_issue_mz1567":                "refers to invalid stage",
+	"Dockerfile_test_verify_layer_digest":         "verifying layer",
 }
 
 var crossCompileArch = func() string {
@@ -467,8 +536,12 @@ var crossCompileArch = func() string {
 
 // Platform overrides for docker pull and diffoci, keyed by test name.
 var platformMap = map[string]v1.Platform{
-	"TestRun/test_Dockerfile_test_cross_compile":          {OS: "linux", Architecture: crossCompileArch},
-	"TestLayers/test_layer_Dockerfile_test_cross_compile": {OS: "linux", Architecture: crossCompileArch},
+	"TestRun/test_Dockerfile_test_cross_compile":                 {OS: "linux", Architecture: crossCompileArch},
+	"TestLayers/test_layer_Dockerfile_test_cross_compile":        {OS: "linux", Architecture: crossCompileArch},
+	"TestRun/test_Dockerfile_test_issue_mz1559":                  {OS: "linux", Architecture: crossCompileArch},
+	"TestLayers/test_layer_Dockerfile_test_issue_mz1559":         {OS: "linux", Architecture: crossCompileArch},
+	"TestRun/test_Dockerfile_test_issue_mz1559_scratch":          {OS: "linux", Architecture: crossCompileArch},
+	"TestLayers/test_layer_Dockerfile_test_issue_mz1559_scratch": {OS: "linux", Architecture: crossCompileArch},
 }
 
 // Arguments to diffoci when comparing dockerfiles
@@ -483,20 +556,15 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_mz921":   {"--ignore-path=dest/linkS", "--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_multistage":    {"--extra-ignore-files=new", "--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_cross_compile": {"--platform=linux/" + crossCompileArch},
-	// kaniko adds parent directories of changed paths to the full-filesystem snapshot
-	"TestRun/test_Dockerfile_test_volume":   {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_volume_2": {"--extra-ignore-layer-length-mismatch"},
-	// FROM scratch we start with root, buildkit doesnt
-	"TestRun/test_Dockerfile_test_workdir_with_user": {"--extra-ignore-file-permissions"},
 	// We don't handle user nobody=-1 nogroup=-1 correctly
 	// if group is not set, buildkit defaults to 0
 	"TestRun/test_Dockerfile_test_user_nonexisting": {"--extra-ignore-file-permissions"},
-	// mz922: buildkit gives the implicitly created destination directory the mode that was
-	// requested, we subtract the umask from it, so /dir777 ends up 0755 instead of 0777.
-	"TestRun/test_Dockerfile_test_copyadd_chmod": {"--extra-ignore-files=dir777/"},
+	// buildkit leaves files copied over identical ones out of the layer, we write them again.
+	"TestRun/test_Dockerfile_test_issue_mz1121": {"--extra-ignore-files=root/.pyenv/lib/python,root/.pyenv/lib/os.py", "--extra-ignore-layer-length-mismatch"},
 	// `COPY --from` touches the atime of copied files, so two builds differ in it.
 	// diffoci only honors --ignore-file-atime together with --ignore-file-ctime.
-	"TestWarmer/test_warmer_Dockerfile_test_issue_mz1212": {"--ignore-file-atime", "--ignore-file-ctime"},
+	"TestWarmer/test_warmer_Dockerfile_test_issue_mz1212":        {"--ignore-file-atime", "--ignore-file-ctime"},
+	"TestWarmer/test_warmer_Dockerfile_test_issue_mz1559_warmer": {"--ignore-file-atime", "--ignore-file-ctime"},
 	// #mz155: `COPY --from` does not copy the timestamps from the source but touches new files with new timestamps.
 	// To test this we have to deactivate `--ignore-file-timestamps`. This is achieved here by deactivating `--semantic` comparison,
 	// which we pass by default, and then activating all the necessary ignores except file-timestamps.
@@ -505,6 +573,13 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_mz155": {"--semantic=false", "--ignore-history", "--ignore-file-meta-format", "--ignore-file-atime", "--ignore-file-ctime", "--extra-ignore-files=tmp/"},
 	// We enforce predefined ARGs are identical by dumping them to a file
 	"TestRun/test_Dockerfile_test_pre_defined_build_args": {"--extra-ignore-file-content=false"},
+	// mz1548: the resolved ARG values are dumped to /out
+	"TestRun/test_Dockerfile_test_issue_mz1548": {"--extra-ignore-file-content=false"},
+	// mz1648: the extracted fifos are stat'ed into /fifo.stat
+	"TestRun/test_Dockerfile_test_issue_mz1648": {"--extra-ignore-file-content=false"},
+	// each matrix instance writes its variant to /variant
+	"TestBake/test_bake_matrix/app-slim": {"--extra-ignore-file-content=false"},
+	"TestBake/test_bake_matrix/app-full": {"--extra-ignore-file-content=false"},
 	// mz511: We delete the builtin file /etc/nsswitch.conf to verify that secrets are persisted
 	// But we discovered a new issue with this. For builtins, buildkit will emit "whiteout" files,
 	// to remember that it was removed, we don't. So we end up with a diff in the resulting image.
@@ -553,6 +628,30 @@ var diffArgsMap = map[string][]string{
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
 	"Dockerfile_test_arg_secret": checkArgsNotPrinted,
+	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
+		// TestRun has network access, so a wiped cache dir would fall back to the registry.
+		// Planning already hits the cache before any stage runs, so only a hit after the wipe counts.
+		wipe := "Deleting filesystem..."
+		s := "Found sha256:cb64bbe7fa613666c234e1090e91427314ee18ec6420e9426cf4e7f314056813 in local cache"
+		_, afterWipe, found := strings.Cut(string(out), wipe)
+		if !found || !strings.Contains(afterWipe, s) {
+			return fmt.Errorf("output must contain %s after %s", s, wipe)
+		}
+		return nil
+	},
+	"Dockerfile_test_issue_mz1691": func(_ string, out []byte) error {
+		s := "#969 kaniko does not support '--network'"
+		if strings.Contains(string(out), s) {
+			return fmt.Errorf("output must not contain %s", s)
+		}
+		return nil
+	},
+	"Dockerfile_test_reproducible_mounted_base": func(_ string, out []byte) error {
+		if strings.Contains(string(out), "shared-base: stored") {
+			return fmt.Errorf("output must not contain shared-base: stored")
+		}
+		return nil
+	},
 	"Dockerfile_test_issue_mz1121": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT SnapshotCacheDir: 9B in 1 files under /var/lib/apt/lists",
@@ -560,6 +659,81 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotVCSDir: 4B in 1 files under /src/.git, use ADD <git url>",
 			"HINT SnapshotVCSDir: 6B in 1 files under /src/.hg, remove it in the same RUN",
 			"HINT SnapshotVCSDir: 3B in 1 files under /copied/.svn, copied from stage vcs, remove it in that stage or copy a narrower path",
+			"HINT SnapshotUnchanged: 14B in 2 files under /root/.pyenv/lib copied from stage build are identical to the files already there, copy only what that stage changed",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		return nil
+	},
+	"Dockerfile_test_snapshot_hints": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/ty, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.mypy_cache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/uv, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/pypoetry, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/ms-playwright, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.pnpm-store, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.local/share/pnpm/store, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.bun/install/cache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /go/pkg/mod/cache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cargo/git, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/dnf, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/yum, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.bundle/cache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/composer, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 12B in 2 files under 2 __pycache__ directories in /app, set ARG PYTHONDONTWRITEBYTECODE=1",
+			"HINT SnapshotCacheDir: 6B in 1 files under /.pytest_cache, remove it in the same RUN or build it in a separate stage",
+			"HINT SnapshotSensitiveFile: /root/.git-credentials, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.ssh/id_rsa, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotMetadataRewrite: 2.097MB in /app/metadata-rewrite.bin added on line 46 had its metadata (mode/owner) rewritten, set ownership and permissions in the RUN that creates it",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		if strings.Contains(string(out), "HINT SnapshotSensitiveFile: /root/.netrc") {
+			return fmt.Errorf("zero-byte /root/.netrc must not produce a hint")
+		}
+		if n := strings.Count(string(out), "HINT SnapshotMetadataRewrite:"); n != 1 {
+			return fmt.Errorf("output must contain exactly one SnapshotMetadataRewrite hint, got %d", n)
+		}
+		return nil
+	},
+	"Dockerfile_test_snapshot_sensitive_context": func(_ string, out []byte) error {
+		s := "HINT SnapshotSensitiveFile: /root/.netrc, exclude it in .dockerignore or provide it with RUN --mount=type=secret"
+		if !strings.Contains(string(out), s) {
+			return fmt.Errorf("output must contain %s", s)
+		}
+		return nil
+	},
+	"Dockerfile_test_env_secret_hint": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT EnvSecret: GH_TOKEN holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_TOKEN",
+			"HINT EnvSecret: GH_PAIR holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_PAIR",
+			"HINT EnvSecret: DB_URL holds a token and is stored in the image config, use RUN --mount=type=secret,env=DB_URL",
+			"HINT ArgSecret: GH_TOKEN holds a token, which can end up in the image history, consider RUN --mount=type=secret,env=GH_TOKEN",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		for _, key := range []string{"PLACEHOLDER", "DB_EXAMPLE"} {
+			if strings.Contains(string(out), "HINT EnvSecret: "+key) {
+				return fmt.Errorf("low-entropy %s must not produce a hint", key)
+			}
+		}
+		return nil
+	},
+	"Dockerfile_test_snapshot_hints_removed_later": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT SnapshotRemovedLater: 18B in 2 files under /tmp/dl added on line 5 are deleted again and still take space in the image, remove them in the same RUN",
+			"HINT SnapshotRemovedLater: 4B in /tmp/ctx/foo added on line 6 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore",
+			"HINT SnapshotRemovedLater: 9B in /tmp/build/tool.deb copied from stage build on line 7 is deleted again and still takes space in the image, use RUN --mount=type=bind,from=<stage> or remove it in that stage",
+			"HINT SnapshotRemovedLater: 113B in /tmp/arc/mz1122.tar.gz added on line 8 is deleted again and still takes space in the image, use ADD to unpack it, or RUN --mount=type=bind",
+			"HINT SnapshotRemovedLater: 27B in /tmp/gz/mz1122.txt.gz added on line 9 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
@@ -590,6 +764,15 @@ var outputChecks = map[string]func(string, []byte) error{
 }
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_cache_shared_base": func(_ string, out []byte) error {
+		if !strings.Contains(string(out), "Eliminating stage") {
+			return fmt.Errorf("output must contain Eliminating stage")
+		}
+		if strings.Contains(string(out), "shared-base: stored") {
+			return fmt.Errorf("output must not contain shared-base: stored")
+		}
+		return nil
+	},
 	"Dockerfile_test_issue_mz334": func(_ string, out []byte) error {
 		for _, cmd := range []string{
 			"COPY --from=first /blubb /blubb",
@@ -623,6 +806,27 @@ var imageChecks = map[string]func(*testing.T, string){
 		// final stage is based on first; if second's LABEL mutated first's shared map the value is "second"
 		if got, want := strings.TrimSpace(string(out)), "first"; got != want {
 			t.Errorf("final stage label 'from': got %q, want %q (shallow-copy corruption from second stage)", got, want)
+		}
+	},
+	"Dockerfile_test_issue_mz1559_scratch": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		ref, err := name.ParseReference(kanikoImage, name.WeakValidation)
+		if err != nil {
+			t.Errorf("parse %s: %v", kanikoImage, err)
+			return
+		}
+		img, err := remote.Image(ref)
+		if err != nil {
+			t.Errorf("fetch %s: %v", kanikoImage, err)
+			return
+		}
+		cfg, err := img.ConfigFile()
+		if err != nil {
+			t.Errorf("config of %s: %v", kanikoImage, err)
+			return
+		}
+		if cfg.Architecture != crossCompileArch {
+			t.Errorf("architecture: got %q, want %q", cfg.Architecture, crossCompileArch)
 		}
 	},
 }
@@ -750,12 +954,16 @@ var expectedWarnings = map[string]string{
 	"Dockerfile_test_issue_mz936": "shared-base:",
 	// mz1007: the test disables FF_KANIKO_SHARED_BASE_CACHE, which the flag registry warns about.
 	"Dockerfile_test_issue_mz1007": "feature flags explicitly disabled, please create an issue for your use-case: FF_KANIKO_SHARED_BASE_CACHE",
-	// mz991: the repro needs a MAINTAINER, which warns twice, once from the buildkit
-	// linter and once from kaniko skipping the command. Both lines say "is deprecated".
+	"Dockerfile_test_issue_mz1427": "resuming blob",
+	// mz991: the repro needs a MAINTAINER, which the buildkit linter warns about.
+	// With FF_KANIKO_MAINTAINER off kaniko warns a second time when it skips it.
 	"Dockerfile_test_issue_mz991": "is deprecated",
+	// The buildkit linter warns on every MAINTAINER instruction.
+	"Dockerfile_test_maintainer": "Maintainer instruction is deprecated in favor of using label",
 	// 1599: a fifo COPY into /kaniko must warn and be skipped like any other file.
 	"Dockerfile_test_issue_1599_2": "Skipping copy targeting kaniko directory",
 	"Dockerfile_test_issue_cg533":  "Skipping hardlink probe",
+	"Dockerfile_test_digest_retry": "Retrying operation",
 }
 
 func checkNoWarnings(dockerfile string, out []byte) error {
@@ -874,6 +1082,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_cache_install":      {},
 		"Dockerfile_test_cache_perm":         {},
 		"Dockerfile_test_cache_copy":         {},
+		"Dockerfile_test_cache_shared_base":  {},
 		"Dockerfile_test_issue_3429":         {},
 		"Dockerfile_test_issue_workdir":      {},
 		"Dockerfile_test_issue_add":          {},
@@ -900,17 +1109,20 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_cache_copy_oci":    {},
 	}
 	d.TestWarmerDockerfiles = map[string]struct{}{
-		"Dockerfile_test_issue_mz320":  {},
-		"Dockerfile_test_issue_mz1212": {},
+		"Dockerfile_test_issue_mz320":            {},
+		"Dockerfile_test_issue_mz1212":           {},
+		"Dockerfile_test_issue_mz1559_warmer":    {},
+		"Dockerfile_test_warmer_remote_bind_mnt": {},
 	}
 	d.TestMountDockerfiles = map[string]struct{}{
 		"Dockerfile_test_issue_mz1007": {},
 	}
 	d.TestReproducibleDockerfiles = map[string]struct{}{
-		"Dockerfile_test_copy_reproducible": {},
-		"Dockerfile_test_issue_mz731":       {},
-		"Dockerfile_test_issue_mz851":       {},
-		"Dockerfile_test_issue_mz1365":      {},
+		"Dockerfile_test_copy_reproducible":         {},
+		"Dockerfile_test_issue_mz731":               {},
+		"Dockerfile_test_issue_mz851":               {},
+		"Dockerfile_test_issue_mz1365":              {},
+		"Dockerfile_test_reproducible_mounted_base": {},
 	}
 	d.TestKanikoOnlyDockerfiles = map[string]struct{}{
 		"Dockerfile_test_issue_2567":     {},
@@ -922,10 +1134,16 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz473":    {},
 		"Dockerfile_test_issue_mz560":    {},
 		"Dockerfile_test_issue_mz1065":   {},
+		"Dockerfile_test_issue_mz1427":   {},
 		"Dockerfile_test_issue_mz661":    {},
 		"Dockerfile_test_issue_mz992":    {},
 		"Dockerfile_test_issue_mz1066":   {},
 		"Dockerfile_test_issue_mz1133_1": {},
+		// diffoci --semantic ignores history
+		"Dockerfile_test_issue_mz1469":                      {},
+		"Dockerfile_test_issue_mz1469_surplus":              {},
+		"Dockerfile_test_issue_mz1469_surplus_reproducible": {},
+		"Dockerfile_test_issue_mz1480":                      {},
 		// docker sets none of these annotations
 		"Dockerfile_test_issue_mz1227":               {},
 		"Dockerfile_test_issue_mz1227_ci":            {},
@@ -939,6 +1157,8 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz1230_reproducible":  {},
 		"Dockerfile_test_issue_mz1230_oci":           {},
 		"Dockerfile_test_issue_mz1230_tar":           {},
+		// docker would take the tampered fetches
+		"Dockerfile_test_digest_retry": {},
 	}
 	return &d
 }
@@ -1127,13 +1347,16 @@ func (d *DockerFileBuilder) buildCachedImage(t *testing.T, config *integrationTe
 	return nil
 }
 
-func (d *DockerFileBuilder) buildCachedImageInContext(t *testing.T, config *integrationTestConfig, cacheRepo, dockerfile, contextDir string, version int) error {
+func (d *DockerFileBuilder) buildCachedImageInContext(t *testing.T, config *integrationTestConfig, cacheRepo, dockerfile, contextDir string, version int, envs ...string) error {
 	cwd := config.dir
 
 	kanikoImage := GetVersionedKanikoImage(config.imageRepo, filepath.Base(contextDir), version)
 
 	dockerRunFlags := []string{"run", "--net=host", "-v", cwd + ":/workspace"}
 	dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
+	for _, envVariable := range envs {
+		dockerRunFlags = append(dockerRunFlags, "-e", envVariable)
+	}
 	dockerRunFlags = addAuthFlags(dockerRunFlags)
 	dockerRunFlags = addCoverageFlags(dockerRunFlags)
 	dockerRunFlags = append(dockerRunFlags, ExecutorImage,
@@ -1173,6 +1396,31 @@ func populateVolumeCache(t *testing.T, config *integrationTestConfig) error {
 	t.Logf("%s", out)
 	if err != nil {
 		return fmt.Errorf("failed to warm kaniko cache: %w", err)
+	}
+	return nil
+}
+
+func populateDockerfileCache(t *testing.T, config *integrationTestConfig, dockerfile string) error {
+	cmd := []string{
+		"run", "--net=host",
+		"-v", config.dir + ":/workspace",
+	}
+	for _, envVariable := range WarmerEnv {
+		cmd = append(cmd, "-e", envVariable)
+	}
+	cmd = addAuthFlags(cmd)
+	cmd = addCoverageFlags(cmd)
+	cmd = append(cmd,
+		WarmerImage,
+		"-c", cacheDir,
+		"-d", dockerfile,
+	)
+
+	warmerCmd := exec.Command("docker", cmd...)
+	out, err := RunCommandWithoutTest(warmerCmd)
+	t.Logf("%s", out)
+	if err != nil {
+		return fmt.Errorf("failed to warm Dockerfile images: %w", err)
 	}
 	return nil
 }
@@ -1302,6 +1550,12 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 		}
 		return flags
 	},
+	"Dockerfile_test_issue_mz1565": func(ctx string) []string {
+		return []string{"-v", ctx + ":/ctx[1]:ro"}
+	},
+	"Dockerfile_test_issue_cg574": func(ctx string) []string {
+		return []string{"-v", ctx + `:/vol[1]/ctx\x:ro`}
+	},
 	"Dockerfile_test_mounted_symlink_kaniko": func(ctx string) []string {
 		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/lib.so:ro"}
 	},
@@ -1356,6 +1610,13 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 	"Dockerfile_test_issue_mz1230_tar": func(_ string) []string {
 		return indexFileMount("Dockerfile_test_issue_mz1230_tar")
 	},
+}
+
+var historyDockerfiles = map[string]string{
+	"Dockerfile_test_issue_mz1469":                      "RUN echo aligned > /aligned",
+	"Dockerfile_test_issue_mz1469_surplus":              "RUN echo aligned > /aligned",
+	"Dockerfile_test_issue_mz1469_surplus_reproducible": "RUN echo aligned > /aligned",
+	"Dockerfile_test_issue_mz1480":                      "RUN echo aligned > /aligned",
 }
 
 var indexFileDockerfiles = map[string]struct{}{

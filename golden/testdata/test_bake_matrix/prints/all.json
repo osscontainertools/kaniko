@@ -1,0 +1,28 @@
+{
+  "target": {
+    "app-full": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:latest-full"
+      ],
+      "build_arg": {
+        "VARIANT": "full"
+      }
+    },
+    "app-slim": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:latest-slim"
+      ],
+      "build_arg": {
+        "VARIANT": "slim"
+      }
+    },
+    "tools": {
+      "target": "tools",
+      "destination": [
+        "registry.example.com/tools:latest"
+      ]
+    }
+  }
+}

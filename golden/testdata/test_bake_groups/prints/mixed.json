@@ -1,0 +1,22 @@
+{
+  "target": {
+    "app": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:latest"
+      ]
+    },
+    "debug": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:debug"
+      ]
+    },
+    "tools": {
+      "target": "tools",
+      "destination": [
+        "registry.example.com/tools:latest"
+      ]
+    }
+  }
+}

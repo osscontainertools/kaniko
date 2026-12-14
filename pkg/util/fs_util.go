@@ -238,17 +238,20 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 		base := filepath.Base(path)
 
 		if strings.HasPrefix(base, archive.WhiteoutPrefix) {
-			securePath, err := securejoin.SecureJoin(root, cleanedName)
+			securePath, err := containedJoin(root, cleanedName)
 			if err != nil {
 				return nil, fmt.Errorf("resolving whiteout path for %q: %w", hdr.Name, err)
 			}
 			dir := filepath.Dir(securePath)
 
 			name := strings.TrimPrefix(base, archive.WhiteoutPrefix)
+			if config.FF.StrictWhiteouts && (name == "" || name == "." || name == "..") {
+				return nil, fmt.Errorf("invalid whiteout entry %q", hdr.Name)
+			}
 			path := filepath.Join(dir, name)
 			logrus.Tracef("Whiting out %s", path)
 
-			if CheckCleanedPathAgainstIgnoreList(path) {
+			if CheckCleanedPathAgainstIgnoreList(path) && !(config.FF.StrictWhiteouts && checkIgnoreListRoot(root)) {
 				logrus.Tracef("Not deleting %s, as it's ignored", path)
 				continue
 			}
@@ -273,6 +276,15 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, erro
 		}
 
 		extractedFiles = append(extractedFiles, filepath.Join(root, cleanedName))
+		timing.ExtractedBytes.Add(hdr.Size)
+	}
+	timing.ExtractedEntries.Add(int64(len(extractedFiles)))
+	if config.FF.VerifyLayerDigest {
+		// the blob digest is only checked once the stream hits EOF, and tar stops at its end-of-archive marker
+		_, err = io.Copy(io.Discard, r)
+		if err != nil {
+			return nil, fmt.Errorf("verifying layer %d: %w", i, err)
+		}
 	}
 	return extractedFiles, nil
 }
@@ -361,8 +373,41 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 	return true, err
 }
 
-func UnTar(r io.Reader, dest string, chownOwner *Owner) ([]string, error) {
+// the walk must visit parents first: an excluded entry is held back until a negated pattern keeps something below it
+func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string]T, name string, v T) ([]T, error) {
+	excluded := false
+	if name != "." {
+		matched, err := exclude.MatchesOrParentMatches(name)
+		if err != nil {
+			return nil, fmt.Errorf("matching exclude patterns: %w", err)
+		}
+		excluded = matched
+	}
+	var emit []T
+	if excluded {
+		held[name] = v
+	} else {
+		if len(held) > 0 {
+			var parents []string
+			for dir := filepath.Dir(name); dir != "." && dir != "/"; dir = filepath.Dir(dir) {
+				parents = append(parents, dir)
+			}
+			for _, dir := range slices.Backward(parents) {
+				parent, ok := held[dir]
+				if ok {
+					emit = append(emit, parent)
+					delete(held, dir)
+				}
+			}
+		}
+		emit = append(emit, v)
+	}
+	return emit, nil
+}
+
+func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher) ([]string, error) {
 	var extractedFiles []string
+	held := map[string]*tar.Header{}
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -376,10 +421,34 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner) ([]string, error) {
 		if cleanedName == "." && config.FF.UntarSkipRoot {
 			continue
 		}
-		if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
-			return nil, err
+		if exclude == nil {
+			if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
+				return nil, err
+			}
+			extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
+		} else {
+			emit, err := excludeVisit(exclude, held, cleanedName, hdr)
+			if err != nil {
+				return nil, err
+			}
+			for _, h := range emit {
+				// tar -x never writes an excluded entry, a held parent is replayed only as a directory
+				if h != hdr && h.Typeflag != tar.TypeDir {
+					continue
+				}
+				name := filepath.Clean(h.Name)
+				// a held directory was read earlier, only the current entry has content
+				var content io.Reader = tr
+				if h != hdr {
+					content = strings.NewReader("")
+				}
+				err := ExtractFileWithChown(dest, h, name, content, chownOwner)
+				if err != nil {
+					return nil, err
+				}
+				extractedFiles = append(extractedFiles, filepath.Join(dest, name))
+			}
 		}
-		extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
 	}
 	return extractedFiles, nil
 }
@@ -398,7 +467,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 	// the full name would resolve the final component when it is a symlink we
 	// mean to overwrite, writing through it and creating loops like
 	// bin/sh -> dash -> dash.
-	secureDir, err := securejoin.SecureJoin(dest, filepath.Dir(cleanedName))
+	secureDir, err := containedJoin(dest, filepath.Dir(cleanedName))
 	if err != nil {
 		if !errors.Is(err, syscall.ELOOP) {
 			return fmt.Errorf("resolving path for %q: %w", hdr.Name, err)
@@ -601,6 +670,36 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 				return err
 			}
 		}
+	case tar.TypeFifo:
+		if !config.FF.ExtractFifos {
+			return nil
+		}
+		logrus.Tracef("Creating fifo %s", path)
+		err := os.MkdirAll(dir, 0o755)
+		if err != nil {
+			return err
+		}
+		if FilepathExists(path) {
+			skip, err := removeAllSkipIgnored(path)
+			if err != nil {
+				return fmt.Errorf("error removing %s to make way for new fifo: %w", path, err)
+			}
+			if skip {
+				return nil
+			}
+		}
+		err = unix.Mkfifo(path, uint32(mode.Perm()))
+		if err != nil {
+			return fmt.Errorf("creating fifo %s: %w", path, err)
+		}
+		err = setFilePermissions(path, mode, owner)
+		if err != nil {
+			return err
+		}
+		err = setFileTimes(path, hdr.AccessTime, hdr.ModTime)
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -699,7 +798,14 @@ func RelativeFiles(fp string, root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if CheckCleanedPathAgainstIgnoreList(path) && !hasCleanedFilepathPrefix(filepath.Clean(path), cleanedRoot, false) {
+		var underRoot bool
+		if config.FF.GlobCharPaths {
+			// the root is a literal path, its glob characters match only themselves
+			underRoot = strings.HasPrefix(filepath.Clean(path)+"/", cleanedRoot+"/")
+		} else {
+			underRoot = hasCleanedFilepathPrefix(filepath.Clean(path), cleanedRoot, false)
+		}
+		if CheckCleanedPathAgainstIgnoreList(path) && !underRoot {
 			return nil
 		}
 		relPath, err := filepath.Rel(root, path)
@@ -755,9 +861,9 @@ func resetFileOwnershipIfNotMatching(path string, newUID, newGID uint32) error {
 }
 
 // CreateFile creates a file at path and copies over contents from the reader
-func CreateFile(path string, reader io.Reader, perm os.FileMode, dirPerm os.FileMode, owner *Owner) error {
+func CreateFile(path string, reader io.Reader, perm os.FileMode, owner *Owner, dirPerm ...os.FileMode) error {
 	// Create directory path if it doesn't exist
-	if err := createParentDirectory(path, owner, dirPerm); err != nil {
+	if err := createParentDirectory(path, owner, dirPerm...); err != nil {
 		return fmt.Errorf("creating parent dir: %w", err)
 	}
 
@@ -803,7 +909,7 @@ func AddVolumePathToIgnoreList(path string) {
 //  1. If <src> is a remote file URL:
 //     - destination will have permissions of 0600 by default if not specified with chmod
 //     - If remote file has HTTP Last-Modified header, we set the mtime of the file to that timestamp
-func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, checksum digest.Digest) error {
+func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, checksum digest.Digest, dirChmod ...fs.FileMode) error {
 	resp, err := http.Get(rawurl) //nolint:noctx
 	if err != nil {
 		return err
@@ -822,7 +928,7 @@ func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, ch
 		body = io.TeeReader(resp.Body, digester.Hash())
 	}
 
-	if err := CreateFile(dest, body, chmod, 0o755, owner); err != nil {
+	if err := CreateFile(dest, body, chmod, owner, dirChmod...); err != nil {
 		return err
 	}
 
@@ -859,7 +965,7 @@ type timestampUpdate struct {
 
 // CopyDir copies the file or directory at src to dest
 // It returns a list of files it copied over
-func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool) ([]string, error) {
+func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
@@ -869,6 +975,18 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 	files, err := RelativeFiles("", src)
 	if err != nil {
 		return nil, fmt.Errorf("copying dir: %w", err)
+	}
+	if exclude != nil {
+		var kept []string
+		held := map[string]string{}
+		for _, file := range files {
+			emit, err := excludeVisit(exclude, held, filepath.Join(excludePrefix, file), file)
+			if err != nil {
+				return nil, err
+			}
+			kept = append(kept, emit...)
+		}
+		files = kept
 	}
 	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner)
 }
@@ -897,13 +1015,7 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 
 			perm := os.FileMode(0o755)
 			if !useDefaultChmod && config.FF.CopyChmodOnImplicitDirs {
-				// mz507: Here we want to implement chmod on implicit dirs to be
-				// compatible with buildkit. buildkit's mkdir does not whiteout the umask.
-				// As ours does we have to apply the umask here beforehand.
-				old := syscall.Umask(0)
-				syscall.Umask(old)
-				umask := os.FileMode(old)
-				perm = chmod.Apply(fi.Mode()) & ^umask
+				perm = chmod.Apply(fi.Mode())
 			}
 
 			if err := MkdirAllWithPermissions(destPath, perm, DetermineTargetFileOwnership(fi, owner), keepDestOwner); err != nil {
@@ -936,7 +1048,11 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			// #2594: inode already copied — create a hardlink instead of duplicating content.
 			logrus.Tracef("Creating hardlink %s -> %s", destPath, linkDst)
 			linkOwner := DetermineTargetFileOwnership(fi, owner)
-			if err := createParentDirectory(destPath, &linkOwner, chmod.Apply(0o755)); err != nil {
+			var dirPerm []os.FileMode
+			if config.FF.CopyChmodOnImplicitDirs {
+				dirPerm = append(dirPerm, chmod.Apply(0o755))
+			}
+			if err := createParentDirectory(destPath, &linkOwner, dirPerm...); err != nil {
 				return nil, err
 			}
 			if err := os.Link(linkDst, destPath); err != nil {
@@ -995,7 +1111,11 @@ func CreateFifo(src, dest string, fi os.FileInfo, context FileContext, owner *Ow
 		return false, nil
 	}
 	fifoOwner := DetermineTargetFileOwnership(fi, owner)
-	if err := createParentDirectory(dest, &fifoOwner, chmod.Apply(0o755)); err != nil {
+	var dirPerm []os.FileMode
+	if config.FF.CopyChmodOnImplicitDirs {
+		dirPerm = append(dirPerm, chmod.Apply(0o755))
+	}
+	if err := createParentDirectory(dest, &fifoOwner, dirPerm...); err != nil {
 		return false, err
 	}
 	if FilepathExists(dest) {
@@ -1165,7 +1285,11 @@ func copyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owne
 		perm = chmod.Apply(fi.Mode())
 	}
 
-	err = CreateFile(dest, srcFile, perm, chmod.Apply(0o755), &fileOwner)
+	var dirPerm []os.FileMode
+	if config.FF.CopyChmodOnImplicitDirs {
+		dirPerm = append(dirPerm, chmod.Apply(0o755))
+	}
+	err = CreateFile(dest, srcFile, perm, &fileOwner, dirPerm...)
 	if err != nil {
 		return false, err
 	}
@@ -1192,7 +1316,7 @@ func CopyFileInternal(src, dest string, _ FileContext) error {
 	stat := fi.Sys().(*syscall.Stat_t)
 	mode := fi.Mode()
 
-	err = CreateFile(dest, srcFile, mode, 0o755, &Owner{UID: stat.Uid, GID: stat.Gid})
+	err = CreateFile(dest, srcFile, mode, &Owner{UID: stat.Uid, GID: stat.Gid})
 	if err != nil {
 		return err
 	}
@@ -1283,6 +1407,16 @@ func HasFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
 }
 
 func hasCleanedFilepathPrefix(path, prefix string, prefixMatchOnly bool) bool {
+	if config.FF.LiteralPathPrefix {
+		switch {
+		case path == prefix:
+			return !prefixMatchOnly
+		case prefix == "/":
+			return strings.HasPrefix(path, "/")
+		default:
+			return len(path) > len(prefix) && path[len(prefix)] == '/' && strings.HasPrefix(path, prefix)
+		}
+	}
 	prefixArray := strings.Split(prefix, "/")
 	pathArray := strings.SplitN(path, "/", len(prefixArray)+1)
 	if len(pathArray) < len(prefixArray) {
@@ -1588,7 +1722,7 @@ func CopyTimestamps(src os.FileInfo, dest string) error {
 
 func createParentDirectory(path string, owner *Owner, dirPerm ...os.FileMode) error {
 	perm := os.FileMode(0o755)
-	if len(dirPerm) > 0 && config.FF.CopyChmodOnImplicitDirs {
+	if len(dirPerm) > 0 {
 		perm = dirPerm[0]
 	}
 	baseDir := filepath.Dir(path)
@@ -1610,6 +1744,13 @@ func createParentDirectory(path string, owner *Owner, dirPerm ...os.FileMode) er
 				}
 				if owner != nil {
 					err = os.Chown(dir, int(owner.UID), int(owner.GID))
+					if err != nil {
+						return err
+					}
+				}
+				// mkdir applies the umask, chmod to get the mode we were actually asked for
+				if len(dirPerm) > 0 {
+					err = os.Chmod(dir, perm)
 					if err != nil {
 						return err
 					}
@@ -1641,7 +1782,7 @@ func InitIgnoreList() error {
 
 type walkFSResult struct {
 	filesAdded    []string
-	hashes        map[string]string
+	hashes        map[string]FileState
 	existingPaths map[string]struct{}
 	err           error
 }
@@ -1657,9 +1798,9 @@ type walkFSResult struct {
 func WalkFS(
 	dir string,
 	existingPaths map[string]struct{},
-	changeFunc func(string) (string, bool, error),
+	changeFunc func(string) (FileState, bool, error),
 	workers int,
-) ([]string, map[string]string, map[string]struct{}, error) {
+) ([]string, map[string]FileState, map[string]struct{}, error) {
 	timeOutStr := os.Getenv(snapshotTimeout)
 	if timeOutStr == "" {
 		logrus.Tracef("Environment '%s' not set. Using default snapshot timeout '%s'", snapshotTimeout, defaultTimeout)
@@ -1690,9 +1831,9 @@ func WalkFS(
 	}
 }
 
-func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(string) (string, bool, error), workers int) ([]string, map[string]string, map[string]struct{}, error) {
+func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(string) (FileState, bool, error), workers int) ([]string, map[string]FileState, map[string]struct{}, error) {
 	foundPaths := make([]string, 0)
-	hashes := map[string]string{}
+	hashes := map[string]FileState{}
 	deletedFiles := existingPaths // Make a reference.
 	paths := make([]string, 0)
 
@@ -1709,6 +1850,7 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 			}
 			return nil
 		}
+		timing.PathsWalked.Add(1)
 
 		// File is existing on disk, remove it from deleted files.
 		delete(deletedFiles, path)
@@ -1739,7 +1881,7 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		hashes = make(map[string]string, len(paths))
+		hashes = make(map[string]FileState, len(paths))
 		for i, path := range paths {
 			hashes[path] = hashed[i]
 			if changed[i] {
@@ -1754,8 +1896,8 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 // runChangeFunc calls changeFunc on every path with workers goroutines. It
 // returns, per index, the hash and whether the path changed, or the first
 // error any worker hit.
-func runChangeFunc(paths []string, changeFunc func(string) (string, bool, error), workers int) ([]string, []bool, error) {
-	hashed := make([]string, len(paths))
+func runChangeFunc(paths []string, changeFunc func(string) (FileState, bool, error), workers int) ([]FileState, []bool, error) {
+	hashed := make([]FileState, len(paths))
 	changed := make([]bool, len(paths))
 	var next atomic.Int64
 	g, ctx := errgroup.WithContext(context.Background())
@@ -1781,9 +1923,16 @@ func runChangeFunc(paths []string, changeFunc func(string) (string, bool, error)
 }
 
 // GetFSInfoMap given a directory gets a map of FileInfo for all files
-func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.FileInfo, []string, error) {
+func GetFSInfoMap(dir string, existing map[string]os.FileInfo, withDeleted bool) (map[string]os.FileInfo, []string, map[string]struct{}, error) {
 	fileMap := map[string]os.FileInfo{}
 	foundPaths := []string{}
+	var deleted map[string]struct{}
+	if withDeleted {
+		deleted = make(map[string]struct{}, len(existing))
+		for path := range existing {
+			deleted[path] = struct{}{}
+		}
+	}
 	timer := timing.Start("Walking filesystem with Stat")
 	callback := func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
@@ -1796,6 +1945,7 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.Fi
 			}
 			return nil
 		}
+		timing.PathsWalked.Add(1)
 		if fi, err := os.Lstat(path); err == nil {
 			if fiPrevious, ok := existing[path]; ok {
 				// check if file changed
@@ -1803,6 +1953,7 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.Fi
 					fileMap[path] = fi
 					foundPaths = append(foundPaths, path)
 				}
+				delete(deleted, path)
 			} else {
 				// new path
 				fileMap[path] = fi
@@ -1813,10 +1964,10 @@ func GetFSInfoMap(dir string, existing map[string]os.FileInfo) (map[string]os.Fi
 	}
 	err := fs.WalkDir(FSys, dir, callback)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	timer.End()
-	return fileMap, foundPaths, nil
+	return fileMap, foundPaths, deleted, nil
 }
 
 func isSame(fi1, fi2 os.FileInfo) bool {
