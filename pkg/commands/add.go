@@ -350,7 +350,7 @@ func ValidateAddPolicy(cmd *instructions.AddCommand, fileContext util.FileContex
 		return fmt.Errorf("resolving ADD sources for policy: %w", err)
 	}
 	checksum := ""
-	if cmd.Checksum != "" {
+	if kConfig.FF.AddChecksum && cmd.Checksum != "" {
 		checksum, err = util.ResolveEnvironmentReplacement(cmd.Checksum, replacementEnvs, false)
 		if err != nil {
 			return fmt.Errorf("resolving ADD checksum for policy: %w", err)

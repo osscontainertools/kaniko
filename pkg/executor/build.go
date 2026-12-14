@@ -1815,6 +1815,12 @@ func validateGitContextInput(opts *config.KanikoOptions) error {
 			input.Branch = input.Ref
 		}
 	}
+	// --git=branch replaces the ref that is cloned, but a commit or tag in the fragment is still fetched and checked out.
+	if branch := opts.Git.Branch; branch != "" && (input.Ref == "" || input.IsBranch) {
+		input.Ref = branch
+		input.IsBranch = true
+		input.Branch = branch
+	}
 	if input.Commit == "" && len(parts) > 2 {
 		input.Commit = parts[2]
 		input.Checksum = parts[2]

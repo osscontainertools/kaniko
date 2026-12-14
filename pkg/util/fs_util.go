@@ -935,6 +935,10 @@ func downloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, ch
 			if checkRedirect != nil {
 				return checkRedirect(req, via)
 			}
+			// http.Client's default limit, which a non-nil CheckRedirect replaces
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
 			return nil
 		}
 	}

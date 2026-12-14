@@ -17,7 +17,9 @@ limitations under the License.
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -212,6 +214,20 @@ than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 					if err := os.Rename(ignore, in.dockerfile+".dockerignore"); err != nil {
 						return fmt.Errorf("storing dockerignore of target %q: %w", target.ID, err)
 					}
+				}
+				// Targets can share a policy, so it is copied rather than moved.
+				if in.inputPolicyPath != "" {
+					rego, err := os.ReadFile(in.inputPolicyPath)
+					switch {
+					case errors.Is(err, fs.ErrNotExist):
+					case err != nil:
+						return fmt.Errorf("reading input policy of target %q: %w", target.ID, err)
+					default:
+						if err := os.WriteFile(in.dockerfile+".rego", rego, 0o600); err != nil {
+							return fmt.Errorf("storing input policy of target %q: %w", target.ID, err)
+						}
+					}
+					in.inputPolicyPath = in.dockerfile + ".rego"
 				}
 			}
 			inputs[i] = in
