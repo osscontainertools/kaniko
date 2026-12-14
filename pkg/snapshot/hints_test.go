@@ -76,6 +76,28 @@ func TestCacheEnvRulesSymlink(t *testing.T) {
 	}
 }
 
+func TestCacheEnvRulesSymlinkDotDot(t *testing.T) {
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(tmp, "tool", "sub")
+	pip := filepath.Join(tmp, "tool", "pip")
+	for _, d := range []string{sub, pip} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(tmp, "link")
+	if err := os.Symlink(sub, link); err != nil {
+		t.Fatal(err)
+	}
+	rules := cacheEnvRules([]string{"PIP_CACHE_DIR=link/../pip"}, tmp)
+	if len(rules) != 1 || rules[0].dir != pip+"/" {
+		t.Fatalf("got %v, want one rule for %s/", rules, pip)
+	}
+}
+
 func TestCacheEnvRulesAdvice(t *testing.T) {
 	rules := cacheEnvRules([]string{"PIP_CACHE_DIR=/var/cache/pip"}, "/")
 	want := "use RUN --mount=type=cache,target=/var/cache/pip or remove it in the same RUN"

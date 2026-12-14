@@ -184,11 +184,15 @@ func cacheEnvRules(env []string, workdir string) []pathRule {
 			continue
 		}
 		if !filepath.IsAbs(val) {
-			val = filepath.Join("/", workdir, val)
+			val = "/" + workdir + "/" + val
 		}
-		target := filepath.Join(val, c.sub)
+		if c.sub != "" {
+			val += "/" + c.sub
+		}
+		// Joining would clean `..` before a symlink in val is resolved.
+		target := filepath.Clean(val)
 		// The snapshot walk does not follow symlinks, it reports files under the link's target.
-		dir, err := filepath.EvalSymlinks(target)
+		dir, err := filepath.EvalSymlinks(val)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
 				logrus.Debugf("Resolving cache directory %s: %v", target, err)
