@@ -38,6 +38,7 @@ const (
 	RunApkCacheMount        Rule = "RunApkCacheMount"
 	WorkdirIgnored          Rule = "WorkdirIgnored"
 	EnvSecret               Rule = "EnvSecret"
+	EnvBuildOnly            Rule = "EnvBuildOnly"
 	ArgSecret               Rule = "ArgSecret"
 )
 
