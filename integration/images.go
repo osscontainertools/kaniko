@@ -612,6 +612,8 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_cg73":        {"--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_issue_cg188":       {"--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_run_tmpfs_mnt":     {"--extra-ignore-layer-length-mismatch"},
+	// Creating a cache mount target touches the mtime of its parent dirs, so they land in the layer.
+	"TestRun/test_Dockerfile_test_issue_mz1666": {"--extra-ignore-layer-length-mismatch"},
 	// We record a file that COPY or RUN rewrote with identical content and metadata.
 	// Buildkit leaves the layer empty.
 	"TestRun/test_Dockerfile_test_arg_blank_with_quotes":     {"--extra-ignore-layer-length-mismatch"},
@@ -739,6 +741,23 @@ var outputChecks = map[string]func(string, []byte) error{
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		return nil
+	},
+	"Dockerfile_test_issue_mz1666": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/pip, use RUN --mount=type=cache,target=/var/cache/pip or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/uv, use RUN --mount=type=cache,target=/var/cache/uv or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /opt/cargo/registry, use RUN --mount=type=cache,target=/opt/cargo/registry or remove it in the same RUN",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		for _, s := range []string{"under /opt/cargo/bin", "under /opt/cargo,", "under /var/cache/gobuild"} {
+			if strings.Contains(string(out), s) {
+				return fmt.Errorf("output must not contain %s", s)
 			}
 		}
 		return nil

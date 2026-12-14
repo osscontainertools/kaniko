@@ -18,8 +18,10 @@ package snapshot
 
 import (
 	"archive/tar"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -148,6 +150,68 @@ var pathRules = []pathRule{
 	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
 }
 
+// The variables move a tool's cache, sub is the cache inside the directory they name.
+var cacheEnvs = []struct {
+	name string
+	sub  string
+}{
+	{"PIP_CACHE_DIR", ""},
+	{"UV_CACHE_DIR", ""},
+	{"POETRY_CACHE_DIR", ""},
+	{"GOCACHE", ""},
+	{"GOMODCACHE", "cache"},
+	{"NPM_CONFIG_CACHE", ""},
+	{"npm_config_cache", ""},
+	{"YARN_CACHE_FOLDER", ""},
+	{"BUN_INSTALL_CACHE_DIR", ""},
+	{"COMPOSER_CACHE_DIR", ""},
+	{"CARGO_HOME", "registry"},
+	{"CARGO_HOME", "git"},
+	{"GRADLE_USER_HOME", "caches"},
+}
+
+func cacheEnvRules(env []string, workdir string) []pathRule {
+	var rules []pathRule
+	for _, c := range cacheEnvs {
+		val := ""
+		for _, kv := range env {
+			k, v, ok := strings.Cut(kv, "=")
+			if ok && k == c.name {
+				val = v
+			}
+		}
+		if val == "" {
+			continue
+		}
+		if !filepath.IsAbs(val) {
+			val = "/" + workdir + "/" + val
+		}
+		if c.sub != "" {
+			val += "/" + c.sub
+		}
+		// Joining would clean `..` before a symlink in val is resolved.
+		target := filepath.Clean(val)
+		// The snapshot walk does not follow symlinks, it reports files under the link's target.
+		dir, err := filepath.EvalSymlinks(val)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				logrus.Debugf("Resolving cache directory %s: %v", target, err)
+			}
+			dir = target
+		}
+		r := pathRule{hint.SnapshotCacheDir, dir + "/", true, cacheAdvice}
+		known := func(d pathRule) bool { return matchDir(r.dir, &d) != "" }
+		if dir == "/" || slices.ContainsFunc(pathRules, known) || slices.ContainsFunc(rules, known) {
+			continue
+		}
+		fix := "use RUN --mount=type=cache,target=" + target + " or remove it in the same RUN"
+		r.advice[SourceUnknown] = fix
+		r.advice[SourceRun] = fix
+		rules = append(rules, r)
+	}
+	return rules
+}
+
 var sensitivePaths = []string{
 	"/.pypirc",
 	"/.netrc",
@@ -168,7 +232,7 @@ type ruleUsage struct {
 	files int
 }
 
-func ReportHints(files []string, source HintSource, from string) {
+func ReportHints(files []string, source HintSource, from string, env []string, workdir string) {
 	if !config.FF.LayerHints {
 		return
 	}
@@ -181,10 +245,11 @@ func ReportHints(files []string, source HintSource, from string) {
 	case SourceRemoteAdd:
 		origin = "added from a remote URL, "
 	}
-	usage := make([]ruleUsage, len(pathRules))
+	rules := append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...)
+	usage := make([]ruleUsage, len(rules))
 	for _, file := range files {
-		for i := range pathRules {
-			r := &pathRules[i]
+		for i := range rules {
+			r := &rules[i]
 			dir := matchDir(file, r)
 			if dir != "" {
 				fi, err := os.Lstat(file)
@@ -212,7 +277,7 @@ func ReportHints(files []string, source HintSource, from string) {
 	}
 	for i, u := range usage {
 		if u.bytes > 0 {
-			r := &pathRules[i]
+			r := &rules[i]
 			dirs := slices.Sorted(maps.Keys(u.dirs))
 			where := dirs[0]
 			if len(dirs) > 1 {
