@@ -145,7 +145,7 @@ func testRelocatedDryRunCleanup(t *testing.T) {
 	if got := util.IgnoreList()[0].Path; got != target {
 		t.Errorf("ignored Kaniko directory = %q, want %q", got, target)
 	}
-	if !sbom.Available() {
+	if !sbom.Available(config.KanikoDir) {
 		t.Error("scanner was not found in the effective Kaniko directory")
 	}
 }

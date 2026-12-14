@@ -34,7 +34,7 @@ func TestValidateSBOMFlags(t *testing.T) {
 	}
 	restore := sbom.BinaryPath
 	t.Cleanup(func() { sbom.BinaryPath = restore })
-	sbom.BinaryPath = func() string { return binary }
+	sbom.BinaryPath = func(string) string { return binary }
 
 	tests := []struct {
 		name string
@@ -73,7 +73,7 @@ func TestValidateSBOMFlags(t *testing.T) {
 func TestValidateSBOMRequiresAlpineCI(t *testing.T) {
 	restore := sbom.BinaryPath
 	t.Cleanup(func() { sbom.BinaryPath = restore })
-	sbom.BinaryPath = func() string { return filepath.Join(t.TempDir(), "missing") }
+	sbom.BinaryPath = func(string) string { return filepath.Join(t.TempDir(), "missing") }
 
 	err := validateOutputFlags(&config.KanikoOptions{SBOM: true})
 	if err == nil || !strings.Contains(err.Error(), "only supported in the executor:alpine-ci image") {

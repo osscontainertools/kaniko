@@ -34,7 +34,7 @@ func TestBinaryPathUsesKanikoDir(t *testing.T) {
 	t.Cleanup(func() { config.KanikoDir = restore })
 	config.KanikoDir = t.TempDir()
 
-	if got, want := BinaryPath(), filepath.Join(config.KanikoDir, "syft"); got != want {
+	if got, want := BinaryPath(config.KanikoDir), filepath.Join(config.KanikoDir, "syft"); got != want {
 		t.Fatalf("BinaryPath() = %q, want %q", got, want)
 	}
 }
@@ -119,21 +119,21 @@ func TestAvailable(t *testing.T) {
 	binary := filepath.Join(dir, "syft")
 	restore := BinaryPath
 	t.Cleanup(func() { BinaryPath = restore })
-	BinaryPath = func() string { return binary }
+	BinaryPath = func(string) string { return binary }
 
-	if Available() {
+	if Available(dir) {
 		t.Fatal("missing binary reported as available")
 	}
 	if err := os.WriteFile(binary, []byte("#!/bin/sh\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if Available() {
+	if Available(dir) {
 		t.Fatal("non-executable binary reported as available")
 	}
 	if err := os.Chmod(binary, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if !Available() {
+	if !Available(dir) {
 		t.Fatal("executable binary reported as unavailable")
 	}
 	if err := os.Remove(binary); err != nil {
@@ -142,7 +142,7 @@ func TestAvailable(t *testing.T) {
 	if err := os.Mkdir(binary, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if Available() {
+	if Available(dir) {
 		t.Fatal("directory reported as an available binary")
 	}
 }
@@ -153,21 +153,25 @@ func TestGenerate(t *testing.T) {
 		t.Fatal(err)
 	}
 	fakeSyft(t, `#!/bin/sh
-echo '{"spdxVersion":"SPDX-2.3"}' > "${4#*=}"
+echo "{\"spdxVersion\":\"SPDX-2.3\",\"name\":\"$6\"}" > "${4#*=}"
 `)
 	document, err := Generate(image, SPDXJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(document) != "{\"spdxVersion\":\"SPDX-2.3\"}\n" {
-		t.Fatalf("Generate document = %q", document)
+	digest, err := image.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "{\"spdxVersion\":\"SPDX-2.3\",\"name\":\"" + digest.String() + "\"}\n"; string(document) != want {
+		t.Fatalf("Generate document = %q, want %q", document, want)
 	}
 }
 
 func TestGenerateUnavailable(t *testing.T) {
 	restore := BinaryPath
 	t.Cleanup(func() { BinaryPath = restore })
-	BinaryPath = func() string { return filepath.Join(t.TempDir(), "missing") }
+	BinaryPath = func(string) string { return filepath.Join(t.TempDir(), "missing") }
 
 	image, err := random.Image(1024, 1)
 	if err != nil {
@@ -217,5 +221,5 @@ func fakeSyft(t *testing.T, script string) {
 	}
 	restore := BinaryPath
 	t.Cleanup(func() { BinaryPath = restore })
-	BinaryPath = func() string { return binary }
+	BinaryPath = func(string) string { return binary }
 }

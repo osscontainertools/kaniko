@@ -2729,6 +2729,7 @@ var expectedSBOMs = map[string]sbomExpectation{
 	"Dockerfile_test_sbom_cyclonedx":      {PredicateType: provenance.PredicateTypeCycloneDX, Format: "cyclonedx-json"},
 	"Dockerfile_test_sbom_reproducible":   {PredicateType: provenance.PredicateTypeSPDX, Format: "spdx-json", Reproducible: true},
 	"Dockerfile_test_sbom_and_provenance": {PredicateType: provenance.PredicateTypeSPDX, Format: "spdx-json", WithProvenance: true},
+	"Dockerfile_test_sbom_kaniko_dir":     {PredicateType: provenance.PredicateTypeSPDX, Format: "spdx-json"},
 }
 
 func checkSBOM(t *testing.T, dockerfile, image string) {

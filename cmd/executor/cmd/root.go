@@ -194,7 +194,8 @@ func validateOutputFlags(opts *config.KanikoOptions) error {
 	if opts.Dryrun {
 		return nil
 	}
-	if !sbom.Available() {
+	// Validation runs before setupBuild relocates the Kaniko directory.
+	if !sbom.Available(config.KanikoExeDir) {
 		return sbom.ErrUnavailable
 	}
 	return nil

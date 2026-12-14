@@ -39,7 +39,7 @@ func fakeSBOMScanner(t *testing.T, document string) {
 	}
 	restore := sbom.BinaryPath
 	t.Cleanup(func() { sbom.BinaryPath = restore })
-	sbom.BinaryPath = func() string { return binary }
+	sbom.BinaryPath = func(string) string { return binary }
 }
 
 func TestSBOMStatement(t *testing.T) {
@@ -151,7 +151,7 @@ func TestSBOMStatementRequiresScanner(t *testing.T) {
 	}
 	restore := sbom.BinaryPath
 	t.Cleanup(func() { sbom.BinaryPath = restore })
-	sbom.BinaryPath = func() string { return filepath.Join(t.TempDir(), "missing") }
+	sbom.BinaryPath = func(string) string { return filepath.Join(t.TempDir(), "missing") }
 
 	_, err = sbomStatement(image, &config.KanikoOptions{SBOM: true}, nil)
 	if err == nil || !strings.Contains(err.Error(), "executor:alpine-ci") {

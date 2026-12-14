@@ -183,16 +183,17 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
-	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
-	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
-	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
-	"Dockerfile_test_issue_mz1336": {"SECRET=blubb"},
-	"Dockerfile_test_issue_mz1548": {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
-	"Dockerfile_test_issue_mz334":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
-	"Dockerfile_test_issue_mz960":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
-	"Dockerfile_test_issue_mz473":  {"KANIKO_DIR=/kaniko2"},
-	"Dockerfile_test_issue_mz661":  {"KANIKO_DIR=/kaniko2"},
-	"Dockerfile_test_issue_mz1065": {"KANIKO_DIR=/tmpdir/kaniko2"},
+	"Dockerfile_test_arg_secret":      {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
+	"Dockerfile_test_issue_519":       {"DOCKER_BUILDKIT=0"},
+	"Dockerfile_test_issue_cg188":     {"SECRET=blubb"},
+	"Dockerfile_test_issue_mz1336":    {"SECRET=blubb"},
+	"Dockerfile_test_issue_mz1548":    {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
+	"Dockerfile_test_issue_mz334":     {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
+	"Dockerfile_test_issue_mz960":     {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
+	"Dockerfile_test_issue_mz473":     {"KANIKO_DIR=/kaniko2"},
+	"Dockerfile_test_issue_mz661":     {"KANIKO_DIR=/kaniko2"},
+	"Dockerfile_test_issue_mz1065":    {"KANIKO_DIR=/tmpdir/kaniko2"},
+	"Dockerfile_test_sbom_kaniko_dir": {"KANIKO_DIR=/kaniko2"},
 	// mz970: layout layers carry no reference, so a stored base cannot be mounted
 	"Dockerfile_test_issue_mz1007":   {"FF_KANIKO_SHARED_BASE_CACHE=0"},
 	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
@@ -364,6 +365,7 @@ var executorImages = map[string]string{
 	"Dockerfile_test_sbom_cyclonedx":      ExecutorImageAlpineCI,
 	"Dockerfile_test_sbom_reproducible":   ExecutorImageAlpineCI,
 	"Dockerfile_test_sbom_and_provenance": ExecutorImageAlpineCI,
+	"Dockerfile_test_sbom_kaniko_dir":     ExecutorImageAlpineCI,
 }
 
 // Arguments to build Dockerfiles with when building with kaniko
@@ -460,6 +462,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_sbom_cyclonedx":              {"--sbom", "--sbom-format=cyclonedx-json", "--index-file=/index/index.json"},
 	"Dockerfile_test_sbom_reproducible":           {"--sbom", "--reproducible", "--index-file=/index/index.json"},
 	"Dockerfile_test_sbom_and_provenance":         {"--sbom", "--provenance", "--index-file=/index/index.json"},
+	"Dockerfile_test_sbom_kaniko_dir":             {"--sbom", "--cleanup", "--index-file=/index/index.json"},
 	"Dockerfile_test_sbom_unsupported":            {"--sbom"},
 	"Dockerfile_test_require_digest":              {"--require-digest"},
 	"Dockerfile_test_require_digest_fail":         {"--require-digest"},
@@ -1174,6 +1177,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_sbom_cyclonedx":      {},
 		"Dockerfile_test_sbom_reproducible":   {},
 		"Dockerfile_test_sbom_and_provenance": {},
+		"Dockerfile_test_sbom_kaniko_dir":     {},
 		// docker would take the tampered fetches
 		"Dockerfile_test_digest_retry": {},
 	}
@@ -1638,6 +1642,9 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 	},
 	"Dockerfile_test_sbom_and_provenance": func(_ string) []string {
 		return indexFileMount("Dockerfile_test_sbom_and_provenance")
+	},
+	"Dockerfile_test_sbom_kaniko_dir": func(_ string) []string {
+		return indexFileMount("Dockerfile_test_sbom_kaniko_dir")
 	},
 }
 

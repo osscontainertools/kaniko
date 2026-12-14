@@ -50,15 +50,15 @@ const (
 // ErrUnavailable reports that this image does not bundle the scanner.
 var ErrUnavailable = errors.New("--sbom is only supported in the executor:alpine-ci image, which bundles the Syft scanner")
 
-// BinaryPath resolves the Syft scanner from the effective Kaniko directory.
+// BinaryPath resolves the Syft scanner inside a Kaniko directory.
 // Tests override it.
-var BinaryPath = func() string {
-	return filepath.Join(config.KanikoDir, "syft")
+var BinaryPath = func(kanikoDir string) string {
+	return filepath.Join(kanikoDir, "syft")
 }
 
-// Available reports whether this executor image bundles Syft.
-func Available() bool {
-	fi, err := os.Stat(BinaryPath())
+// Available reports whether the Kaniko directory bundles Syft.
+func Available(kanikoDir string) bool {
+	fi, err := os.Stat(BinaryPath(kanikoDir))
 	return err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0
 }
 
@@ -90,8 +90,8 @@ func (f Format) PredicateType() string {
 // written to a temporary OCI layout so Syft sees the real layers and can tag
 // every file with the layer it comes from, as BuildKit does.
 func Generate(image v1.Image, format Format) ([]byte, error) {
-	binary := BinaryPath()
-	if !Available() {
+	binary := BinaryPath(config.KanikoDir)
+	if !Available(config.KanikoDir) {
 		return nil, ErrUnavailable
 	}
 
@@ -110,10 +110,15 @@ func Generate(image v1.Image, format Format) ([]byte, error) {
 		return nil, fmt.Errorf("writing SBOM image layout: %w", err)
 	}
 
+	digest, err := image.Digest()
+	if err != nil {
+		return nil, fmt.Errorf("computing image digest: %w", err)
+	}
 	output := filepath.Join(tmp, "sbom.json")
 	var stderr bytes.Buffer
+	// Syft names the source after the temporary layout path unless --source-name is given.
 	// #nosec G204 -- binary and format come from the executor, not user input.
-	cmd := exec.Command(binary, "oci-dir:"+layoutPath, "--quiet", "--output", string(format)+"="+output)
+	cmd := exec.Command(binary, "oci-dir:"+layoutPath, "--quiet", "--output", string(format)+"="+output, "--source-name", digest.String())
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
 		return nil, fmt.Errorf("running syft: %w: %s", err, strings.TrimSpace(stderr.String()))
