@@ -1162,9 +1162,32 @@ func saveSnapshotToImage(image v1.Image, createdBy string, tarPath string, opts 
 	return saveLayerToImage(image, layer, createdBy, opts)
 }
 
-// storeCachedLayer keeps the blob compressed, so the stored layer keeps the digest the cache serves it under
+// storedLayer serves a blob copied to disk byte for byte, under the descriptor of the layer it was copied from
+type storedLayer struct {
+	path      string
+	digest    v1.Hash
+	diffID    v1.Hash
+	size      int64
+	mediaType types.MediaType
+}
+
+func (l *storedLayer) Digest() (v1.Hash, error)            { return l.digest, nil }
+func (l *storedLayer) DiffID() (v1.Hash, error)            { return l.diffID, nil }
+func (l *storedLayer) Size() (int64, error)                { return l.size, nil }
+func (l *storedLayer) MediaType() (types.MediaType, error) { return l.mediaType, nil }
+func (l *storedLayer) Compressed() (io.ReadCloser, error)  { return os.Open(l.path) }
+
+// storeCachedLayer keeps the blob as the cache serves it, so the stored layer keeps its digest and media type
 func storeCachedLayer(layer v1.Layer, path string) (v1.Layer, error) {
 	mediaType, err := layer.MediaType()
+	if err != nil {
+		return nil, err
+	}
+	digest, err := layer.Digest()
+	if err != nil {
+		return nil, err
+	}
+	diffID, err := layer.DiffID()
 	if err != nil {
 		return nil, err
 	}
@@ -1180,12 +1203,12 @@ func storeCachedLayer(layer v1.Layer, path string) (v1.Layer, error) {
 	if err != nil {
 		return nil, errors.Join(err, f.Close())
 	}
-	_, err = io.Copy(f, rc)
+	size, err := io.Copy(f, rc)
 	err = errors.Join(err, rc.Close(), f.Close())
 	if err != nil {
 		return nil, err
 	}
-	stored, err := tarball.LayerFromFile(path, tarball.WithMediaType(mediaType))
+	stored, err := partial.CompressedToLayer(&storedLayer{path: path, digest: digest, diffID: diffID, size: size, mediaType: mediaType})
 	if err != nil {
 		return nil, err
 	}

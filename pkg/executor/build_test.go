@@ -21,6 +21,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -32,6 +33,8 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
+	"github.com/google/go-containerregistry/pkg/v1/static"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/osscontainertools/kaniko/pkg/cache"
@@ -1957,4 +1960,50 @@ func TestInheritCompression(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_storeCachedLayer(t *testing.T) {
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	testutil.CheckError(t, false, tw.WriteHeader(&tar.Header{Name: "foo", Mode: 0o644, Size: 3, Typeflag: tar.TypeReg}))
+	_, err := tw.Write([]byte("bar"))
+	testutil.CheckError(t, false, err)
+	testutil.CheckError(t, false, tw.Close())
+	raw := buf.Bytes()
+
+	gz, err := tarball.LayerFromOpener(func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil }, tarball.WithMediaType(types.OCILayer))
+	testutil.CheckError(t, false, err)
+
+	for name, layer := range map[string]v1.Layer{
+		"uncompressed": static.NewLayer(raw, types.OCIUncompressedLayer),
+		"gzip":         gz,
+	} {
+		t.Run(name, func(t *testing.T) {
+			stored, err := storeCachedLayer(layer, filepath.Join(t.TempDir(), "layer"))
+			testutil.CheckError(t, false, err)
+
+			for _, get := range []func(v1.Layer) (any, error){
+				func(l v1.Layer) (any, error) { return l.Digest() },
+				func(l v1.Layer) (any, error) { return l.DiffID() },
+				func(l v1.Layer) (any, error) { return l.Size() },
+				func(l v1.Layer) (any, error) { return l.MediaType() },
+				func(l v1.Layer) (any, error) { return readAll(l.Compressed()) },
+			} {
+				want, err := get(layer)
+				testutil.CheckError(t, false, err)
+				got, err := get(stored)
+				testutil.CheckErrorAndDeepEqual(t, false, err, want, got)
+			}
+			got, err := readAll(stored.Uncompressed())
+			testutil.CheckErrorAndDeepEqual(t, false, err, raw, got)
+		})
+	}
+}
+
+func readAll(rc io.ReadCloser, err error) ([]byte, error) {
+	if err != nil {
+		return nil, err
+	}
+	b, err := io.ReadAll(rc)
+	return b, errors.Join(err, rc.Close())
 }
