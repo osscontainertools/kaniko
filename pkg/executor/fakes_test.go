@@ -27,6 +27,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/commands"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/snapshot"
 )
 
 var _ commands.Cached = MockCachedDockerCommand{}
@@ -55,6 +56,14 @@ func (f *fakeSnapShotter) TakeSnapshotDeleted(_ []string, _ map[string]struct{})
 }
 
 func (f *fakeSnapShotter) Unchanged(_ []string) []string {
+	return nil
+}
+
+func (f *fakeSnapShotter) RemovedLater() map[string][]string {
+	return nil
+}
+
+func (f *fakeSnapShotter) MetadataRewritten(_ []string) map[string]snapshot.Rewritten {
 	return nil
 }
 

@@ -19,7 +19,9 @@ package commands
 import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
@@ -34,6 +36,21 @@ func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 	err := util.UpdateConfigEnv(newEnvs, config, replacementEnvs)
 	if err != nil {
 		return err
+	}
+	if kConfig.FF.LayerHints {
+		for _, keyVal := range newEnvs {
+			key, err := util.ResolveEnvironmentReplacement(keyVal.Key, replacementEnvs, false)
+			if err != nil {
+				return err
+			}
+			value, err := util.ResolveEnvironmentReplacement(keyVal.Value, replacementEnvs, false)
+			if err != nil {
+				return err
+			}
+			if hint.ContainsToken(value) {
+				hint.Report(hint.EnvSecret, "%s holds a token and is stored in the image config, use RUN --mount=type=secret,env=%s", key, key)
+			}
+		}
 	}
 	// 3344: An ENV declared after an ARG of the same name overrides it.
 	for _, keyVal := range newEnvs {

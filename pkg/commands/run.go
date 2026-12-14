@@ -36,6 +36,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/osscontainertools/kaniko/pkg/seccomp"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	otiai10Cpy "github.com/otiai10/copy"
@@ -66,7 +67,10 @@ func (r *RunCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 
 func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun *instructions.RunCommand, fileContext util.FileContext, secrets kConfig.SecretOptions) (reterr error) {
 	for _, f := range cmdRun.FlagsUsed {
-		if f != "mount" {
+		switch {
+		case f == "mount":
+		case f == "network" && kConfig.FF.RunNetworkNone && instructions.GetNetwork(cmdRun) != instructions.NetworkHost:
+		default:
 			logrus.Warnf("#969 kaniko does not support '--%s' flags in RUN statements - relying on unsupported flags can lead to invalid builds", f)
 		}
 	}
@@ -498,7 +502,12 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	cmd.Env = append(env, secretEnvs...)
 
 	logrus.Infof("Running: %s", cmd.Args)
-	if err := cmd.Start(); err != nil {
+	if kConfig.FF.RunNetworkNone && instructions.GetNetwork(cmdRun) == instructions.NetworkNone {
+		err = seccomp.Start(cmd)
+	} else {
+		err = cmd.Start()
+	}
+	if err != nil {
 		return fmt.Errorf("starting command: %w", err)
 	}
 	assert.Assert("run.process-set", cmd.Process != nil, "cmd.Process must be set after a successful Start()")

@@ -99,7 +99,7 @@ Defaults to `false`. Can also be set via the `KANIKO_CLEANUP` environment variab
 
 ## Flag `--compression`
 
-Use this flag to select the compression algorithm `[gzip, zstd]`. Defaults to `gzip`, or to `zstd` when `FF_KANIKO_ZSTD_DEFAULT_COMPRESSION` is enabled. Set this flag explicitly to override that default.
+Use this flag to select the compression algorithm `[gzip, zstd]`. Defaults to `gzip`, or to `zstd` when `FF_KANIKO_ZSTD_DEFAULT_COMPRESSION` is enabled. With `FF_KANIKO_INHERIT_COMPRESSION`, defaults to `zstd` when the base image has zstd layers, the output is OCI and `--tar-path` is not set. Set this flag explicitly to override these defaults.
 Zstd layers require OCI output; Docker schema2 output and `--tar-path` do not support zstd.
 
 ## Flag `--compression-level`

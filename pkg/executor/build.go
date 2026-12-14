@@ -55,6 +55,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	image_util "github.com/osscontainertools/kaniko/pkg/image"
 	"github.com/osscontainertools/kaniko/pkg/image/remote"
 	"github.com/osscontainertools/kaniko/pkg/mounts"
@@ -85,6 +86,8 @@ type snapShotter interface {
 	TakeSnapshot([]string, bool) (string, []string, []string, error)
 	TakeSnapshotDeleted([]string, map[string]struct{}) (string, []string, []string, error)
 	Unchanged([]string) []string
+	RemovedLater() map[string][]string
+	MetadataRewritten([]string) map[string]snapshot.Rewritten
 	Reset()
 }
 
@@ -394,8 +397,14 @@ func populateCompositeKey(command commands.DockerCommand, files []string, compos
 			t.SetAttributes(attribute.Int("kaniko.files", len(files)))
 			defer t.End()
 		}
+		hashContext := fileContext
+		copyCmd, ok := commands.CastAbstractCopyCommand(command)
+		if ok && copyCmd.From() != "" && config.FF.CopyFromSkipDockerignore {
+			// mz762: the root stays, hashDir keys relative to it, so only keys where a pattern matched change
+			hashContext = util.FileContext{Root: fileContext.Root}
+		}
 		for _, f := range files {
-			if err := compositeKey.AddPath(f, fileContext); err != nil {
+			if err := compositeKey.AddPath(f, hashContext); err != nil {
 				return compositeKey, err
 			}
 		}
@@ -695,6 +704,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	}
 
 	initSnapshotTaken := false
+	origins := map[string]snapshot.LayerOrigin{}
 	if opts.SingleSnapshot {
 		t := timing.StartCounted("Initial FS snapshot")
 		err := snapshotter.Init()
@@ -935,8 +945,15 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from)
-			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage) {
+			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage || source == snapshot.SourceRemoteAdd) {
 				snapshot.ReportUnchanged(snapshotter.Unchanged(added), source, from)
+			}
+			if config.FF.LayerHints && config.FF.SnapshotFileState && opts.SnapshotMode == constants.SnapshotModeFull && source == snapshot.SourceRun {
+				snapshot.ReportMetadataRewrite(snapshotter.MetadataRewritten(added), origins)
+			}
+			if config.FF.LayerHints {
+				snapshot.ReportRemovedLater(snapshotter.RemovedLater(), origins)
+				origins[tarPath] = snapshot.LayerOrigin{Source: source, From: from, Line: s.lines[index]}
 			}
 			snapshotted := len(added) + len(whiteouts)
 
@@ -1059,6 +1076,9 @@ func hintSource(command commands.DockerCommand, opts *config.KanikoOptions, stag
 			return snapshot.SourceStage, c.From()
 		}
 	case *commands.AddCommand:
+		if c.OnlyRemoteSources() {
+			return snapshot.SourceRemoteAdd, ""
+		}
 		return snapshot.SourceContext, ""
 	default:
 		return snapshot.SourceUnknown, ""
@@ -1270,6 +1290,27 @@ type relabeledLayer struct {
 
 func (l relabeledLayer) MediaType() (types.MediaType, error) {
 	return l.mediaType, nil
+}
+
+// inheritCompression is shared by DoBuild and RenderStages so the plan names the blobs the build pushes.
+func inheritCompression(opts *config.KanikoOptions, outMediaType types.MediaType, baseHasZstd bool) *config.KanikoOptions {
+	// zstd only when consumers of the base already need zstd support
+	if !config.FF.InheritCompression || opts.Compression != "" || opts.TarPath != "" || !baseHasZstd || extractMediaTypeVendor(outMediaType) != types.OCIVendorPrefix {
+		return opts
+	}
+	inherited := *opts
+	inherited.Compression = config.ZStd
+	return &inherited
+}
+
+func hasZstdLayers(img v1.Image) (bool, error) {
+	manifest, err := img.Manifest()
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(manifest.Layers, func(l v1.Descriptor) bool {
+		return layerCompression(l.MediaType) == config.ZStd
+	}), nil
 }
 
 // planLayerMediaType returns a zero key when the conversion rewrites the blob, and an origin only
@@ -1519,6 +1560,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 	sources := mounts.Snapshot()
 	stageLayers := map[int][]pushedLayer{}
 	stageMediaTypes := map[int]types.MediaType{}
+	stageHasZstd := map[int]bool{}
 	for _, ref := range slices.Sorted(maps.Keys(externalImageDigests)) {
 		if sharedRemote[externalImageDigests[ref]] {
 			printf("FETCH %s\n", ref)
@@ -1543,6 +1585,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 				layers = append(layers, pushedLayer{name: l.name, key: l.key})
 			}
 			mediaType = stageMediaTypes[s.BaseImageIndex]
+			stageHasZstd[s.Index] = stageHasZstd[s.BaseImageIndex]
 		} else {
 			if sharedRemote[s.BaseImageDigest] {
 				printf("  FETCH %s\n", s.BaseName)
@@ -1584,8 +1627,13 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			if err != nil {
 				return err
 			}
+			stageHasZstd[s.Index], err = hasZstdLayers(base)
+			if err != nil {
+				return err
+			}
 		}
 		stageMediaTypes[s.Index] = mediaType
+		stageOpts := inheritCompression(opts, mediaType, stageHasZstd[s.Index])
 		addCacheDir := ""
 		if opts.Cache {
 			addCacheDir = opts.CacheDir
@@ -1627,7 +1675,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 						if err == nil {
 							cachedLayers, err := cached.Layers()
 							if err == nil && len(cachedLayers) == 1 && snapshots {
-								key, origin, err = planLayerMediaType(cachedLayers[0], mediaType, opts)
+								key, origin, err = planLayerMediaType(cachedLayers[0], mediaType, stageOpts)
 								if err != nil {
 									return err
 								}
@@ -1920,21 +1968,21 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	}
 
 	tracePlan := os.Getenv(tracing.EndpointEnv) != "" && !config.EnvBool(tracing.OmitDockerfileEnv)
-	var plan bytes.Buffer
-	var sinks []io.Writer
-	if opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN") {
-		sinks = append(sinks, Out)
-	}
-	if tracePlan {
-		sinks = append(sinks, &plan)
-	}
-	if len(sinks) > 0 {
-		err := RenderStages(io.MultiWriter(sinks...), kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, externalImageDigests, sharedRemote)
+	printPlan := opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN")
+	if printPlan || tracePlan {
+		var plan bytes.Buffer
+		err := RenderStages(&plan, kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, externalImageDigests, sharedRemote)
+		redacted := hint.RedactTokens(plan.String())
+		if printPlan {
+			if _, werr := io.WriteString(Out, redacted); err == nil {
+				err = werr
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
 		if tracePlan {
-			tracing.SetPlan(plan.String())
+			tracing.SetPlan(redacted)
 		}
 		if opts.Dryrun {
 			return nil, nil
@@ -2099,9 +2147,22 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			}
 		}
 
+		stageOutMediaType, err := sb.image.MediaType()
+		if err != nil {
+			return nil, err
+		}
+		baseHasZstd, err := hasZstdLayers(baseImage)
+		if err != nil {
+			return nil, err
+		}
+		stageOpts := inheritCompression(opts, stageOutMediaType, baseHasZstd)
+		if stageOpts != opts {
+			logrus.Infof("Compressing layers of stage %d with zstd like its base image", stage.Index)
+		}
+
 		stageArgs[stage.Index] = sb.args
 		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
-		needsRootFS, err := sb.build(*compositeKey, opts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
@@ -2169,11 +2230,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 				}
 				switch {
 				case skipBaseRewrite && config.FF.ReproduciblePreserveFormat:
-					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, opts)...)
+					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, stageOpts)...)
 				case skipBaseRewrite:
 					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index])
 				case config.FF.ReproduciblePreserveFormat:
-					sourceImage, err = mutate.Canonical(sourceImage, getLayerOptionsForImage(outMediaType, opts)...)
+					sourceImage, err = mutate.Canonical(sourceImage, getLayerOptionsForImage(outMediaType, stageOpts)...)
 				default:
 					sourceImage, err = mutate.Canonical(sourceImage)
 				}
@@ -2742,7 +2803,7 @@ func storeImage(digest string, img v1.Image) (v1.Image, error) {
 	return stored, nil
 }
 
-func getHasher(snapshotMode string) (func(string) (string, error), error) {
+func getHasher(snapshotMode string) (func(string) (util.FileState, error), error) {
 	switch snapshotMode {
 	case constants.SnapshotModeTime:
 		logrus.Info("Only file modification time will be considered when snapshotting")

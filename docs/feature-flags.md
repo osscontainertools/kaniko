@@ -15,11 +15,13 @@ FF_KANIKO_CACHE_ADD_SOURCES=true
 FF_KANIKO_CACHE_COPY_FROM=true
 FF_KANIKO_CACHE_IMAGE_INDEX=true
 FF_KANIKO_COPY_EXCLUDE=true
+FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=true
 FF_KANIKO_COPY_KEEP_DEST_OWNER=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_COPY_PARENTS=true
 FF_KANIKO_COPY_SUBDIR_MODE=true
 FF_KANIKO_DEFER_CACHE_PUSH=true
+FF_KANIKO_EXTRACT_FIFOS=true
 FF_KANIKO_FAST_SECUREJOIN=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_LEX_ONCE=true
@@ -28,6 +30,7 @@ FF_KANIKO_FROM_PREDEFINED_ARGS=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
 FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_IGNORE_CACHE_DIR=true
+FF_KANIKO_INHERIT_COMPRESSION=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
@@ -46,8 +49,10 @@ FF_KANIKO_RUN_HEREDOC_SCRIPT=true
 FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=true
 FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK=true
 FF_KANIKO_RUN_MOUNT_TMPFS=true
+FF_KANIKO_RUN_NETWORK_NONE=true
 FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
+FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_UNPACK_XZ=true
@@ -66,6 +71,7 @@ FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
+FF_KANIKO_SNAPSHOT_VOLUMES=true
 ```
 
 ## Flag `FF_KANIKO_ADD_CHECKSUM`
@@ -194,6 +200,12 @@ With this flag off kaniko parses the `--exclude` flag but ignores it, so all fil
 Set this flag to `true` to implement the `--exclude` patterns as specified. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE`
+
+The cross-stage copy cache key erroneously considers exclusions from the `.dockerignore`, causing potential spurious cache collisions.
+Set this flag to `true` to stop considering the `.dockerignore` in the cross-stage copy cache key. Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_COPY_KEEP_DEST_OWNER`
 
 `COPY --chown` of a directory also changes the owner of an existing destination directory.
@@ -263,6 +275,13 @@ Docker applies Dockerfile word-expansion to a `COPY` or `ADD` heredoc body when 
 Set this flag to `true` to expand build args and env in unquoted `COPY` and `ADD` heredoc bodies.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_EXTRACT_FIFOS`
+
+Supports named pipes in base images, cached layers and local tarballs for `ADD`.
+Set this flag to `true` to enable named pipe extraction.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_FAST_SECUREJOIN`
 
@@ -343,6 +362,13 @@ Set this flag to `true` to add additional cache entries for the shortcuts, curre
 Requires `--cache-copy-layers`. Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
+## Flag `FF_KANIKO_INHERIT_COMPRESSION`
+
+Without `--compression`, layers are compressed with gzip, even on a base image whose layers are zstd.
+Set this flag to `true` to compress the layers of a stage with zstd when its base image has zstd layers, the output is OCI and `--tar-path` is not set. Otherwise gzip stays the default. An explicit `--compression` always wins.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_ISOLATE_CACHE_PUSH`
 
 With `--cache`, kaniko writes the build's output files for every pushed cache layer, not only for the final image.
@@ -359,7 +385,8 @@ Will be deprecated in `v1.30.0`.
 ## Flag `FF_KANIKO_LITERAL_PATH_PREFIX`
 
 A build context at `/`, or at a path with glob characters such as `/ctx[1]`, ignores the `.dockerignore` when `COPY` copies a directory.
-Set this flag to `true` to apply the `.dockerignore`. Glob characters in `--ignore-path` then match only themselves.
+A `VOLUME` with glob characters, such as `/data[1]`, leaves files under `/data1` out of the image.
+Set this flag to `true` to match these paths literally, in `.dockerignore`, `VOLUME` and `--ignore-path`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -579,6 +606,14 @@ Set this flag to `true` to enable tmpfs mounts in `RUN` statements.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_RUN_NETWORK_NONE`
+
+Supports `RUN --network=none`, the command runs without network access.
+As a side effect of how this is implemented, `localhost` and setuid programs such as `sudo` don't work either, and on `s390x` and 32-bit `x86` some programs cannot use unix sockets.
+Set this flag to `true` to enable `RUN --network=none`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_RUN_VIA_TINI`
 
 Kaniko usually runs as PID1 in the container, but kaniko currently does not implement reaping of zombie processes, nor does it offload that task to the kernel. As a result, any short-lived child processes spawned by your `RUN` command may linger around as zombies and potentially cause your build to hang.
@@ -643,11 +678,25 @@ When kaniko extracts a cached layer it applies the layer's whiteouts by deleting
 Set this flag to `true` to skip writing the marker files, the deletion alone already applies the whiteout. Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
+## Flag `FF_KANIKO_SNAPSHOT_FILE_STATE`
+
+After each `RUN`, kaniko formats every file's metadata as text and hashes it to find what changed.
+Set this flag to `true` to compare the metadata directly.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS`
 
 With `--cache`, a `COPY` served from the cache after an uncached `RUN` has its files stored a second time in the next `RUN` layer.
 Set this flag to `true` to store them once. Defaults to `false`.
 Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_SNAPSHOT_VOLUMES`
+
+Files that a build step writes below a `VOLUME` path are left out of the image.
+Set this flag to `true` to keep these files.
+Defaults to `false`.
+Currently no plans to activate.
 
 ## Flag `FF_KANIKO_STRICT_WHITEOUTS`
 

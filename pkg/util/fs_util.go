@@ -670,6 +670,36 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 				return err
 			}
 		}
+	case tar.TypeFifo:
+		if !config.FF.ExtractFifos {
+			return nil
+		}
+		logrus.Tracef("Creating fifo %s", path)
+		err := os.MkdirAll(dir, 0o755)
+		if err != nil {
+			return err
+		}
+		if FilepathExists(path) {
+			skip, err := removeAllSkipIgnored(path)
+			if err != nil {
+				return fmt.Errorf("error removing %s to make way for new fifo: %w", path, err)
+			}
+			if skip {
+				return nil
+			}
+		}
+		err = unix.Mkfifo(path, uint32(mode.Perm()))
+		if err != nil {
+			return fmt.Errorf("creating fifo %s: %w", path, err)
+		}
+		err = setFilePermissions(path, mode, owner)
+		if err != nil {
+			return err
+		}
+		err = setFileTimes(path, hdr.AccessTime, hdr.ModTime)
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -1752,7 +1782,7 @@ func InitIgnoreList() error {
 
 type walkFSResult struct {
 	filesAdded    []string
-	hashes        map[string]string
+	hashes        map[string]FileState
 	existingPaths map[string]struct{}
 	err           error
 }
@@ -1768,9 +1798,9 @@ type walkFSResult struct {
 func WalkFS(
 	dir string,
 	existingPaths map[string]struct{},
-	changeFunc func(string) (string, bool, error),
+	changeFunc func(string) (FileState, bool, error),
 	workers int,
-) ([]string, map[string]string, map[string]struct{}, error) {
+) ([]string, map[string]FileState, map[string]struct{}, error) {
 	timeOutStr := os.Getenv(snapshotTimeout)
 	if timeOutStr == "" {
 		logrus.Tracef("Environment '%s' not set. Using default snapshot timeout '%s'", snapshotTimeout, defaultTimeout)
@@ -1801,9 +1831,9 @@ func WalkFS(
 	}
 }
 
-func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(string) (string, bool, error), workers int) ([]string, map[string]string, map[string]struct{}, error) {
+func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(string) (FileState, bool, error), workers int) ([]string, map[string]FileState, map[string]struct{}, error) {
 	foundPaths := make([]string, 0)
-	hashes := map[string]string{}
+	hashes := map[string]FileState{}
 	deletedFiles := existingPaths // Make a reference.
 	paths := make([]string, 0)
 
@@ -1851,7 +1881,7 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		hashes = make(map[string]string, len(paths))
+		hashes = make(map[string]FileState, len(paths))
 		for i, path := range paths {
 			hashes[path] = hashed[i]
 			if changed[i] {
@@ -1866,8 +1896,8 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 // runChangeFunc calls changeFunc on every path with workers goroutines. It
 // returns, per index, the hash and whether the path changed, or the first
 // error any worker hit.
-func runChangeFunc(paths []string, changeFunc func(string) (string, bool, error), workers int) ([]string, []bool, error) {
-	hashed := make([]string, len(paths))
+func runChangeFunc(paths []string, changeFunc func(string) (FileState, bool, error), workers int) ([]FileState, []bool, error) {
+	hashed := make([]FileState, len(paths))
 	changed := make([]bool, len(paths))
 	var next atomic.Int64
 	g, ctx := errgroup.WithContext(context.Background())
