@@ -85,7 +85,10 @@ func hashFileInfo(p string, fi os.FileInfo, key []byte, pool *sync.Pool) (string
 	h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
 
 	if fi.Mode().IsRegular() {
-		capability, _ := Lgetxattr(p, "security.capability")
+		capability, err := Lgetxattr(p, "security.capability")
+		if err != nil {
+			return "", err
+		}
 		if capability != nil {
 			h.Write(capability)
 		}
