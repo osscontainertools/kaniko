@@ -17,6 +17,9 @@ limitations under the License.
 package snapshot
 
 import (
+	"archive/tar"
+	"fmt"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -26,6 +29,8 @@ import (
 	units "github.com/docker/go-units"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/osscontainertools/kaniko/pkg/util"
+	"github.com/sirupsen/logrus"
 )
 
 type HintSource int
@@ -36,6 +41,7 @@ const (
 	SourceStage
 	SourceImage
 	SourceRun
+	SourceRemoteAdd
 	sourceCount
 )
 
@@ -43,32 +49,60 @@ type advice [sourceCount]string
 
 var (
 	cacheAdvice = advice{
-		SourceUnknown: "use RUN --mount=type=cache or remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "use RUN --mount=type=cache or remove it in the same RUN",
+		SourceUnknown:   "use RUN --mount=type=cache or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use RUN --mount=type=cache or remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	apkAdvice = advice{
-		SourceUnknown: "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceUnknown:   "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use RUN --mount=type=cache,target=/etc/apk/cache or remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	gitAdvice = advice{
-		SourceUnknown: "exclude it in .dockerignore for COPY, use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
+		SourceUnknown:   "exclude it in .dockerignore for COPY, use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use ADD <git url>, or git clone --depth 1 and remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 	vcsAdvice = advice{
-		SourceUnknown: "exclude it in .dockerignore for COPY or remove it in the same RUN",
-		SourceContext: "exclude it in .dockerignore",
-		SourceStage:   "remove it in that stage or copy a narrower path",
-		SourceImage:   "copy a narrower path",
-		SourceRun:     "remove it in the same RUN",
+		SourceUnknown:   "exclude it in .dockerignore for COPY or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
+	buildOutputAdvice = advice{
+		SourceUnknown:   "remove it in the same RUN or build it in a separate stage",
+		SourceContext:   "exclude it in .dockerignore or copy a narrower path",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "remove it in the same RUN or build it in a separate stage",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
+	pycacheAdvice = advice{
+		SourceUnknown:   "set ARG PYTHONDONTWRITEBYTECODE=1",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "set ARG PYTHONDONTWRITEBYTECODE=1 in that stage",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "set ARG PYTHONDONTWRITEBYTECODE=1",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
+	sensitiveAdvice = advice{
+		SourceUnknown:   "use RUN --mount=type=secret or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore or provide it with RUN --mount=type=secret",
+		SourceStage:     "leave it out of the copy and use RUN --mount=type=secret",
+		SourceImage:     "leave it out of the copy and use RUN --mount=type=secret",
+		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 )
 
@@ -93,13 +127,43 @@ var pathRules = []pathRule{
 	{hint.SnapshotCacheDir, "/var/lib/apt/lists/", true, cacheAdvice},
 	{hint.SnapshotCacheDir, "/var/cache/apk/", true, apkAdvice},
 	{hint.SnapshotCacheDir, "/etc/apk/cache/", true, apkAdvice},
+	{hint.SnapshotCacheDir, "/.cache/ty/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.mypy_cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/uv/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/pypoetry/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/ms-playwright/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.pnpm-store/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.local/share/pnpm/store/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.bun/install/cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/go/pkg/mod/cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cargo/git/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/cache/dnf/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/var/cache/yum/", true, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.bundle/cache/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/.cache/composer/", false, cacheAdvice},
+	{hint.SnapshotCacheDir, "/__pycache__/", false, pycacheAdvice},
+	{hint.SnapshotCacheDir, "/.pytest_cache/", false, buildOutputAdvice},
 	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
 	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice},
 	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
 }
 
-type dirUsage struct {
-	rule  *pathRule
+var sensitivePaths = []string{
+	"/.pypirc",
+	"/.netrc",
+	"/.aws/credentials",
+	"/.git-credentials",
+	"/.pgpass",
+	"/.config/gcloud/application_default_credentials.json",
+	"/.ssh/id_rsa",
+	"/.ssh/id_ed25519",
+	"/.ssh/id_ecdsa",
+	"/.cargo/credentials.toml",
+	"/.gem/credentials",
+}
+
+type ruleUsage struct {
+	dirs  map[string]bool
 	bytes int64
 	files int
 }
@@ -114,35 +178,62 @@ func ReportHints(files []string, source HintSource, from string) {
 		origin = "copied from stage " + from + ", "
 	case SourceImage:
 		origin = "copied from image " + from + ", "
+	case SourceRemoteAdd:
+		origin = "added from a remote URL, "
 	}
-	usage := map[string]dirUsage{}
+	usage := make([]ruleUsage, len(pathRules))
 	for _, file := range files {
 		for i := range pathRules {
-			dir := matchDir(file, &pathRules[i])
+			r := &pathRules[i]
+			dir := matchDir(file, r)
 			if dir != "" {
 				fi, err := os.Lstat(file)
 				if err == nil && fi.Mode().IsRegular() {
-					u := usage[dir]
-					u.rule = &pathRules[i]
+					u := &usage[i]
+					if u.dirs == nil {
+						u.dirs = map[string]bool{}
+					}
+					u.dirs[dir] = true
 					u.bytes += fi.Size()
 					u.files++
-					usage[dir] = u
+				}
+			}
+		}
+		for _, p := range sensitivePaths {
+			if strings.HasSuffix(file, p) {
+				fi, err := os.Lstat(file)
+				if err != nil {
+					logrus.Debugf("Checking %s for hints: %v", file, err)
+				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
+					hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
 				}
 			}
 		}
 	}
-	for _, dir := range slices.Sorted(maps.Keys(usage)) {
-		u := usage[dir]
+	for i, u := range usage {
 		if u.bytes > 0 {
-			hint.Report(u.rule.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, dir, origin, u.rule.advice[source])
+			r := &pathRules[i]
+			dirs := slices.Sorted(maps.Keys(u.dirs))
+			where := dirs[0]
+			if len(dirs) > 1 {
+				common := filepath.Dir(dirs[0])
+				for _, dir := range dirs[1:] {
+					for common != "/" && !strings.HasPrefix(dir, common+"/") {
+						common = filepath.Dir(common)
+					}
+				}
+				where = fmt.Sprintf("%d %s directories in %s", len(dirs), strings.Trim(r.dir, "/"), common)
+			}
+			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
 		}
 	}
 }
 
 var unchangedAdvice = advice{
-	SourceContext: "exclude them in .dockerignore or copy a narrower path",
-	SourceStage:   "copy only what that stage changed",
-	SourceImage:   "copy a narrower path",
+	SourceContext:   "exclude them in .dockerignore or copy a narrower path",
+	SourceStage:     "copy only what that stage changed",
+	SourceImage:     "copy a narrower path",
+	SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 }
 
 func ReportUnchanged(files []string, source HintSource, from string) {
@@ -152,6 +243,8 @@ func ReportUnchanged(files []string, source HintSource, from string) {
 		origin = "copied from stage " + from + " "
 	case SourceImage:
 		origin = "copied from image " + from + " "
+	case SourceRemoteAdd:
+		origin = "added from a remote URL "
 	}
 	var bytes int64
 	count := 0
@@ -172,6 +265,164 @@ func ReportUnchanged(files []string, source HintSource, from string) {
 	}
 	if bytes > 0 {
 		hint.Report(hint.SnapshotUnchanged, "%s in %d files under %s %sare identical to the files already there, %s", units.HumanSize(float64(bytes)), count, common, origin, unchangedAdvice[source])
+	}
+}
+
+type LayerOrigin struct {
+	Source HintSource
+	From   string
+	Line   int
+}
+
+var removedLaterAdvice = advice{
+	SourceUnknown:   "remove %[1]s in the command that adds %[1]s",
+	SourceContext:   "use RUN --mount=type=bind if only one RUN needs %[1]s, or exclude %[1]s in .dockerignore",
+	SourceStage:     "use RUN --mount=type=bind,from=<stage> or remove %[1]s in that stage",
+	SourceImage:     "use RUN --mount=type=bind,from=<image> instead of copying %[1]s",
+	SourceRun:       "remove %[1]s in the same RUN",
+	SourceRemoteAdd: "download %[1]s in the RUN that uses %[1]s",
+}
+
+var removedLaterArchiveAdvice = advice{
+	SourceContext:   "use ADD to unpack %[1]s, or RUN --mount=type=bind",
+	SourceRemoteAdd: "use ADD --unpack or download %[1]s in the RUN that uses %[1]s",
+}
+
+func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOrigin) {
+	tars := slices.SortedFunc(maps.Keys(removed), func(a, b string) int {
+		return origins[a].Line - origins[b].Line
+	})
+	for _, tarPath := range tars {
+		o, ok := origins[tarPath]
+		if ok {
+			wanted := map[string]string{}
+			for _, file := range removed[tarPath] {
+				wanted[strings.TrimLeft(strings.TrimPrefix(file, config.RootDir), "/")] = file
+			}
+			sniff := o.Source == SourceContext || o.Source == SourceRemoteAdd
+			var size int64
+			count := 0
+			archives := 0
+			common := ""
+			first := ""
+			f, err := os.Open(tarPath)
+			if err != nil {
+				logrus.Debugf("Reading layer %s for hints: %v", tarPath, err)
+			} else {
+				tr := tar.NewReader(f)
+				for {
+					hdr, err := tr.Next()
+					if err != nil {
+						if err != io.EOF {
+							logrus.Debugf("Reading layer %s for hints: %v", tarPath, err)
+						}
+						break
+					}
+					file, found := wanted[hdr.Name]
+					if found && hdr.Typeflag == tar.TypeReg {
+						size += hdr.Size
+						count++
+						if sniff && util.IsTarArchive(tr) {
+							archives++
+						}
+						if count == 1 {
+							first = file
+							common = filepath.Dir(file)
+						} else {
+							for common != "/" && !strings.HasPrefix(file, common+"/") {
+								common = filepath.Dir(common)
+							}
+						}
+					}
+				}
+				err = f.Close()
+				if err != nil {
+					logrus.Debugf("Closing layer %s for hints: %v", tarPath, err)
+				}
+			}
+			if size > 0 {
+				origin := originText(o)
+				fix := removedLaterAdvice[o.Source]
+				if archives == count && removedLaterArchiveAdvice[o.Source] != "" {
+					fix = removedLaterArchiveAdvice[o.Source]
+				}
+				if count == 1 {
+					hint.Report(hint.SnapshotRemovedLater, "%s in %s %s is deleted again and still takes space in the image, %s", units.HumanSize(float64(size)), first, origin, fmt.Sprintf(fix, "it"))
+				} else {
+					hint.Report(hint.SnapshotRemovedLater, "%s in %d files under %s %s are deleted again and still take space in the image, %s", units.HumanSize(float64(size)), count, common, origin, fmt.Sprintf(fix, "them"))
+				}
+			}
+		}
+	}
+}
+
+func originText(o LayerOrigin) string {
+	origin := "added"
+	switch o.Source {
+	case SourceStage:
+		origin = "copied from stage " + o.From
+	case SourceImage:
+		origin = "copied from image " + o.From
+	case SourceRemoteAdd:
+		origin = "downloaded"
+	}
+	if o.Line > 0 {
+		origin += fmt.Sprintf(" on line %d", o.Line)
+	}
+	return origin
+}
+
+var metadataRewriteAdvice = advice{
+	SourceUnknown:   "set ownership and permissions in the command that adds %[1]s",
+	SourceContext:   "use COPY --chown and --chmod",
+	SourceStage:     "use COPY --chown and --chmod",
+	SourceImage:     "use COPY --chown and --chmod",
+	SourceRun:       "set ownership and permissions in the RUN that creates %[1]s",
+	SourceRemoteAdd: "use ADD --chown and --chmod",
+}
+
+var metadataRewritePartialAdvice = advice{
+	SourceContext: "set the mode in the build context, or COPY %[1]s on its own with --chown and --chmod",
+	SourceStage:   "set ownership and permissions in that stage, or COPY %[1]s on its own with --chown and --chmod",
+	SourceImage:   "COPY %[1]s on its own with --chown and --chmod",
+}
+
+func ReportMetadataRewrite(rewritten map[string]Rewritten, origins map[string]LayerOrigin) {
+	tars := slices.SortedFunc(maps.Keys(rewritten), func(a, b string) int {
+		return origins[a].Line - origins[b].Line
+	})
+	for _, tarPath := range tars {
+		o, ok := origins[tarPath]
+		if ok {
+			var size int64
+			count := 0
+			common := ""
+			first := ""
+			for _, file := range rewritten[tarPath].Files {
+				fi, err := os.Lstat(file)
+				if err == nil && fi.Mode().IsRegular() {
+					size += fi.Size()
+					count++
+					if count == 1 {
+						first = file
+						common = filepath.Dir(file)
+					} else {
+						for common != "/" && !strings.HasPrefix(file, common+"/") {
+							common = filepath.Dir(common)
+						}
+					}
+				}
+			}
+			fix := metadataRewriteAdvice[o.Source]
+			if !rewritten[tarPath].AllOfLayer && metadataRewritePartialAdvice[o.Source] != "" {
+				fix = metadataRewritePartialAdvice[o.Source]
+			}
+			if count == 1 {
+				hint.Report(hint.SnapshotMetadataRewrite, "%s in %s %s had its metadata (mode/owner) rewritten, %s", units.HumanSize(float64(size)), first, originText(o), fmt.Sprintf(fix, "it"))
+			} else if count > 1 {
+				hint.Report(hint.SnapshotMetadataRewrite, "%s in %d files under %s %s had their metadata (mode/owner) rewritten, %s", units.HumanSize(float64(size)), count, common, originText(o), fmt.Sprintf(fix, "them"))
+			}
+		}
 	}
 }
 

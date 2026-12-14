@@ -38,6 +38,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/image/remote"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
@@ -107,7 +108,11 @@ func WarmCache(opts *config.WarmerOptions) error {
 	logrus.Debugf("%s\n", images)
 
 	if opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN") {
-		err := RenderPlan(Out, images, addSources, opts)
+		var plan bytes.Buffer
+		err := RenderPlan(&plan, images, addSources, opts)
+		if _, werr := io.WriteString(Out, hint.RedactTokens(plan.String())); err == nil {
+			err = werr
+		}
 		if err != nil {
 			return errors.Join(dockerfileErr, err)
 		}

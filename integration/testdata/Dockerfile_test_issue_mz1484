@@ -1,0 +1,5 @@
+# mz1484: without --compression, layers were gzip even on a base whose layers
+# are zstd. With FF_KANIKO_INHERIT_COMPRESSION the stage follows its base.
+ARG BASE
+FROM ${BASE}
+RUN echo hi > /hi.txt

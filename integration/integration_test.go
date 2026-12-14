@@ -1781,6 +1781,58 @@ func TestAddCache(t *testing.T) {
 		}
 	})
 
+	t.Run("credentials in the source are redacted", func(t *testing.T) {
+		// Credentials are split so the repository never holds a complete one.
+		ghRandom := "3ClSkgLv3iyNGctYU0i1vLfUVXDahWURXvZS"
+		password := "Zq8vT2mK" + "9xLw4Rb7"
+		body := []byte("redacted add source")
+		sum := sha256.Sum256(body)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(body)
+		}))
+		defer server.Close()
+
+		contextDir := t.TempDir()
+		cacheDir := t.TempDir()
+		host := strings.TrimPrefix(server.URL, "http://")
+		dockerfile := fmt.Sprintf("FROM scratch\nADD --checksum=sha256:%x http://ghp_%s:%s@%s/payload.txt /payload.txt\n", sum, ghRandom, password, host)
+		if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		redacted := fmt.Sprintf("http://ghp_***:***@%s/payload.txt", host)
+
+		warmerOut, err := runWarmer(t, cacheDir, contextDir, "--dryrun", "--verbosity=debug")
+		if err != nil {
+			t.Fatalf("warmer failed: %v\n%s", err, warmerOut)
+		}
+		executorOut, err := runExecutor(t, cacheDir, contextDir, false, "--verbosity=debug")
+		if err != nil {
+			t.Fatalf("executor failed: %v\n%s", err, executorOut)
+		}
+		server.Close()
+		failedOut, err := runWarmer(t, t.TempDir(), contextDir)
+		if err == nil {
+			t.Fatalf("warmer must fail for an unreachable ADD source:\n%s", failedOut)
+		}
+		warmerErr := "failed to cache 1/1 ADD source(s): " + redacted
+		if !strings.Contains(string(failedOut), warmerErr) {
+			t.Errorf("warmer output must contain %s", warmerErr)
+		}
+		warmerPlan := "ADD " + redacted
+		if !strings.Contains(string(warmerOut), warmerPlan) {
+			t.Errorf("warmer output must contain %s", warmerPlan)
+		}
+		executorPlan := fmt.Sprintf("ADD --checksum=sha256:%x %s /payload.txt", sum, redacted)
+		if !strings.Contains(string(executorOut), executorPlan) {
+			t.Errorf("executor output must contain %s", executorPlan)
+		}
+		for _, out := range [][]byte{warmerOut, executorOut, failedOut} {
+			if strings.Contains(string(out), ghRandom) || strings.Contains(string(out), password) {
+				t.Error("output must not contain the credentials")
+			}
+		}
+	})
+
 	t.Run("warmer missing checksum", func(t *testing.T) {
 		contextDir := t.TempDir()
 		cacheDir := t.TempDir()
@@ -2056,12 +2108,14 @@ func TestCacheInvalidatesOnAllowlistedFileChange(t *testing.T) {
 	cacheRepo := filepath.Join(config.imageRepo, "cache", "mz762", strconv.FormatInt(time.Now().UnixNano(), 10))
 
 	const dockerfile = "testdata/test_issue_mz762/Dockerfile"
+	// FF_KANIKO_SCOPED_DOCKERIGNORE would mask FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE
+	const scoped = "FF_KANIKO_SCOPED_DOCKERIGNORE=0"
 
-	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/original", 0); err != nil {
+	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/original", 0, scoped); err != nil {
 		t.Fatalf("error building original image: %v", err)
 	}
 
-	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/changed", 0); err != nil {
+	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/changed", 0, scoped); err != nil {
 		t.Fatalf("error building changed image: %v", err)
 	}
 
@@ -2284,6 +2338,30 @@ func TestCompressionLevel(t *testing.T) {
 	if sizes["0"] <= sizes["1"] || sizes["1"] <= sizes["-1"] {
 		t.Errorf("layer should shrink as the gzip level rises, got 0=%d 1=%d -1=%d", sizes["0"], sizes["1"], sizes["-1"])
 	}
+}
+
+func TestInheritCompression(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := GetKanikoImage(config.imageRepo, "inherit-compression-base")
+	_, err = buildKanikoImage(t, "testdata", "Dockerfile_test_issue_mz1484", []string{"--build-arg", "BASE=" + config.busyboxBaseImage},
+		[]string{"--image-format=oci", "--compression=zstd"}, base, cwd, "", "")
+	if err != nil {
+		t.Fatalf("building zstd base: %v", err)
+	}
+	child := GetKanikoImage(config.imageRepo, "inherit-compression-child")
+	_, err = buildKanikoImage(t, "testdata", "Dockerfile_test_issue_mz1484", []string{"--build-arg", "BASE=" + base},
+		nil, child, cwd, "", "")
+	if err != nil {
+		t.Fatalf("building on zstd base: %v", err)
+	}
+
+	mediaTypes := manifestMediaTypes(t, child)
+	testutil.CheckDeepEqual(t, ggcrtypes.OCILayerZStd, mediaTypes[len(mediaTypes)-1])
 }
 
 func lastLayerSize(t *testing.T, image string) int64 {
@@ -3232,6 +3310,28 @@ func TestPathScopedRegistryAuth(t *testing.T) {
 		out, err := run(configEnv(namespaceAuth), pushDockerfile, "--destination", registry+"/usera/mz1002-env:latest", "--no-push-cache")
 		if err != nil {
 			t.Fatalf("push with DOCKER_AUTH_CONFIG failed: %v\n%s", err, out)
+		}
+	})
+
+	t.Run("unusable env config is skipped once", func(t *testing.T) {
+		// userb cannot push to usera/, so the push succeeds only through config.json
+		flags := append(configFile(namespaceAuth),
+			"-e", `DOCKER_AUTH_CONFIG={"auths":{"`+registry+`":{"username":"userb","password":"userb"}}}`,
+		)
+		out, err := run(flags, pullDockerfile, "--build-arg", "IMAGE_NAME="+dest, "--destination", registry+"/usera/mz1678:latest", "--no-push-cache")
+		if err != nil {
+			t.Fatalf("push with an unusable DOCKER_AUTH_CONFIG failed: %v\n%s", err, out)
+		}
+		if bytes.Contains(out, []byte("Failed to create credential store")) {
+			t.Errorf("docker/cli printed its DOCKER_AUTH_CONFIG parse error:\n%s", out)
+		}
+		warnings := bytes.Count(out, []byte("ignoring DOCKER_AUTH_CONFIG"))
+		keychains := bytes.Count(out, []byte("credential providers by priority"))
+		if warnings == 0 || warnings != keychains {
+			t.Errorf("expected one skip warning per keychain, got %d warnings for %d keychains:\n%s", warnings, keychains, out)
+		}
+		if bytes.Contains(out, []byte("env:DOCKER_AUTH_CONFIG")) {
+			t.Errorf("the unusable DOCKER_AUTH_CONFIG is listed as a credential provider:\n%s", out)
 		}
 	})
 

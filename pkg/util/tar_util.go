@@ -18,6 +18,7 @@ package util
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/bzip2"
 	"compress/gzip"
 	"errors"
@@ -311,6 +312,43 @@ func IsFileTarArchive(src string) bool {
 		return true
 	}
 	_, err = tar.NewReader(r).Next()
+	return err == nil
+}
+
+// IsTarArchive is IsFileTarArchive on a stream, keep the two in sync
+func IsTarArchive(r io.Reader) bool {
+	br := bufio.NewReader(r)
+	// compression.Detect inspects at most 8 bytes, for the zstd skippable frame
+	head, _ := br.Peek(8)
+	var tr io.Reader = br
+	switch compression.Detect(head) {
+	case compression.None:
+	case compression.Gzip:
+		gzr, err := gzip.NewReader(br)
+		if err != nil {
+			return false
+		}
+		defer gzr.Close()
+		tr = gzr
+	case compression.Bzip2:
+		tr = bzip2.NewReader(br)
+	case compression.Zstd:
+		zstdr, err := zstd.NewReader(br)
+		if err != nil {
+			return false
+		}
+		defer zstdr.Close()
+		tr = zstdr
+	case compression.Xz:
+		xzr, err := xz.NewReader(br)
+		if err != nil {
+			return false
+		}
+		tr = xzr
+	default:
+		return true
+	}
+	_, err := tar.NewReader(tr).Next()
 	return err == nil
 }
 

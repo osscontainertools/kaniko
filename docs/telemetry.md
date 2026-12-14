@@ -54,7 +54,7 @@ Or have kaniko trade the job's CI identity token for one, so no token is stored 
 KANIKO_TELEMETRY_TOKEN_EXCHANGE_ENDPOINT=https://<backend>/ingest/token
 ```
 
-`OTEL_EXPORTER_OTLP_HEADERS` wins if both are set. Nothing is exchanged unless the exchange endpoint is set. The identity token is looked for in order:
+`OTEL_EXPORTER_OTLP_HEADERS` wins if both are set. Nothing is exchanged unless the exchange endpoint is set. The endpoint can be any security token service that supports [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693) token exchange. kaniko asks for a token with audience `kaniko-telemetry`. The identity token is looked for in order:
 
 | Source | Where it comes from |
 | --- | --- |

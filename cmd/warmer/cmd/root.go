@@ -29,6 +29,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/bake"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/logging"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/pkg/warmer"
@@ -239,7 +240,7 @@ func validateDockerfilePath() error {
 }
 
 func exit(err error) {
-	fmt.Println(err)
+	fmt.Println(hint.RedactTokens(err.Error()))
 	util.LogRegistryConnections()
 	os.Exit(1)
 }
