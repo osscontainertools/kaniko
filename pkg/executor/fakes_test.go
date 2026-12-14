@@ -67,6 +67,10 @@ func (f *fakeSnapShotter) MetadataRewritten(_ []string) map[string]snapshot.Rewr
 	return nil
 }
 
+func (f *fakeSnapShotter) TrackLayer(_, _ []string) error {
+	return nil
+}
+
 func (f *fakeSnapShotter) Reset() {}
 
 type MockDockerCommand struct {
