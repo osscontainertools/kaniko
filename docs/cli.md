@@ -208,6 +208,7 @@ times for multiple registries.
 ## Flag `--kaniko-dir`
 
 Set this flag as `--kaniko-dir /not-kaniko` to move the kaniko binaries to `/not-kaniko` before the build starts. This is helpful in [Bootstrapping Kaniko](../README.md#bootstrapping-kaniko).
+The flag takes precedence over `KANIKO_DIR`. Build and cleanup paths follow the relocated directory; relative paths are resolved before the build starts.
 Will be deprecated in `v1.28.0`. Use the env variable `KANIKO_DIR` instead.
 
 ## Flag `--label`

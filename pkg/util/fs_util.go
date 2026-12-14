@@ -151,6 +151,13 @@ func AddToDefaultIgnoreList(entry IgnoreListEntry) {
 	})
 }
 
+// SetKanikoDirIgnore updates the Kaniko directory entry in both ignore lists.
+func SetKanikoDirIgnore(dir string) {
+	entry := IgnoreListEntry{Path: filepath.Clean(dir)}
+	defaultIgnoreList[0] = entry
+	ignorelist[0] = entry
+}
+
 func IncludeWhiteout() FSOpt {
 	return func(opts *FSConfig) {
 		opts.includeWhiteout = true

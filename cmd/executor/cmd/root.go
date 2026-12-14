@@ -107,25 +107,34 @@ func ValidateFlags(opts *config.KanikoOptions) {
 func setupBuild() error {
 	ValidateFlags(opts)
 
-	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=
-	// paths pointing into the original kaniko dir are still valid when copied.
-	if err := resolveSecrets(); err != nil {
-		return fmt.Errorf("error resolving secrets: %w", err)
-	}
-
 	// Command line flag takes precedence over the KANIKO_DIR environment variable.
 	dir := config.KanikoDir
 	if opts.KanikoDir != "" {
 		dir = opts.KanikoDir
 	}
-
-	if dir != config.KanikoExeDir {
-		err := moveKanikoDir(config.KanikoExeDir, dir)
-		if err != nil {
-			return err
-		}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("resolving kaniko directory: %w", err)
 	}
 
+	// Secrets must be copied before moving the directory, but their final paths
+	// must reflect the flag as well as the environment variable.
+	if err := resolveSecrets(dir); err != nil {
+		return fmt.Errorf("error resolving secrets: %w", err)
+	}
+
+	if dir != config.KanikoExeDir {
+		if err := moveKanikoDir(config.KanikoExeDir, dir); err != nil {
+			return err
+		}
+	} else {
+		if err := os.Setenv("KANIKO_DIR", dir); err != nil {
+			return fmt.Errorf("setting KANIKO_DIR: %w", err)
+		}
+		config.SetKanikoDir(dir)
+	}
+
+	util.SetKanikoDirIgnore(dir)
 	opts.BuildArgs = dockerfile.ResolveEnvironmentBuildArgs(opts.BuildArgs)
 	// Update ignored paths
 	if opts.IgnoreVarRun {
@@ -584,8 +593,10 @@ func moveKanikoDir(src, target string) error {
 	if err != nil {
 		return err
 	}
-	config.KanikoDir = target
-	_ = os.Setenv("KANIKO_DIR", target)
+	if err := os.Setenv("KANIKO_DIR", target); err != nil {
+		return fmt.Errorf("setting KANIKO_DIR: %w", err)
+	}
+	config.SetKanikoDir(target)
 
 	// Update any env var pointing to the old Kaniko path
 	for _, e := range os.Environ() {
@@ -695,7 +706,7 @@ func resolveDockerfilePath(opts *config.KanikoOptions) error {
 	return errors.New("please provide a valid path to a Dockerfile within the build context with --dockerfile")
 }
 
-func resolveSecrets() error {
+func resolveSecrets(dir string) error {
 	for k, s := range opts.Secrets {
 		if s.Type == "env" {
 			_, ok := os.LookupEnv(s.Src)
@@ -709,7 +720,7 @@ func resolveSecrets() error {
 			// mz661: copy into KanikoExeDir so moveKanikoDir carries the file to
 			// KanikoSecretsDir automatically. s.Src is set to the post-move path.
 			destPathBefore := filepath.Join(config.KanikoSecretsBeforeDir, k)
-			destPathAfter := filepath.Join(config.KanikoSecretsDir, k)
+			destPathAfter := filepath.Join(dir, "secrets", k)
 			err := os.MkdirAll(config.KanikoSecretsBeforeDir, 0o700)
 			if err != nil {
 				return err

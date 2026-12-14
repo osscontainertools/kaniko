@@ -104,7 +104,7 @@ func TestMoveKanikoDirUpdatesEffectiveDirectory(t *testing.T) {
 	restoreDir := config.KanikoDir
 	restoreEnv, hadEnv := os.LookupEnv("KANIKO_DIR")
 	t.Cleanup(func() {
-		config.KanikoDir = restoreDir
+		config.SetKanikoDir(restoreDir)
 		if hadEnv {
 			_ = os.Setenv("KANIKO_DIR", restoreEnv)
 		} else {
