@@ -38,12 +38,6 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-const (
-	gitAuthUsernameEnvKey = "GIT_USERNAME"
-	gitAuthPasswordEnvKey = "GIT_PASSWORD"
-	gitAuthTokenEnvKey    = "GIT_TOKEN"
-)
-
 func init() {
 	newGit = func(context string, opts BuildOptions) BuildContext { return &Git{context: context, opts: opts} }
 }
@@ -201,18 +195,6 @@ func getRecurseSubmodules(v bool) git.SubmoduleRescursivity {
 	return git.NoRecurseSubmodules
 }
 
-// GitSecretFiles lists the files GIT_TOKEN_FILE and GIT_PASSWORD_FILE point at.
-func GitSecretFiles() []string {
-	var files []string
-	for _, key := range []string{gitAuthTokenEnvKey, gitAuthPasswordEnvKey} {
-		if path := os.Getenv(key + "_FILE"); path != "" {
-			files = append(files, path)
-		}
-	}
-	return files
-}
-
-// envOrFile reads key from the environment, or from the file named by key_FILE.
 func envOrFile(key string) (string, error) {
 	value := os.Getenv(key)
 	path := os.Getenv(key + "_FILE")
