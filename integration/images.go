@@ -1277,9 +1277,8 @@ func (d *DockerFileBuilder) buildImage(t *testing.T, config *integrationTestConf
 		return err
 	}
 
-	additionalKanikoFlags := append([]string{"-c", buildContextPath}, additionalKanikoFlagsMap[dockerfile]...)
-	// The Docker comparison image uses gzip layers, so match its compression.
-	additionalKanikoFlags = append(additionalKanikoFlags, "--compression=gzip")
+	// The Docker comparison image uses gzip layers, a fixture's own --compression comes later and wins.
+	additionalKanikoFlags := append([]string{"-c", buildContextPath, "--compression=gzip"}, additionalKanikoFlagsMap[dockerfile]...)
 	if _, ok := d.TestReproducibleDockerfiles[dockerfile]; ok {
 		additionalKanikoFlags = append(additionalKanikoFlags, "--reproducible")
 	}
