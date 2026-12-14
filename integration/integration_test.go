@@ -861,12 +861,14 @@ func TestGitBuildcontextAuth(t *testing.T) {
 		t.Helper()
 		cmd := exec.Command("git", append([]string{"-c", "user.name=kaniko", "-c", "user.email=kaniko@example.com"}, args...)...)
 		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
+		out, err := cmd.CombinedOutput()
+		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
 	work, root := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(work, "Dockerfile"), []byte("FROM scratch\nCOPY Dockerfile /\n"), 0o644); err != nil {
+	err := os.WriteFile(filepath.Join(work, "Dockerfile"), []byte("FROM scratch\nCOPY Dockerfile /\n"), 0o644)
+	if err != nil {
 		t.Fatal(err)
 	}
 	git(work, "init", "-b", "main")
@@ -895,7 +897,8 @@ func TestGitBuildcontextAuth(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	secrets := t.TempDir()
-	if err := os.WriteFile(filepath.Join(secrets, "token"), []byte(token+"\n"), 0o600); err != nil {
+	err = os.WriteFile(filepath.Join(secrets, "token"), []byte(token+"\n"), 0o600)
+	if err != nil {
 		t.Fatal(err)
 	}
 	context := "git://" + strings.TrimPrefix(server.URL, "http://") + "/repo.git#refs/heads/main"

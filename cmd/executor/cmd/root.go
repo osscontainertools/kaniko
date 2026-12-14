@@ -145,7 +145,7 @@ func setupBuild() error {
 		})
 	}
 	for _, f := range buildcontext.GitSecretFiles() {
-		for _, p := range gitSecretFilePaths(f) {
+		for _, p := range absPaths(f) {
 			util.AddToDefaultIgnoreList(util.IgnoreListEntry{
 				Path:            p,
 				PrefixMatchOnly: false,
@@ -157,16 +157,16 @@ func setupBuild() error {
 
 // The symlink target covers a Kubernetes Secret volume's ..data symlink.
 // A missing or unreadable file still fails at clone time with its read error.
-func gitSecretFilePaths(file string) []string {
+func absPaths(file string) []string {
 	abs, err := filepath.Abs(file)
 	if err != nil {
-		logrus.Debugf("resolving git secret file %s: %v", file, err)
+		logrus.Debugf("resolving %s: %v", file, err)
 		return []string{file}
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	switch {
 	case err != nil:
-		logrus.Debugf("resolving symlinks of git secret file %s: %v", abs, err)
+		logrus.Debugf("resolving symlinks of %s: %v", abs, err)
 		return []string{abs}
 	case resolved != abs:
 		return []string{abs, resolved}
@@ -472,15 +472,16 @@ func resolveContext(opts *config.KanikoOptions) error {
 		return fmt.Errorf("error resolving source context: %w", err)
 	}
 	// COPY reads the build context past the ignore list.
-	if files := buildcontext.GitSecretFiles(); len(files) > 0 {
-		contextDir, err := filepath.Abs(opts.SrcContext)
-		if err != nil {
-			return fmt.Errorf("resolving build context %s: %w", opts.SrcContext, err)
-		}
+	files := buildcontext.GitSecretFiles()
+	if len(files) > 0 {
+		contextDirs := absPaths(opts.SrcContext)
 		for _, f := range files {
-			for _, p := range gitSecretFilePaths(f) {
-				if util.HasFilepathPrefix(p, contextDir, false) {
-					return fmt.Errorf("git secret file %s lies inside the build context %s, where COPY can read it", p, contextDir)
+			for _, p := range absPaths(f) {
+				for _, contextDir := range contextDirs {
+					rel, err := filepath.Rel(contextDir, p)
+					if err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+						return fmt.Errorf("git secret file %s lies inside the build context %s, where COPY can read it", p, contextDir)
+					}
 				}
 			}
 		}

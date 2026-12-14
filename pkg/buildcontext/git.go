@@ -198,10 +198,10 @@ func getRecurseSubmodules(v bool) git.SubmoduleRescursivity {
 func envOrFile(key string) (string, error) {
 	value := os.Getenv(key)
 	path := os.Getenv(key + "_FILE")
-	if path == "" {
+	switch {
+	case path == "":
 		return value, nil
-	}
-	if value != "" {
+	case value != "":
 		return "", fmt.Errorf("%s and %s_FILE are mutually exclusive", key, key)
 	}
 	contents, err := fs.ReadFile(util.FSys, path)
@@ -217,17 +217,18 @@ func envOrFile(key string) (string, error) {
 
 func getGitAuth() (transport.AuthMethod, error) {
 	username := os.Getenv(gitAuthUsernameEnvKey)
-	password, err := envOrFile(gitAuthPasswordEnvKey)
-	if err != nil {
-		return nil, err
-	}
 	token, err := envOrFile(gitAuthTokenEnvKey)
 	if err != nil {
 		return nil, err
 	}
+	var password string
 	if token != "" {
 		username = token
-		password = ""
+	} else {
+		password, err = envOrFile(gitAuthPasswordEnvKey)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if username != "" || password != "" {
 		return &http.BasicAuth{

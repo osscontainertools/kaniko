@@ -118,7 +118,7 @@ func TestGitSecretFilePaths(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "does-not-exist")
 
-	testutil.CheckDeepEqual(t, []string{target}, gitSecretFilePaths(target))
-	testutil.CheckDeepEqual(t, []string{link, target}, gitSecretFilePaths(link))
-	testutil.CheckDeepEqual(t, []string{missing}, gitSecretFilePaths(missing))
+	testutil.CheckDeepEqual(t, []string{target}, absPaths(target))
+	testutil.CheckDeepEqual(t, []string{link, target}, absPaths(link))
+	testutil.CheckDeepEqual(t, []string{missing}, absPaths(missing))
 }

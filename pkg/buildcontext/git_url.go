@@ -36,7 +36,8 @@ var supportedGitPullMethods = map[string]bool{gitPullMethodHTTPS: true, gitPullM
 func GitSecretFiles() []string {
 	var files []string
 	for _, key := range []string{gitAuthTokenEnvKey, gitAuthPasswordEnvKey} {
-		if path := os.Getenv(key + "_FILE"); path != "" {
+		path := os.Getenv(key + "_FILE")
+		if path != "" {
 			files = append(files, path)
 		}
 	}
