@@ -25,6 +25,25 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
+var buildOnlyEnvs = map[string]bool{
+	"DEBIAN_FRONTEND":               true,
+	"DEBCONF_NONINTERACTIVE_SEEN":   true,
+	"DEBCONF_NOWARNINGS":            true,
+	"PIP_NO_CACHE_DIR":              true,
+	"PIP_DISABLE_PIP_VERSION_CHECK": true,
+	"PIP_ROOT_USER_ACTION":          true,
+	"PIP_PROGRESS_BAR":              true,
+	"NPM_CONFIG_LOGLEVEL":           true,
+	"NPM_CONFIG_UPDATE_NOTIFIER":    true,
+	"NPM_CONFIG_FUND":               true,
+	"NPM_CONFIG_AUDIT":              true,
+	"POETRY_NO_INTERACTION":         true,
+	"UV_COMPILE_BYTECODE":           true,
+	"UV_LINK_MODE":                  true,
+	"HOMEBREW_NO_AUTO_UPDATE":       true,
+	"HOMEBREW_NO_INSTALL_CLEANUP":   true,
+}
+
 type EnvCommand struct {
 	BaseCommand
 	cmd *instructions.EnvCommand
@@ -49,6 +68,12 @@ func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			}
 			if hint.ContainsToken(value) {
 				hint.Report(hint.EnvSecret, "%s holds a token and is stored in the image config, use RUN --mount=type=secret,env=%s", key, key)
+			}
+			switch {
+			case dockerfile.IsBuiltinBuildArg(key):
+				hint.Report(hint.EnvBuildOnly, "%s is stored in the image config, it is a predefined ARG, pass it with --build-arg %s", key, key)
+			case buildOnlyEnvs[key]:
+				hint.Report(hint.EnvBuildOnly, "%s only affects the build and is stored in the image config, use ARG %s", key, key)
 			}
 		}
 	}

@@ -43,6 +43,10 @@ var builtinAllowedBuildArgs = map[string]bool{
 	"all_proxy":   true,
 }
 
+func IsBuiltinBuildArg(key string) bool {
+	return builtinAllowedBuildArgs[key]
+}
+
 // BuildArgs manages arguments used by the builder
 type BuildArgs struct {
 	// args that are allowed for expansion/substitution and passing to commands in 'run'.

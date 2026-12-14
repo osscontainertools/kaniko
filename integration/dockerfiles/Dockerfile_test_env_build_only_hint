@@ -1,0 +1,5 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+ENV DEBIAN_FRONTEND=noninteractive
+ENV https_proxy=http://proxy:3128
+ENV PYTHONDONTWRITEBYTECODE=1

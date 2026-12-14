@@ -731,6 +731,20 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_env_build_only_hint": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT EnvBuildOnly: DEBIAN_FRONTEND only affects the build and is stored in the image config, use ARG DEBIAN_FRONTEND",
+			"HINT EnvBuildOnly: https_proxy is stored in the image config, it is a predefined ARG, pass it with --build-arg https_proxy",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		if strings.Contains(string(out), "HINT EnvBuildOnly: PYTHONDONTWRITEBYTECODE") {
+			return fmt.Errorf("PYTHONDONTWRITEBYTECODE must not produce a hint")
+		}
+		return nil
+	},
 	"Dockerfile_test_snapshot_hints_removed_later": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT SnapshotRemovedLater: 18B in 2 files under /tmp/dl added on line 5 are deleted again and still take space in the image, remove them in the same RUN",
