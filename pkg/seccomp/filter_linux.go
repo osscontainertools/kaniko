@@ -1,5 +1,3 @@
-//go:build linux && (amd64 || arm64 || arm || s390x || riscv64 || ppc64le)
-
 /*
 Copyright 2026 OSS Container Tools
 
@@ -20,6 +18,7 @@ package seccomp
 
 import (
 	"fmt"
+	"os/exec"
 	"runtime"
 	"unsafe"
 
@@ -27,118 +26,167 @@ import (
 )
 
 const (
-	bpfLDWABS             = 0x20
-	bpfJEQK               = 0x15
-	bpfJGEK               = 0x35
-	bpfJSETK              = 0x45
-	bpfRETK               = 0x06
+	bpfLDWABS = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS
+	bpfJEQK   = unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K
+	bpfANDK   = unix.BPF_ALU | unix.BPF_AND | unix.BPF_K
+	bpfRETK   = unix.BPF_RET | unix.BPF_K
+
 	seccompDataNrOffset   = 0
 	seccompDataArchOffset = 4
 	seccompDataArg0Offset = 16
-	seccompDataArg0Hi     = 20
-	seccompDataArg1Hi     = 28
+
+	socketcallSocket = 1
+	x32SyscallBit    = 0x40000000
+
+	retAllow        = unix.SECCOMP_RET_ALLOW
+	retKill         = unix.SECCOMP_RET_KILL_PROCESS
+	retEAFNOSUPPORT = unix.SECCOMP_RET_ERRNO | uint32(unix.EAFNOSUPPORT)
+	retENOSYS       = unix.SECCOMP_RET_ERRNO | uint32(unix.ENOSYS)
 )
 
-type archConfig struct {
-	auditArch        uint32
-	syscallNumbers   map[string]uint32
-	unavailable      map[string]struct{}
-	cloneArgOffset   uint32
-	checkX32Syscalls bool
+type abi struct {
+	auditArch uint32
+	// arg0Low is the offset of the low 32 bits of the first syscall argument,
+	// which moves on big-endian architectures.
+	arg0Low    uint32
+	socket     uint32
+	socketcall uint32
+	// x32 syscalls share AUDIT_ARCH_X86_64 and set bit 30 of the syscall number.
+	x32 bool
 }
 
-func BuildFilter(profilePath string) ([]FilterInstruction, error) {
-	if profilePath != "" {
-		return nil, fmt.Errorf("custom seccomp profiles are not supported")
-	}
+var allowedFamilies = []uint32{unix.AF_UNIX, unix.AF_NETLINK, unix.AF_ALG}
 
-	allowed := make([]uint32, 0, len(DefaultSyscalls))
-	for _, name := range DefaultSyscalls {
-		n, ok := nativeArch.syscallNumbers[name]
-		if !ok {
-			if _, unavailable := nativeArch.unavailable[name]; unavailable {
-				continue
-			}
-			return nil, fmt.Errorf("unknown syscall %q in default seccomp profile for %s", name, runtime.GOARCH)
-		}
-		allowed = append(allowed, n)
-	}
+var abisByGOARCH = map[string][]abi{
+	"amd64": {
+		{auditArch: unix.AUDIT_ARCH_X86_64, arg0Low: seccompDataArg0Offset, socket: 41, x32: true},
+		{auditArch: unix.AUDIT_ARCH_I386, arg0Low: seccompDataArg0Offset, socket: 359, socketcall: 102},
+	},
+	"arm64": {
+		{auditArch: unix.AUDIT_ARCH_AARCH64, arg0Low: seccompDataArg0Offset, socket: 198},
+		{auditArch: unix.AUDIT_ARCH_ARM, arg0Low: seccompDataArg0Offset, socket: 281, socketcall: 102},
+	},
+	"arm": {
+		{auditArch: unix.AUDIT_ARCH_ARM, arg0Low: seccompDataArg0Offset, socket: 281, socketcall: 102},
+	},
+	// 32-bit tasks share the syscall table and report the big-endian
+	// AUDIT_ARCH_PPC.
+	"ppc64le": {
+		{auditArch: unix.AUDIT_ARCH_PPC64LE, arg0Low: seccompDataArg0Offset, socket: 326, socketcall: 102},
+		{auditArch: unix.AUDIT_ARCH_PPC, arg0Low: seccompDataArg0Offset, socket: 326, socketcall: 102},
+	},
+	"riscv64": {
+		{auditArch: unix.AUDIT_ARCH_RISCV64, arg0Low: seccompDataArg0Offset, socket: 198},
+		{auditArch: unix.AUDIT_ARCH_RISCV32, arg0Low: seccompDataArg0Offset, socket: 198},
+	},
+	"s390x": {
+		{auditArch: unix.AUDIT_ARCH_S390X, arg0Low: seccompDataArg0Offset + 4, socket: 359, socketcall: 102},
+		{auditArch: unix.AUDIT_ARCH_S390, arg0Low: seccompDataArg0Offset + 4, socket: 359, socketcall: 102},
+	},
+}
 
-	clone, ok := nativeArch.syscallNumbers["clone"]
-	if !ok {
-		return nil, fmt.Errorf("clone syscall is not defined for %s", runtime.GOARCH)
-	}
-	clone3, ok := nativeArch.syscallNumbers["clone3"]
-	if !ok {
-		return nil, fmt.Errorf("clone3 syscall is not defined for %s", runtime.GOARCH)
-	}
+func stmt(code uint16, k uint32) unix.SockFilter {
+	return unix.SockFilter{Code: code, K: k}
+}
 
-	filter := []FilterInstruction{
-		{Code: bpfLDWABS, K: seccompDataArchOffset},
-		{Code: bpfJEQK, Jt: 1, K: nativeArch.auditArch},
-		{Code: bpfRETK, K: unix.SECCOMP_RET_KILL_PROCESS},
-		{Code: bpfLDWABS, K: seccompDataNrOffset},
-	}
-	if nativeArch.checkX32Syscalls {
+func jeq(k uint32, jt, jf uint8) unix.SockFilter {
+	return unix.SockFilter{Code: bpfJEQK, Jt: jt, Jf: jf, K: k}
+}
+
+func buildFilter(abis []abi) []unix.SockFilter {
+	var filter []unix.SockFilter
+	for _, a := range abis {
+		rules := abiFilter(a)
 		filter = append(filter,
-			FilterInstruction{Code: bpfJGEK, Jf: 1, K: 0x40000000},
-			FilterInstruction{Code: bpfRETK, K: unix.SECCOMP_RET_KILL_PROCESS},
+			stmt(bpfLDWABS, seccompDataArchOffset),
+			jeq(a.auditArch, 0, uint8(len(rules))),
 		)
+		filter = append(filter, rules...)
 	}
-	for _, n := range allowed {
-		filter = append(filter,
-			FilterInstruction{Code: bpfJEQK, Jf: 1, K: n},
-			FilterInstruction{Code: bpfRETK, K: unix.SECCOMP_RET_ALLOW},
-		)
+	return append(filter, stmt(bpfRETK, retKill))
+}
+
+func abiFilter(a abi) []unix.SockFilter {
+	filter := []unix.SockFilter{stmt(bpfLDWABS, seccompDataNrOffset)}
+	if a.x32 {
+		filter = append(filter, stmt(bpfANDK, ^uint32(x32SyscallBit)))
+	}
+
+	n := len(allowedFamilies)
+	filter = append(filter,
+		jeq(a.socket, 0, uint8(n+3)),
+		stmt(bpfLDWABS, a.arg0Low),
+	)
+	for i, family := range allowedFamilies {
+		filter = append(filter, jeq(family, uint8(n-i), 0))
 	}
 	filter = append(filter,
-		FilterInstruction{Code: bpfJEQK, Jf: 4, K: clone},
-		FilterInstruction{Code: bpfLDWABS, K: nativeArch.cloneArgOffset},
-		FilterInstruction{Code: bpfJSETK, Jf: 1, K: 0x7e020080},
-		FilterInstruction{Code: bpfRETK, K: unix.SECCOMP_RET_KILL_PROCESS},
-		FilterInstruction{Code: bpfRETK, K: unix.SECCOMP_RET_ALLOW},
-		FilterInstruction{Code: bpfJEQK, Jf: 1, K: clone3},
-		FilterInstruction{Code: bpfRETK, K: uint32(unix.SECCOMP_RET_ERRNO) | uint32(unix.ENOSYS)},
-		FilterInstruction{Code: bpfRETK, K: unix.SECCOMP_RET_KILL_PROCESS},
+		stmt(bpfRETK, retEAFNOSUPPORT),
+		stmt(bpfRETK, retAllow),
 	)
-	if len(filter) > 0xffff {
-		return nil, fmt.Errorf("seccomp filter is too large: %d instructions", len(filter))
+
+	// socketcall(2) passes the socket arguments behind a pointer seccomp cannot
+	// follow, so socket creation through it fails for every domain.
+	if a.socketcall != 0 {
+		filter = append(filter,
+			jeq(a.socketcall, 0, 4),
+			stmt(bpfLDWABS, a.arg0Low),
+			jeq(socketcallSocket, 0, 1),
+			stmt(bpfRETK, retEAFNOSUPPORT),
+			stmt(bpfRETK, retAllow),
+		)
 	}
-	return filter, nil
+
+	// IORING_OP_SOCKET creates sockets without socket(2). io_uring has the
+	// same numbers in every ABI.
+	for _, nr := range []uint32{
+		uint32(unix.SYS_IO_URING_SETUP),
+		uint32(unix.SYS_IO_URING_ENTER),
+		uint32(unix.SYS_IO_URING_REGISTER),
+	} {
+		filter = append(filter,
+			jeq(nr, 0, 1),
+			stmt(bpfRETK, retENOSYS),
+		)
+	}
+	return append(filter, stmt(bpfRETK, retAllow))
 }
 
-func installFilter(filter []FilterInstruction) error {
-	if len(filter) == 0 {
-		return fmt.Errorf("seccomp filter is empty")
+// The thread is never unlocked, so the runtime terminates it when the
+// goroutine returns instead of reusing it with the filter attached. The main
+// thread would be parked rather than terminated, so it holds itself and hands
+// the start to another thread.
+// That exit also delivers cmd.SysProcAttr.Pdeathsig, so it must stay unset.
+func Start(cmd *exec.Cmd) error {
+	abis, ok := abisByGOARCH[runtime.GOARCH]
+	if !ok {
+		return fmt.Errorf("seccomp is not supported on %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
-	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
-		return fmt.Errorf("setting no_new_privs: %w", err)
-	}
-	sockFilter := make([]unix.SockFilter, len(filter))
-	for i, instruction := range filter {
-		sockFilter[i] = unix.SockFilter{
-			Code: instruction.Code,
-			Jt:   instruction.Jt,
-			Jf:   instruction.Jf,
-			K:    instruction.K,
+	errc := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		if unix.Gettid() == unix.Getpid() {
+			errc <- Start(cmd)
+			runtime.UnlockOSThread()
+			return
 		}
-	}
-	program := unix.SockFprog{
-		Len:    uint16(len(sockFilter)),
-		Filter: &sockFilter[0],
-	}
-	if err := unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program)), 0, 0); err != nil {
-		return fmt.Errorf("installing seccomp filter: %w", err)
-	}
-	runtime.KeepAlive(sockFilter)
-	runtime.KeepAlive(&program)
-	return nil
-}
-
-func InstallDefaultFilter() error {
-	filter, err := BuildFilter("")
-	if err != nil {
-		return err
-	}
-	return installFilter(filter)
+		err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)
+		if err != nil {
+			errc <- fmt.Errorf("setting no_new_privs: %w", err)
+			return
+		}
+		filter := buildFilter(abis)
+		program := unix.SockFprog{
+			Len:    uint16(len(filter)),
+			Filter: &filter[0],
+		}
+		err = unix.Prctl(unix.PR_SET_SECCOMP, unix.SECCOMP_MODE_FILTER, uintptr(unsafe.Pointer(&program)), 0, 0)
+		runtime.KeepAlive(filter)
+		if err != nil {
+			errc <- fmt.Errorf("installing seccomp filter: %w", err)
+			return
+		}
+		errc <- cmd.Start()
+	}()
+	return <-errc
 }

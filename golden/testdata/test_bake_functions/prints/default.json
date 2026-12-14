@@ -1,0 +1,18 @@
+{
+  "target": {
+    "app": {
+      "target": "app",
+      "destination": [
+        "registry.example.com/app:feature-login"
+      ],
+      "build_arg": {
+        "BRANCH": "Login",
+        "DATE": "2023-11-14",
+        "DIGEST": "1ce27709f2ad",
+        "FALLBACK": "none",
+        "ID": "cfbff0d1-9375-5685-968c-48ce8b15ae17",
+        "SAFE": "Feature_Login"
+      }
+    }
+  }
+}

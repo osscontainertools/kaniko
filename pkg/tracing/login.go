@@ -88,8 +88,8 @@ func login(ctx context.Context, req exchangeRequest) string {
 		logrus.Warnf("ingest token exchange refused: %v", err)
 		return ""
 	}
-	logrus.Infof("ingest token issued from %s for tenant %s, expires %s", req.source, token.Tenant, token.ExpiresAt)
-	return token.Token
+	logrus.Infof("ingest token issued from %s", req.source)
+	return token
 }
 
 // exportAuth reads the identity before the build starts: a token file outside a
@@ -174,41 +174,48 @@ func identityToken() (string, string, error) {
 	}
 }
 
-type ingestToken struct {
-	Token     string `json:"token"`
-	ExpiresAt string `json:"expires_at"`
-	Tenant    string `json:"tenant"`
-}
-
-func exchange(ctx context.Context, client *http.Client, exchangeURL, identity string) (ingestToken, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, exchangeURL, nil)
-	if err != nil {
-		return ingestToken{}, err
+func exchange(ctx context.Context, client *http.Client, exchangeURL, identity string) (string, error) {
+	form := url.Values{
+		"grant_type":           {"urn:ietf:params:oauth:grant-type:token-exchange"},
+		"subject_token":        {identity},
+		"subject_token_type":   {"urn:ietf:params:oauth:token-type:jwt"},
+		"audience":             {"kaniko-telemetry"},
+		"requested_token_type": {"urn:ietf:params:oauth:token-type:access_token"},
 	}
-	req.Header.Set("Authorization", "Bearer "+identity)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, exchangeURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return ingestToken{}, err
+		return "", err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return ingestToken{}, err
+		return "", err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return ingestToken{}, fmt.Errorf("%s: %s", resp.Status, bytes.TrimSpace(body))
+		return "", fmt.Errorf("%s: %s", resp.Status, bytes.TrimSpace(body))
 	}
-	var token ingestToken
+	var token struct {
+		AccessToken string `json:"access_token"`
+		TokenType   string `json:"token_type"`
+	}
 	err = json.Unmarshal(body, &token)
 	if err != nil {
-		return ingestToken{}, fmt.Errorf("exchange response is not the expected JSON: %w", err)
+		return "", fmt.Errorf("exchange response is not the expected JSON: %w", err)
 	}
-	if token.Token == "" {
-		return ingestToken{}, errors.New("exchange returned no token")
+	if token.AccessToken == "" {
+		return "", errors.New("exchange returned no access_token")
 	}
-	return token, nil
+	if !strings.EqualFold(token.TokenType, "bearer") {
+		return "", fmt.Errorf("exchange returned token_type %q, want Bearer", token.TokenType)
+	}
+	return token.AccessToken, nil
 }
 
 // loopback is excepted so a backend can be developed against without a certificate.

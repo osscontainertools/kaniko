@@ -23,7 +23,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -37,8 +36,10 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/buildenv"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
+	"github.com/osscontainertools/kaniko/pkg/creds"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/executor"
+	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/logging"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
@@ -83,25 +84,15 @@ func ValidateFlags(opts *config.KanikoOptions) {
 	}
 
 	// Allow setting --registry-maps using an environment variable.
-	if val, ok := os.LookupEnv("KANIKO_REGISTRY_MAP"); ok {
-		err := opts.RegistryMaps.Set(val)
-		if err != nil {
-			logrus.Fatalf("failed to set registry map %s", val)
-		}
+	err := config.ApplyRegistryMapEnv(&opts.RegistryOptions)
+	if err != nil {
+		logrus.Fatalf("failed to set registry map: %v", err)
 	}
-
-	for _, target := range opts.RegistryMirrors {
-		err := opts.RegistryMaps.Set(fmt.Sprintf("%s=%s", name.DefaultRegistry, target))
-		if err != nil {
-			logrus.Fatalf("failed to set registry mirror %s", target)
-		}
+	err = config.ApplyRegistryMirrors(&opts.RegistryOptions)
+	if err != nil {
+		logrus.Fatalf("failed to set registry mirror: %v", err)
 	}
-
-	if len(opts.RegistryMaps) > 0 {
-		for src, dsts := range opts.RegistryMaps {
-			logrus.Debugf("registry-map remaps %s to %s.", src, strings.Join(dsts, ", "))
-		}
-	}
+	config.LogRegistryMaps(&opts.RegistryOptions)
 
 	// Default the custom platform flag to our current platform, and validate it.
 	if opts.CustomPlatform == "" {
@@ -134,7 +125,7 @@ func setupBuild() error {
 		}
 	}
 
-	dockerfile.ResolveEnvironmentBuildArgs(opts.BuildArgs, os.Getenv)
+	opts.BuildArgs = dockerfile.ResolveEnvironmentBuildArgs(opts.BuildArgs)
 	// Update ignored paths
 	if opts.IgnoreVarRun {
 		// /var/run is a special case. It's common to mount in /var/run/docker.sock
@@ -256,6 +247,9 @@ func ApplyTarget(opts *config.KanikoOptions, target bake.ResolvedTarget) error {
 	if target.Dockerfile != "" {
 		opts.DockerfilePath = target.Dockerfile
 	}
+	if len(target.BuildArg) > 0 {
+		opts.BuildArgs = target.BuildArgs()
+	}
 	opts.CacheFrom = target.CacheFrom
 	opts.CacheTo = target.CacheTo
 	if opts.NoPushCache {
@@ -290,6 +284,11 @@ func ApplyTarget(opts *config.KanikoOptions, target bake.ResolvedTarget) error {
 }
 
 func prepareBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget) error {
+	// a retried extraction reads its base from the shared-base store, without it the retry would extract over unverified files
+	if opts.ImageFSExtractRetry > 0 && config.FF.VerifyLayerDigest && !config.FF.SharedBaseCache {
+		logrus.Warn("--image-fs-extract-retry has no effect without FF_KANIKO_SHARED_BASE_CACHE")
+		opts.ImageFSExtractRetry = 0
+	}
 	for _, target := range targets {
 		err := cacheFlagsValid(opts, target)
 		if err != nil {
@@ -325,10 +324,15 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 					logrus.Warnf("make sure you entered the correct tag name, that you are authenticated correctly, and try again.")
 					// mz280: remind users that DOCKER_AUTH_CONFIG gets prioritized by docker-cli
 					// https://github.com/docker/cli/pull/6171
-					_, ok := os.LookupEnv("DOCKER_AUTH_CONFIG")
-					if ok {
-						logrus.Warnf("note that your DOCKER_AUTH_CONFIG env variable can shadow credentials from configfile")
-						logrus.Warnf("see https://github.com/osscontainertools/kaniko/issues/280#issuecomment-3498449955")
+					dockerAuthConfig := os.Getenv("DOCKER_AUTH_CONFIG")
+					if dockerAuthConfig != "" {
+						authErr := creds.CheckDockerAuthConfig(dockerAuthConfig)
+						if authErr != nil {
+							logrus.Debugf("DOCKER_AUTH_CONFIG is ignored, so it does not shadow the configfile: %v", authErr)
+						} else {
+							logrus.Warnf("note that your DOCKER_AUTH_CONFIG env variable can shadow credentials from configfile")
+							logrus.Warnf("see https://github.com/osscontainertools/kaniko/issues/280#issuecomment-3498449955")
+						}
 					}
 					return fmt.Errorf("error checking push permissions: %w", err)
 				}
@@ -337,6 +341,29 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 	}
 	if err := resolveRelativePaths(); err != nil {
 		return fmt.Errorf("error resolving relative paths to absolute paths: %w", err)
+	}
+	if config.FF.IgnoreCacheDir {
+		info, err := os.Stat(opts.CacheDir)
+		switch {
+		case err == nil && info.IsDir():
+			var resolved string
+			resolved, err = filepath.EvalSymlinks(opts.CacheDir)
+			if err != nil {
+				return fmt.Errorf("resolving cache dir %s: %w", opts.CacheDir, err)
+			}
+			util.AddToDefaultIgnoreList(util.IgnoreListEntry{
+				Path:            opts.CacheDir,
+				PrefixMatchOnly: false,
+			})
+			if resolved != opts.CacheDir {
+				util.AddToDefaultIgnoreList(util.IgnoreListEntry{
+					Path:            resolved,
+					PrefixMatchOnly: false,
+				})
+			}
+		case err != nil && !errors.Is(err, os.ErrNotExist):
+			return fmt.Errorf("checking cache dir %s: %w", opts.CacheDir, err)
+		}
 	}
 	if err := os.Chdir("/"); err != nil {
 		return fmt.Errorf("error changing to root dir: %w", err)
@@ -432,6 +459,7 @@ func resolveContext(opts *config.KanikoOptions) error {
 func AddKanikoOptionsFlags(cmd *cobra.Command, opts *config.KanikoOptions) {
 	AddSharedBuildFlags(cmd, opts)
 	cmd.Flags().VarP(&opts.Destinations, "destination", "d", "Registry the final image should be pushed to. Set it repeatedly for multiple destinations.")
+	cmd.Flags().VarP(&opts.BuildArgs, "build-arg", "", "This flag allows you to pass in ARG values at build time. Set it repeatedly for multiple values.")
 	cmd.Flags().StringSliceVarP(&opts.Target, "target", "", []string{}, "Set the target stages to build, the first in the list denotes the stage to be pushed")
 	cmd.Flags().StringArrayVar(&opts.CacheFrom, "cache-from", nil, "Read the layer cache from this repository, or from an OCI layout when prefixed with 'oci:'. Set it repeatedly to read from several caches in order.")
 	cmd.Flags().StringArrayVar(&opts.CacheTo, "cache-to", nil, "Write the layer cache to this repository, or to an OCI layout when prefixed with 'oci:'. Set it repeatedly to write to several caches.")
@@ -445,7 +473,6 @@ func AddSharedBuildFlags(cmd *cobra.Command, opts *config.KanikoOptions) {
 	cmd.Flags().StringVarP(&opts.SnapshotMode, "snapshot-mode", "", "full", "Change the file attributes inspected during snapshotting")
 	cmd.Flags().IntVar(&opts.SnapshotHashWorkers, "snapshot-hash-workers", min(runtime.GOMAXPROCS(0), 8), "Number of goroutines hashing files during a snapshot. Defaults to GOMAXPROCS, at most 8.")
 	cmd.Flags().StringVarP(&opts.CustomPlatform, "custom-platform", "", "", "Specify the build platform if different from the current host")
-	cmd.Flags().VarP(&opts.BuildArgs, "build-arg", "", "This flag allows you to pass in ARG values at build time. Set it repeatedly for multiple values.")
 	cmd.Flags().IntVar(&opts.ImageFSExtractRetry, "image-fs-extract-retry", 0, "Number of retries for image FS extraction")
 	cmd.Flags().StringVarP(&opts.KanikoDir, "kaniko-dir", "", "", "Path to the kaniko directory, this takes precedence over the KANIKO_DIR environment variable.")
 	cmd.Flags().StringVarP(&opts.TarPath, "tar-path", "", "", "Path to save the image in as a tarball instead of pushing")
@@ -620,7 +647,7 @@ func validateCompressionLevel(compression config.Compression, level int) error {
 
 // resolveDockerfilePath resolves the Dockerfile path to an absolute path
 func resolveDockerfilePath(opts *config.KanikoOptions) error {
-	if isURL(opts.DockerfilePath) {
+	if util.IsURL(opts.DockerfilePath) {
 		return nil
 	}
 	if util.FilepathExists(opts.DockerfilePath) {
@@ -780,19 +807,12 @@ func exit(err error) {
 
 // exits with the given error and exit code
 func exitWithCode(err error, exitCode int) {
-	fmt.Fprintln(os.Stderr, err)
+	fmt.Fprintln(os.Stderr, hint.RedactTokens(err.Error()))
 	util.LogRegistryConnections()
 	tracing.Shutdown(err)
 	os.Exit(exitCode)
 }
 
-func isURL(path string) bool {
-	if match, _ := regexp.MatchString("^https?://", path); match {
-		return true
-	}
-	return false
-}
-
 func shdSkip(path string) bool {
-	return path == "" || isURL(path) || filepath.IsAbs(path)
+	return path == "" || util.IsURL(path) || filepath.IsAbs(path)
 }

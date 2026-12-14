@@ -41,6 +41,8 @@ var (
 	handshakes    atomic.Int64
 	handshakeTime atomic.Int64
 	idleTime      atomic.Int64
+	bytesRead     atomic.Int64
+	bytesWritten  atomic.Int64
 )
 
 // DialFunc matches http.Transport.DialContext.
@@ -81,6 +83,18 @@ func (c *countedConn) Close() error {
 		socketsOpen.Add(-1)
 	})
 	return c.Conn.Close()
+}
+
+func (c *countedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	bytesRead.Add(int64(n))
+	return n, err
+}
+
+func (c *countedConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	bytesWritten.Add(int64(n))
+	return n, err
 }
 
 // Trace records whether a request reused its connection, how long that
@@ -132,6 +146,8 @@ type Stats struct {
 	DialTime      time.Duration
 	TLSTime       time.Duration
 	IdleTime      time.Duration
+	BytesRead     int64
+	BytesWritten  int64
 }
 
 func Snapshot() Stats {
@@ -146,5 +162,7 @@ func Snapshot() Stats {
 		DialTime:      time.Duration(dialTime.Load()),
 		TLSTime:       time.Duration(handshakeTime.Load()),
 		IdleTime:      time.Duration(idleTime.Load()),
+		BytesRead:     bytesRead.Load(),
+		BytesWritten:  bytesWritten.Load(),
 	}
 }

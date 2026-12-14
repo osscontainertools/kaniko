@@ -3,6 +3,7 @@ version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
+    open-pull-requests-limit: 50
     schedule:
       interval: daily
     cooldown:
@@ -16,15 +17,21 @@ updates:
 
   - package-ecosystem: gomod
     directory: /tools
+    open-pull-requests-limit: 50
     schedule:
       interval: daily
     cooldown:
       default-days: 0
     allow:
       - dependency-type: all
+    groups:
+      tools:
+        patterns:
+          - "*"
 
   - package-ecosystem: github-actions
     directory: /
+    open-pull-requests-limit: 50
     schedule:
       interval: daily
     cooldown:
@@ -39,6 +46,7 @@ updates:
     directories:
       - /deploy
       - /.devcontainer
+    open-pull-requests-limit: 50
     schedule:
       interval: daily
     cooldown:
@@ -50,6 +58,7 @@ updates:
 
   - package-ecosystem: devcontainers
     directory: /
+    open-pull-requests-limit: 50
     schedule:
       interval: daily
     cooldown:

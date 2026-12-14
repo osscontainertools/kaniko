@@ -337,17 +337,17 @@ COPY --from=second /bar /bat
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			original := dockerfile.GetRemoteOnBuild
+			original := dockerfile.GetRemoteConfig
 			defer func() {
-				dockerfile.GetRemoteOnBuild = original
+				dockerfile.GetRemoteConfig = original
 			}()
-			dockerfile.GetRemoteOnBuild = func(baseName string, _ []instructions.ArgCommand, _ *config.KanikoOptions) ([]string, string, error) {
+			dockerfile.GetRemoteConfig = func(baseName, _ string, _ []instructions.ArgCommand, _ *config.KanikoOptions) (v1.Config, string, error) {
 				switch baseName {
 				case "alpine":
 					// if image is "alpine" then add ONBUILD to its config
-					return []string{"COPY --from=builder /app /app"}, "", nil
+					return v1.Config{OnBuild: []string{"COPY --from=builder /app /app"}}, "", nil
 				default:
-					return []string{}, "", nil
+					return v1.Config{}, "", nil
 				}
 			}
 
@@ -365,11 +365,11 @@ COPY --from=second /bar /bat
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
-			got, _, err := CalculateDependencies(kanikoStages, opts, util.FileContext{})
+			got, _, _, _, err := CalculateDependencies(kanikoStages, opts, util.FileContext{})
 			if err != nil {
 				t.Errorf("got error: %s,", err)
 			}
@@ -438,7 +438,7 @@ func Test_filesToSave(t *testing.T) {
 				fp.Close()
 			}
 
-			got, err := filesToSave(tt.args)
+			got, err := filesToSave(tt.args, nil)
 			if err != nil {
 				t.Errorf("got err: %s", err)
 			}
@@ -855,7 +855,7 @@ func Test_stageBuilder_populateCompositeKey(t *testing.T) {
 			}
 
 			fc := util.FileContext{Root: "workspace"}
-			dockerCommand1, err := commands.GetCommand(instructions1[0], fc, config.SecretOptions{}, false, true, true)
+			dockerCommand1, err := commands.GetCommand(instructions1[0], fc, config.SecretOptions{}, false, true, true, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -865,7 +865,7 @@ func Test_stageBuilder_populateCompositeKey(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			dockerCommand2, err := commands.GetCommand(instructions[0], fc, config.SecretOptions{}, false, true, true)
+			dockerCommand2, err := commands.GetCommand(instructions[0], fc, config.SecretOptions{}, false, true, true, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1069,7 +1069,7 @@ func Test_stageBuilder_build(t *testing.T) {
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
@@ -1142,7 +1142,7 @@ COPY %s foo.txt
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
@@ -1227,7 +1227,7 @@ COPY %s bar.txt
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
@@ -1306,7 +1306,7 @@ RUN foobar
 				t.Errorf("Failed to parse test dockerfile to stages: %s", err)
 			}
 
-			kanikoStages, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
+			kanikoStages, _, err := dockerfile.MakeKanikoStages(opts, testStages, metaArgs)
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
@@ -1509,6 +1509,7 @@ RUN foobar
 				return nil
 			}
 			sb.cmds = tc.commands
+			sb.lines = make([]int, len(tc.commands))
 			for key, value := range tc.args {
 				sb.args.AddArg(key, &value)
 			}
@@ -1576,6 +1577,7 @@ func getCommands(fileContext util.FileContext, cmds []instructions.Command, cach
 			false,
 			cacheCopy,
 			cacheRun,
+			"",
 		)
 		if err != nil {
 			panic(err)
@@ -1673,7 +1675,7 @@ func Test_stageBuild_populateCompositeKeyForCopyCommand(t *testing.T) {
 			}
 
 			fc := util.FileContext{Root: "workspace"}
-			copyCommand, err := commands.GetCommand(instructions[0], fc, config.SecretOptions{}, false, true, true)
+			copyCommand, err := commands.GetCommand(instructions[0], fc, config.SecretOptions{}, false, true, true, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1920,6 +1922,38 @@ func Test_stageBuilder_convertLayerMediaType(t *testing.T) {
 				if mt != tt.expectedMediaType {
 					t.Errorf("convertLayerMediaType() = %v, want %v", mt, tt.expectedMediaType)
 				}
+			}
+		})
+	}
+}
+
+func TestInheritCompression(t *testing.T) {
+	old := config.FF.InheritCompression
+	t.Cleanup(func() { config.FF.InheritCompression = old })
+	config.FF.InheritCompression = true
+
+	oci, docker := types.OCIManifestSchema1, types.DockerManifestSchema2
+	tests := []struct {
+		name        string
+		opts        config.KanikoOptions
+		mediaType   types.MediaType
+		baseHasZstd bool
+		want        config.Compression
+	}{
+		{"zstd base, OCI output", config.KanikoOptions{}, oci, true, config.ZStd},
+		{"gzip base", config.KanikoOptions{}, oci, false, ""},
+		{"docker output", config.KanikoOptions{}, docker, true, ""},
+		{"tar output", config.KanikoOptions{TarPath: "out.tar"}, oci, true, ""},
+		{"explicit compression", config.KanikoOptions{Compression: config.GZip}, oci, true, config.GZip},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := inheritCompression(&tt.opts, tt.mediaType, tt.baseHasZstd)
+			if got.Compression != tt.want {
+				t.Errorf("Compression = %q, want %q", got.Compression, tt.want)
+			}
+			if tt.want == tt.opts.Compression && got != &tt.opts {
+				t.Errorf("unchanged options must be returned as is")
 			}
 		})
 	}

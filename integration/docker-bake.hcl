@@ -50,10 +50,11 @@ target "kaniko-variant" {
     item = [
       { tag = "executor-image-moved", file = "Dockerfile_test_issue_mz444" },
       { tag = "executor-image-tainted", file = "Dockerfile_test_issue_mz455" },
+      { tag = "executor-image-warmed", file = "Dockerfile_test_issue_mz1462" },
     ]
   }
   context    = "."
-  contexts   = { executor-image = "target:executor-image" }
+  contexts   = { executor-image = "target:executor-image", warmer-image = "target:warmer-image" }
   dockerfile = "dockerfiles/${item.file}"
   target     = "kaniko"
   args       = { COVER = COVER }
@@ -85,6 +86,8 @@ target "base" {
       { name = "mounted-symlink-kaniko-base", file = "Dockerfile_test_mounted_symlink_kaniko", target = "base" },
       { name = "test-issue-mz1113-base", file = "Dockerfile_test_issue_mz1113", target = "base" },
       { name = "test-issue-mz1172-base", file = "Dockerfile_test_issue_mz1172", target = "base" },
+      { name = "test-issue-mz1564-dotdot", file = "Dockerfile_test_issue_mz1564_1", target = "base" },
+      { name = "test-issue-mz1564-deps", file = "Dockerfile_test_issue_mz1564_2", target = "base" },
     ]
   }
   context    = "."

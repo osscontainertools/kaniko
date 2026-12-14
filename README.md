@@ -2,7 +2,7 @@
 
 [![Unit tests](https://github.com/osscontainertools/kaniko/actions/workflows/unit-tests.yaml/badge.svg)](https://github.com/osscontainertools/kaniko/actions/workflows/unit-tests.yaml)
 [![Integration tests](https://github.com/osscontainertools/kaniko/actions/workflows/integration-tests.yaml/badge.svg)](https://github.com/osscontainertools/kaniko/actions/workflows/integration-tests.yaml)
-[![Build images](https://github.com/osscontainertools/kaniko/actions/workflows/images.yaml/badge.svg)](https://github.com/osscontainertools/kaniko/actions/workflows/images.yaml)
+[![Build images](https://github.com/osscontainertools/kaniko/actions/workflows/build.yaml/badge.svg)](https://github.com/osscontainertools/kaniko/actions/workflows/build.yaml)
 [![codecov](https://codecov.io/gh/osscontainertools/kaniko/graph/badge.svg)](https://codecov.io/gh/osscontainertools/kaniko)
 
 ![kaniko logo](logo/Kaniko-Logo.png)
@@ -74,6 +74,7 @@ expect - see [Known Issues](#known-issues).
     - [Debug Image](#debug-image)
   - [Security](#security)
     - [Verifying Signed Kaniko Images](#verifying-signed-kaniko-images)
+    - [Verifying Build Provenance](#verifying-build-provenance)
     - [FIPS 140-3 Image](#fips-140-3-image)
   - [Building Multi-arch Images](#building-multi-arch-images)
   - [Comparison with Other Tools](#comparison-with-other-tools)
@@ -351,14 +352,14 @@ The [kaniko components](https://gitlab.com/explore/catalog/osscontainertools/com
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build@1.0.0
+  - component: gitlab.com/osscontainertools/components/kaniko/build@3.3.1
 ```
 
 For a multi-arch image, one native runner per architecture:
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@1.0.0
+  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@3.3.1
 ```
 
 See the [components' README](https://gitlab.com/osscontainertools/components/kaniko) for caching, provenance, bootstrapping and the other inputs.
@@ -380,7 +381,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: build
-        uses: osscontainertools/kaniko-action@62bd46e3c9e39a6625220e87090a7af9cc431218 # v1.0.3
+        uses: osscontainertools/kaniko-action@ceb92e98221fffab4125600c76fffa6eda8ac17d # v1.1.0
       - run: echo "pushed ${{ steps.build.outputs.image }}"
 ```
 
@@ -513,7 +514,7 @@ Images with files in `/kaniko` or `/busybox`, such as kaniko itself, need kaniko
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build@1.0.0
+  - component: gitlab.com/osscontainertools/components/kaniko/build@3.3.1
     inputs:
       dockerfile: deploy/Dockerfile
       target: kaniko-debug
@@ -522,7 +523,7 @@ include:
 ```
 
 ```yaml
-      - uses: osscontainertools/kaniko-action@62bd46e3c9e39a6625220e87090a7af9cc431218 # v1.0.3
+      - uses: osscontainertools/kaniko-action@ceb92e98221fffab4125600c76fffa6eda8ac17d # v1.1.0
         with:
           dockerfile: deploy/Dockerfile
           target: kaniko-debug
@@ -603,7 +604,7 @@ The artifact must contain exactly one image. Multi-image tarballs and indexes ar
 
 #### Subcommand `bake`
 
-`executor bake <bakefile> [target...]` builds several images from one multi-stage Dockerfile in a single invocation. A small HCL bakefile says which stage each image is built from, where it is pushed and which layer caches it uses, while the context, dockerfile, build args and registry settings stay on the usual flags and are shared by every target.
+`executor bake <bakefile> [target...]` builds several images from one multi-stage Dockerfile in a single invocation. A small HCL bakefile says which stage each image is built from, where it is pushed, which layer caches and build args it uses, while the context, dockerfile and registry settings stay on the usual flags and are shared by every target.
 
 ```hcl
 target "app" {
@@ -744,6 +745,21 @@ $ cosign verify \
   ghcr.io/osscontainertools/kaniko:latest
 ```
 
+### Verifying Build Provenance
+
+kaniko images are built to [SLSA Build Level 3](https://slsa.dev/spec/v1.0/levels#build-l3) for versions >= 1.29.2.
+
+To verify the provenance, install the [GitHub CLI](https://cli.github.com/) v2.102.0 or later and pin the workflow that signed it and the release tag it was built from. Older versions accept any workflow whose path starts with the pinned one.
+
+```
+$ gh auth login
+$ gh attestation verify oci://ghcr.io/osscontainertools/kaniko:v1.29.2 \
+  --repo osscontainertools/kaniko \
+  --signer-workflow osscontainertools/kaniko/.github/workflows/images.yaml \
+  --source-ref refs/tags/v1.29.2 \
+  --deny-self-hosted-runners
+```
+
 ### FIPS 140-3 Image
 
 The `slim-fips` image is the `slim` executor built with the Go Cryptographic Module v1.0.0.
@@ -766,7 +782,7 @@ kaniko builds one image per run. The [GitLab components](#running-kaniko-in-gitl
 
 ```yaml
 include:
-  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@1.0.0
+  - component: gitlab.com/osscontainertools/components/kaniko/build-multiarch@3.3.1
 ```
 
 ```yaml
@@ -775,7 +791,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    uses: osscontainertools/kaniko-action/.github/workflows/multiarch.yml@62bd46e3c9e39a6625220e87090a7af9cc431218 # v1.0.3
+    uses: osscontainertools/kaniko-action/.github/workflows/multiarch.yml@ceb92e98221fffab4125600c76fffa6eda8ac17d # v1.1.0
 ```
 
 See [Multi-arch images](docs/multiarch.md) for how it works, and for running it without them.

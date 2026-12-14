@@ -1,0 +1,8 @@
+# mz1565: a VOLUME path with glob characters drops files from other paths.
+# Leaves /data1/file out of the image since v0.17.0.
+# AddVolumePathToIgnoreList puts /data[1] on the ignore list.
+# The ignore list matches it as a glob, so it covers /data1 and the RUN snapshot skips /data1/file.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+VOLUME ["/data[1]"]
+RUN mkdir /data1 && echo hi > /data1/file

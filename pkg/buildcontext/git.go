@@ -64,6 +64,7 @@ func (g *Git) UnpackTarFromBuildContext() (string, error) {
 		SingleBranch:      g.opts.GitSingleBranch,
 		Depth:             g.opts.GitDepth,
 		RecurseSubmodules: getRecurseSubmodules(g.opts.GitRecurseSubmodules),
+		ShallowSubmodules: kConfig.FF.ShallowSubmodules && g.opts.GitDepth > 0,
 		InsecureSkipTLS:   g.opts.InsecureSkipTLS,
 	}
 	var fetchRef string

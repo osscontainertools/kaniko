@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -68,12 +69,17 @@ func ResolvePaths(paths []string, wl []util.IgnoreListEntry) ([]string, error) {
 		// link
 		evaled, e = filepath.EvalSymlinks(f)
 		if e != nil {
-			if !os.IsNotExist(e) {
-				logrus.Errorf("Couldn't eval %s with link %s", f, link)
-				return nil, e
+			if os.IsNotExist(e) {
+				logrus.Tracef("Symlink path %s, target does not exist", f)
+			} else {
+				_, statErr := os.Stat(f)
+				if errors.Is(statErr, syscall.ELOOP) {
+					logrus.Tracef("Symlink path %s, target loops", f)
+				} else {
+					logrus.Errorf("Couldn't eval %s with link %s", f, link)
+					return nil, e
+				}
 			}
-
-			logrus.Tracef("Symlink path %s, target does not exist", f)
 			continue
 		}
 		if f != evaled {

@@ -1,0 +1,11 @@
+# mz1564: a whiteout named ".wh..." removes the parent of its directory, on v1.29.2.
+# The name trims to "..", which kaniko joins onto the whiteout's directory.
+# The base ships keep/file and keep/sub/file, then keep/sub/.wh... in the next layer,
+# so the whole of /keep disappears. containerd and moby reject the entry.
+ARG IMAGE_REPO
+FROM busybox AS base
+RUN mkdir -p /keep/sub && touch /keep/file /keep/sub/file
+RUN touch /keep/sub/.wh...
+
+FROM ${IMAGE_REPO}test-issue-mz1564-dotdot:latest
+RUN ls -R /keep

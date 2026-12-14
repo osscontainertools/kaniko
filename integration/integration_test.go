@@ -20,6 +20,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"cmp"
+	"compress/gzip"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -28,6 +30,11 @@ import (
 	"io"
 	"log"
 	"math"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +42,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,7 +179,26 @@ func buildRequiredImages() error {
 		return err
 	}
 
+	err = serveCutBlobImage(config.busyboxBaseImage, config.imageRepo)
+	if err != nil {
+		return err
+	}
+
 	err = pushMixedMediaTypeImage(config.busyboxBaseImage, config.mixedMediaTypeImage)
+	if err != nil {
+		return err
+	}
+
+	err = pushRehistoriedImage(config.busyboxBaseImage, config.mz1469BaseImage, func([]v1.History) []v1.History {
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	err = pushRehistoriedImage(config.busyboxBaseImage, config.mz1469SurplusBaseImage, func(history []v1.History) []v1.History {
+		return append(history, v1.History{CreatedBy: "surplus"})
+	})
 	if err != nil {
 		return err
 	}
@@ -187,6 +214,184 @@ func buildRequiredImages() error {
 		return err
 	}
 
+	err = serveCorruptedLayerImage(config.busyboxBaseImage, config.imageRepo)
+	if err != nil {
+		return err
+	}
+
+	mirrorSrc, err := name.ParseReference(config.busyboxBaseImage, name.WeakValidation)
+	if err != nil {
+		return err
+	}
+	mirrorImg, err := remote.Image(mirrorSrc, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return err
+	}
+	mirrorDst, err := name.ParseReference(config.imageRepo+"mirror.example.com/busybox:latest", name.WeakValidation)
+	if err != nil {
+		return err
+	}
+	err = remote.Write(mirrorDst, mirrorImg, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// serveCorruptedLayerImage pushes verify-layer-digest:latest to the root of the imageRepo registry
+// and serves it on localhost:5003 with its top layer blob corrupted, the way a broken mirror would.
+// It also pushes digest-retry:latest, whose top layer the proxy replaces on the first two fetches
+// with a valid layer that holds an extra /tampered file.
+func serveCorruptedLayerImage(baseRef, imageRepo string) error {
+	src, err := name.ParseReference(baseRef, name.WeakValidation)
+	if err != nil {
+		return fmt.Errorf("parsing base ref %s: %v", baseRef, err)
+	}
+	base, err := remote.Image(src, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return fmt.Errorf("pulling verify-layer-digest base image: %v", err)
+	}
+	man, err := base.Manifest()
+	if err != nil {
+		return fmt.Errorf("reading verify-layer-digest base manifest: %v", err)
+	}
+	mediaType := ggcrtypes.DockerLayer
+	if strings.Contains(string(man.MediaType), ggcrtypes.OCIVendorPrefix) {
+		mediaType = ggcrtypes.OCILayer
+	}
+
+	probe, err := buildTar([]tarEntry{{"probe", tar.TypeReg, 0o644, "genuine\n"}})
+	if err != nil {
+		return err
+	}
+	layer, err := tarball.LayerFromOpener(func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(probe)), nil
+	}, tarball.WithMediaType(mediaType), tarball.WithCompressionLevel(gzip.NoCompression))
+	if err != nil {
+		return fmt.Errorf("creating verify-layer-digest layer: %v", err)
+	}
+	rc, err := layer.Compressed()
+	if err != nil {
+		return err
+	}
+	blob, err := io.ReadAll(rc)
+	rc.Close()
+	if err != nil {
+		return err
+	}
+	// stored deflate blocks carry the file bytes verbatim, so the same-size edit still inflates and only the gzip CRC and the digest disagree
+	corrupted := bytes.Replace(blob, []byte("genuine\n"), []byte("corrupt\n"), 1)
+	if bytes.Equal(corrupted, blob) {
+		return fmt.Errorf("the verify-layer-digest blob does not hold the file bytes verbatim")
+	}
+	digest, err := layer.Digest()
+	if err != nil {
+		return err
+	}
+
+	img, err := mutate.AppendLayers(base, layer)
+	if err != nil {
+		return err
+	}
+	registry, _, _ := strings.Cut(imageRepo, "/")
+	ref, err := name.ParseReference(registry+"/verify-layer-digest:latest", name.WeakValidation)
+	if err != nil {
+		return err
+	}
+	err = remote.Write(ref, img, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return fmt.Errorf("pushing verify-layer-digest image: %v", err)
+	}
+
+	// both blobs are stored deflate of tars with equally long entries, so the tampered one has the genuine size
+	// and is read to its end, past /tampered, before its digest is checked
+	genuineTar, err := buildTar([]tarEntry{
+		{"probe", tar.TypeReg, 0o644, "retry\n"},
+		{"intact", tar.TypeReg, 0o644, "x\n"},
+	})
+	if err != nil {
+		return err
+	}
+	retryLayer, err := tarball.LayerFromOpener(func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(genuineTar)), nil
+	}, tarball.WithMediaType(mediaType), tarball.WithCompressionLevel(gzip.NoCompression))
+	if err != nil {
+		return fmt.Errorf("creating digest-retry layer: %v", err)
+	}
+	retryDigest, err := retryLayer.Digest()
+	if err != nil {
+		return err
+	}
+	retrySize, err := retryLayer.Size()
+	if err != nil {
+		return err
+	}
+	tamperedTar, err := buildTar([]tarEntry{
+		{"probe", tar.TypeReg, 0o644, "retry\n"},
+		{"tampered", tar.TypeReg, 0o644, "x\n"},
+	})
+	if err != nil {
+		return err
+	}
+	tamperedLayer, err := tarball.LayerFromOpener(func() (io.ReadCloser, error) {
+		return io.NopCloser(bytes.NewReader(tamperedTar)), nil
+	}, tarball.WithMediaType(mediaType), tarball.WithCompressionLevel(gzip.NoCompression))
+	if err != nil {
+		return fmt.Errorf("creating digest-retry tampered layer: %v", err)
+	}
+	rc, err = tamperedLayer.Compressed()
+	if err != nil {
+		return err
+	}
+	tampered, err := io.ReadAll(rc)
+	rc.Close()
+	if err != nil {
+		return err
+	}
+	if int64(len(tampered)) != retrySize {
+		return fmt.Errorf("the tampered digest-retry blob is %d bytes, the genuine one %d", len(tampered), retrySize)
+	}
+	retryImg, err := mutate.AppendLayers(base, retryLayer)
+	if err != nil {
+		return err
+	}
+	retryRef, err := name.ParseReference(registry+"/digest-retry:latest", name.WeakValidation)
+	if err != nil {
+		return err
+	}
+	err = remote.Write(retryRef, retryImg, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return fmt.Errorf("pushing digest-retry image: %v", err)
+	}
+	var tamperedFetches atomic.Int32
+	tamperedFetches.Store(2)
+
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: registry})
+	ln, err := net.Listen("tcp", "localhost:5003")
+	if err != nil {
+		return fmt.Errorf("listening for the verify-layer-digest proxy: %v", err)
+	}
+	go func() {
+		err := http.Serve(ln, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			isGet := r.Method == http.MethodGet
+			switch {
+			case isGet && strings.HasSuffix(r.URL.Path, "/blobs/"+digest.String()):
+				_, err := w.Write(corrupted)
+				if err != nil {
+					log.Printf("serving the corrupted verify-layer-digest blob: %v", err)
+				}
+			case isGet && strings.HasSuffix(r.URL.Path, "/blobs/"+retryDigest.String()) && tamperedFetches.Add(-1) >= 0:
+				_, err := w.Write(tampered)
+				if err != nil {
+					log.Printf("serving the tampered digest-retry blob: %v", err)
+				}
+			default:
+				proxy.ServeHTTP(w, r)
+			}
+		}))
+		log.Printf("verify-layer-digest proxy stopped: %v", err)
+	}()
 	return nil
 }
 
@@ -404,6 +609,9 @@ func TestRun(t *testing.T) {
 
 			diffoci(t, dockerImage, kanikoImage, "--semantic", "--extra-ignore-file-content")
 			checkAnnotations(t, dockerfile, kanikoImage)
+			if check, ok := imageChecks[dockerfile]; ok {
+				check(t, kanikoImage)
+			}
 		})
 	}
 }
@@ -483,6 +691,7 @@ func TestKanikoOnly(t *testing.T) {
 			checkAnnotations(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
 			checkProvenance(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
 			checkIndexFile(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
+			checkHistory(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
 		})
 	}
 }
@@ -887,6 +1096,30 @@ func TestBuildWithLabels(t *testing.T) {
 	diffoci(t, dockerImage, kanikoImage, "--semantic", "--extra-ignore-file-content")
 }
 
+func TestBuildWithMaintainer(t *testing.T) {
+	t.Parallel()
+	dockerfile := "Dockerfile_test_maintainer"
+	buildImage(t, dockerfile, imageBuilder)
+
+	dockerImage := GetDockerImage(config.imageRepo, dockerfile)
+	kanikoImage := GetKanikoImage(config.imageRepo, dockerfile)
+
+	want, err := getImageConfig(dockerImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := getImageConfig(kanikoImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want.Author == "" {
+		t.Fatalf("docker image %s has no author to compare against", dockerImage)
+	}
+	if got.Author != want.Author {
+		t.Errorf("author: got %q, want %q", got.Author, want.Author)
+	}
+}
+
 func TestBuildWithHTTPError(t *testing.T) {
 	t.Parallel()
 	contextDir, err := filepath.Abs(dockerfilesPath)
@@ -935,7 +1168,7 @@ func TestLayers(t *testing.T) {
 	offset := map[string]int{
 		"Dockerfile_test_add":        12,
 		"Dockerfile_test_scratch":    3,
-		"Dockerfile_test_maintainer": 0,
+		"Dockerfile_test_maintainer": 1,
 	}
 
 	for _, dockerfile := range allDockerfiles {
@@ -1160,6 +1393,36 @@ func pushExcessDotdotSymlinkImage(imageRef string) error {
 	return nil
 }
 
+func pushRehistoriedImage(baseRef, imageRef string, rewrite func([]v1.History) []v1.History) error {
+	src, err := name.ParseReference(baseRef, name.WeakValidation)
+	if err != nil {
+		return fmt.Errorf("parsing base ref %s: %v", baseRef, err)
+	}
+	base, err := remote.Image(src, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return fmt.Errorf("pulling base image %s: %v", baseRef, err)
+	}
+	cf, err := base.ConfigFile()
+	if err != nil {
+		return fmt.Errorf("reading base image config %s: %v", baseRef, err)
+	}
+	cf = cf.DeepCopy()
+	cf.History = rewrite(cf.History)
+	img, err := mutate.ConfigFile(base, cf)
+	if err != nil {
+		return fmt.Errorf("rewriting history: %v", err)
+	}
+	ref, err := name.ParseReference(imageRef, name.WeakValidation)
+	if err != nil {
+		return fmt.Errorf("parsing image ref %s: %v", imageRef, err)
+	}
+	err = remote.Write(ref, img, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return fmt.Errorf("pushing %s: %v", imageRef, err)
+	}
+	return nil
+}
+
 // mutateMalformedOCIImageConfig mutest a base image
 // in a way that is impossible with regular build tools
 func mutateMalformedOCIImageConfig(imageRef string) error {
@@ -1278,16 +1541,18 @@ func TestReproducible(t *testing.T) {
 		}
 	}
 	baseRefs := map[string]string{
-		"Dockerfile_test_copy_reproducible": "alpine@sha256:5ce5f501c457015c4b91f91a15ac69157d9b06f1a75cf9107bf2b62e0843983a",
-		"Dockerfile_test_issue_mz731":       "alpine@sha256:5ce5f501c457015c4b91f91a15ac69157d9b06f1a75cf9107bf2b62e0843983a",
-		"Dockerfile_test_issue_mz851":       "debian@sha256:15a71cc87173e191d5046f9c4288db4e8954b67f92e48d9587087826b0afe562",
-		"Dockerfile_test_issue_mz1365":      "alpine@sha256:5ce5f501c457015c4b91f91a15ac69157d9b06f1a75cf9107bf2b62e0843983a",
+		"Dockerfile_test_copy_reproducible":         "alpine@sha256:5ce5f501c457015c4b91f91a15ac69157d9b06f1a75cf9107bf2b62e0843983a",
+		"Dockerfile_test_issue_mz731":               "alpine@sha256:5ce5f501c457015c4b91f91a15ac69157d9b06f1a75cf9107bf2b62e0843983a",
+		"Dockerfile_test_issue_mz851":               "debian@sha256:15a71cc87173e191d5046f9c4288db4e8954b67f92e48d9587087826b0afe562",
+		"Dockerfile_test_issue_mz1365":              "alpine@sha256:5ce5f501c457015c4b91f91a15ac69157d9b06f1a75cf9107bf2b62e0843983a",
+		"Dockerfile_test_reproducible_mounted_base": config.busyboxBaseImage,
 	}
 	layerMediaTypes := map[string][]ggcrtypes.MediaType{
-		"Dockerfile_test_copy_reproducible": append([]ggcrtypes.MediaType{ggcrtypes.DockerManifestSchema2, ggcrtypes.DockerConfigJSON}, slices.Repeat([]ggcrtypes.MediaType{ggcrtypes.DockerLayer}, 18)...),
-		"Dockerfile_test_issue_mz731":       {ggcrtypes.DockerManifestSchema2, ggcrtypes.DockerConfigJSON, ggcrtypes.DockerLayer, ggcrtypes.DockerLayer},
-		"Dockerfile_test_issue_mz851":       {ggcrtypes.OCIManifestSchema1, ggcrtypes.OCIConfigJSON, ggcrtypes.OCILayer, ggcrtypes.OCILayerZStd},
-		"Dockerfile_test_issue_mz1365":      {ggcrtypes.DockerManifestSchema2, ggcrtypes.DockerConfigJSON, ggcrtypes.DockerLayer, ggcrtypes.DockerLayer, ggcrtypes.DockerLayer},
+		"Dockerfile_test_copy_reproducible":         append([]ggcrtypes.MediaType{ggcrtypes.DockerManifestSchema2, ggcrtypes.DockerConfigJSON}, slices.Repeat([]ggcrtypes.MediaType{ggcrtypes.DockerLayer}, 18)...),
+		"Dockerfile_test_issue_mz731":               {ggcrtypes.DockerManifestSchema2, ggcrtypes.DockerConfigJSON, ggcrtypes.DockerLayer, ggcrtypes.DockerLayer},
+		"Dockerfile_test_issue_mz851":               {ggcrtypes.OCIManifestSchema1, ggcrtypes.OCIConfigJSON, ggcrtypes.OCILayer, ggcrtypes.OCILayerZStd},
+		"Dockerfile_test_issue_mz1365":              {ggcrtypes.DockerManifestSchema2, ggcrtypes.DockerConfigJSON, ggcrtypes.DockerLayer, ggcrtypes.DockerLayer, ggcrtypes.DockerLayer},
+		"Dockerfile_test_reproducible_mounted_base": {ggcrtypes.OCIManifestSchema1, ggcrtypes.OCIConfigJSON, ggcrtypes.OCILayer, ggcrtypes.OCILayer, ggcrtypes.OCILayer},
 	}
 	for dockerfile := range imageBuilder.TestReproducibleDockerfiles {
 		if match, _ := filepath.Match(config.dockerfilesPattern, dockerfile); !match {
@@ -1301,6 +1566,15 @@ func TestReproducible(t *testing.T) {
 			build(t, dockerfile, ref0)
 			build(t, dockerfile, ref1)
 			diffoci(t, ref0, ref1)
+			img0, err := getImageDetails(ref0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			img1, err := getImageDetails(ref1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testutil.CheckDeepEqual(t, img0.digest, img1.digest)
 
 			// mz731: make sure the inherited base layers were not mutated.
 			base := layerDigests(t, baseRefs[dockerfile])
@@ -1354,6 +1628,13 @@ func TestWarmer(t *testing.T) {
 	for dockerfile := range imageBuilder.TestWarmerDockerfiles {
 		t.Run("test_warmer_"+dockerfile, func(t *testing.T) {
 			t.Parallel()
+			if dockerfile == "Dockerfile_test_warmer_remote_bind_mnt" || dockerfile == "Dockerfile_test_issue_mz1559_warmer" {
+				dockerfilePath := filepath.Join(buildContextPath, dockerfilesPath, dockerfile)
+				if err := populateDockerfileCache(t, config, dockerfilePath); err != nil {
+					t.Fatal(err)
+				}
+			}
+
 			args, ok := additionalKanikoFlagsMap[dockerfile]
 			imageRepo := config.imageRepo
 			if !ok {
@@ -1377,6 +1658,280 @@ func TestWarmer(t *testing.T) {
 			diffoci(t, kanikoVersion0, kanikoVersion1)
 		})
 	}
+}
+
+func TestAddCache(t *testing.T) {
+	t.Parallel()
+
+	runWarmer := func(t *testing.T, cacheDir, contextDir string, args ...string) ([]byte, error) {
+		t.Helper()
+		cmdArgs := []string{
+			"run", "--rm", "--net=host",
+			"-u", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+			"-v", contextDir + ":/workspace:ro",
+			"-v", cacheDir + ":/cache",
+		}
+		for _, envVariable := range WarmerEnv {
+			cmdArgs = append(cmdArgs, "-e", envVariable)
+		}
+		cmdArgs = addAuthFlags(cmdArgs)
+		cmdArgs = addCoverageFlags(cmdArgs)
+		cmdArgs = append(cmdArgs, WarmerImage,
+			"--cache-dir=/cache",
+			"--dockerfile=/workspace/Dockerfile",
+		)
+		cmdArgs = append(cmdArgs, args...)
+		cmd := exec.Command("docker", cmdArgs...)
+		out, err := RunCommandWithoutTest(cmd)
+		t.Logf("warmer output:\n%s", out)
+		return out, err
+	}
+
+	runExecutor := func(t *testing.T, cacheDir, contextDir string, networkNone bool, args ...string) ([]byte, error) {
+		t.Helper()
+		cmdArgs := []string{
+			"run", "--rm",
+		}
+		if networkNone {
+			cmdArgs = append(cmdArgs, "--network=none")
+		} else {
+			cmdArgs = append(cmdArgs, "--net=host")
+		}
+		cmdArgs = append(cmdArgs,
+			"-v", contextDir+":/workspace:ro",
+			"-v", cacheDir+":/cache",
+		)
+		cmdArgs = addKanikoEnvFlags(cmdArgs, t.Name())
+		cmdArgs = addAuthFlags(cmdArgs)
+		cmdArgs = addCoverageFlags(cmdArgs)
+		cmdArgs = append(cmdArgs,
+			ExecutorImage,
+			"--dockerfile=/workspace/Dockerfile",
+			"--context=/workspace",
+			"--destination="+GetKanikoImage(config.imageRepo, "test_add_cache"),
+			"--no-push",
+			"--cache=true",
+			"--cache-dir=/cache",
+			"--cache-run-layers=false",
+			"--no-push-cache",
+		)
+		cmdArgs = append(cmdArgs, args...)
+		cmd := exec.Command("docker", cmdArgs...)
+		out, err := RunCommandWithoutTest(cmd)
+		t.Logf("executor output:\n%s", out)
+		return out, err
+	}
+
+	t.Run("warmer cache hit", func(t *testing.T) {
+		body := []byte("remote add cache payload")
+		sum := sha256.Sum256(body)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(body)
+		}))
+
+		contextDir := t.TempDir()
+		cacheDir := t.TempDir()
+		dockerfile := fmt.Sprintf("FROM scratch\nADD --checksum=sha256:%x %s/payload.txt /payload.txt\n", sum, server.URL)
+		if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if out, err := runWarmer(t, cacheDir, contextDir); err != nil {
+			t.Fatalf("warmer failed: %v\n%s", err, out)
+		}
+		server.Close()
+
+		out, err := runExecutor(t, cacheDir, contextDir, true)
+		if err != nil {
+			t.Fatalf("executor cache hit failed: %v\n%s", err, out)
+		}
+		if !strings.Contains(string(out), "Using cached ADD source") {
+			t.Fatalf("expected executor cache hit log, got:\n%s", out)
+		}
+	})
+
+	t.Run("executor corrupt entry falls back to download", func(t *testing.T) {
+		body := []byte("executor corrupt entry fallback")
+		sum := sha256.Sum256(body)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(body)
+		}))
+		defer server.Close()
+
+		contextDir := t.TempDir()
+		cacheDir := t.TempDir()
+		entry := filepath.Join(cacheDir, "add", fmt.Sprintf("sha256:%x", sum))
+		if err := os.MkdirAll(filepath.Dir(entry), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(entry, []byte("corrupt"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		dockerfile := fmt.Sprintf("FROM scratch\nADD --checksum=sha256:%x %s/payload.txt /payload.txt\n", sum, server.URL)
+		if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := runExecutor(t, cacheDir, contextDir, false)
+		if err != nil {
+			t.Fatalf("executor fallback failed: %v\n%s", err, out)
+		}
+		if !strings.Contains(string(out), "Ignoring cached ADD source") {
+			t.Fatalf("expected executor to ignore the corrupt entry, got:\n%s", out)
+		}
+	})
+
+	t.Run("credentials in the source are redacted", func(t *testing.T) {
+		// Credentials are split so the repository never holds a complete one.
+		ghRandom := "3ClSkgLv3iyNGctYU0i1vLfUVXDahWURXvZS"
+		password := "Zq8vT2mK" + "9xLw4Rb7"
+		body := []byte("redacted add source")
+		sum := sha256.Sum256(body)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write(body)
+		}))
+		defer server.Close()
+
+		contextDir := t.TempDir()
+		cacheDir := t.TempDir()
+		host := strings.TrimPrefix(server.URL, "http://")
+		dockerfile := fmt.Sprintf("FROM scratch\nADD --checksum=sha256:%x http://ghp_%s:%s@%s/payload.txt /payload.txt\n", sum, ghRandom, password, host)
+		if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		redacted := fmt.Sprintf("http://ghp_***:***@%s/payload.txt", host)
+
+		warmerOut, err := runWarmer(t, cacheDir, contextDir, "--dryrun", "--verbosity=debug")
+		if err != nil {
+			t.Fatalf("warmer failed: %v\n%s", err, warmerOut)
+		}
+		executorOut, err := runExecutor(t, cacheDir, contextDir, false, "--verbosity=debug")
+		if err != nil {
+			t.Fatalf("executor failed: %v\n%s", err, executorOut)
+		}
+		server.Close()
+		failedOut, err := runWarmer(t, t.TempDir(), contextDir)
+		if err == nil {
+			t.Fatalf("warmer must fail for an unreachable ADD source:\n%s", failedOut)
+		}
+		warmerErr := "failed to cache 1/1 ADD source(s): " + redacted
+		if !strings.Contains(string(failedOut), warmerErr) {
+			t.Errorf("warmer output must contain %s", warmerErr)
+		}
+		warmerPlan := "ADD " + redacted
+		if !strings.Contains(string(warmerOut), warmerPlan) {
+			t.Errorf("warmer output must contain %s", warmerPlan)
+		}
+		executorPlan := fmt.Sprintf("ADD --checksum=sha256:%x %s /payload.txt", sum, redacted)
+		if !strings.Contains(string(executorOut), executorPlan) {
+			t.Errorf("executor output must contain %s", executorPlan)
+		}
+		for _, out := range [][]byte{warmerOut, executorOut, failedOut} {
+			if strings.Contains(string(out), ghRandom) || strings.Contains(string(out), password) {
+				t.Error("output must not contain the credentials")
+			}
+		}
+	})
+
+	t.Run("warmer missing checksum", func(t *testing.T) {
+		contextDir := t.TempDir()
+		cacheDir := t.TempDir()
+		dockerfile := "FROM scratch\nADD https://example.com/file.txt /file.txt\n"
+		if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := runWarmer(t, cacheDir, contextDir)
+		if err != nil {
+			t.Fatalf("warmer must skip a remote ADD without --checksum: %v\n%s", err, out)
+		}
+		if !strings.Contains(string(out), "Not caching ADD source") {
+			t.Fatalf("expected skipped ADD source, got:\n%s", out)
+		}
+	})
+
+	t.Run("warmer fetch and checksum failures", func(t *testing.T) {
+		t.Run("404", func(t *testing.T) {
+			server := httptest.NewServer(http.NotFoundHandler())
+			defer server.Close()
+			contextDir := t.TempDir()
+			cacheDir := t.TempDir()
+			sum := sha256.Sum256([]byte("missing"))
+			dockerfile := fmt.Sprintf("FROM scratch\nADD --checksum=sha256:%x %s/missing.txt /missing.txt\n", sum, server.URL)
+			if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runWarmer(t, cacheDir, contextDir)
+			if err == nil {
+				t.Fatalf("warmer must fail for a 404 ADD source:\n%s", out)
+			}
+			if !strings.Contains(string(out), "failed to cache 1/1") || !strings.Contains(string(out), "invalid response status 404") {
+				t.Fatalf("expected aggregated 404 failure, got:\n%s", out)
+			}
+		})
+
+		t.Run("checksum mismatch", func(t *testing.T) {
+			body := []byte("actual payload")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write(body)
+			}))
+			defer server.Close()
+			contextDir := t.TempDir()
+			cacheDir := t.TempDir()
+			wrong := sha256.Sum256([]byte("wrong payload"))
+			dockerfile := fmt.Sprintf("FROM scratch\nADD --checksum=sha256:%x %s/payload.txt /payload.txt\n", wrong, server.URL)
+			if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runWarmer(t, cacheDir, contextDir)
+			if err == nil {
+				t.Fatalf("warmer must reject a checksum mismatch:\n%s", out)
+			}
+			if !strings.Contains(string(out), "digest mismatch") {
+				t.Fatalf("expected digest mismatch, got:\n%s", out)
+			}
+		})
+	})
+
+	t.Run("executor negative cases", func(t *testing.T) {
+		t.Run("missing checksum", func(t *testing.T) {
+			contextDir := t.TempDir()
+			cacheDir := t.TempDir()
+			dockerfile := "FROM scratch\nADD https://example.com/file.txt /file.txt\n"
+			if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runExecutor(t, cacheDir, contextDir, false, "--require-add-checksum")
+			if err == nil {
+				t.Fatalf("executor must reject a remote ADD without --checksum:\n%s", out)
+			}
+			if !strings.Contains(string(out), "--require-add-checksum") {
+				t.Fatalf("expected require-checksum error, got:\n%s", out)
+			}
+		})
+
+		t.Run("checksum mismatch", func(t *testing.T) {
+			body := []byte("actual payload")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write(body)
+			}))
+			defer server.Close()
+			contextDir := t.TempDir()
+			cacheDir := t.TempDir()
+			wrong := sha256.Sum256([]byte("wrong payload"))
+			dockerfile := fmt.Sprintf("FROM scratch\nADD --checksum=sha256:%x %s/payload.txt /payload.txt\n", wrong, server.URL)
+			if err := os.WriteFile(filepath.Join(contextDir, "Dockerfile"), []byte(dockerfile), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runExecutor(t, cacheDir, contextDir, false)
+			if err == nil {
+				t.Fatalf("executor must reject a checksum mismatch:\n%s", out)
+			}
+			if !strings.Contains(string(out), "digest mismatch") {
+				t.Fatalf("expected digest mismatch, got:\n%s", out)
+			}
+		})
+	})
 }
 
 // Attempt to warm an image two times : first time should populate the cache, second time should find the image in the cache.
@@ -1553,12 +2108,14 @@ func TestCacheInvalidatesOnAllowlistedFileChange(t *testing.T) {
 	cacheRepo := filepath.Join(config.imageRepo, "cache", "mz762", strconv.FormatInt(time.Now().UnixNano(), 10))
 
 	const dockerfile = "testdata/test_issue_mz762/Dockerfile"
+	// FF_KANIKO_SCOPED_DOCKERIGNORE would mask FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE
+	const scoped = "FF_KANIKO_SCOPED_DOCKERIGNORE=0"
 
-	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/original", 0); err != nil {
+	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/original", 0, scoped); err != nil {
 		t.Fatalf("error building original image: %v", err)
 	}
 
-	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/changed", 0); err != nil {
+	if err := imageBuilder.buildCachedImageInContext(t, config, cacheRepo, dockerfile, "testdata/test_issue_mz762/changed", 0, scoped); err != nil {
 		t.Fatalf("error building changed image: %v", err)
 	}
 
@@ -1783,6 +2340,30 @@ func TestCompressionLevel(t *testing.T) {
 	}
 }
 
+func TestInheritCompression(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := GetKanikoImage(config.imageRepo, "inherit-compression-base")
+	_, err = buildKanikoImage(t, "testdata", "Dockerfile_test_issue_mz1484", []string{"--build-arg", "BASE=" + config.busyboxBaseImage},
+		[]string{"--image-format=oci", "--compression=zstd"}, base, cwd, "", "")
+	if err != nil {
+		t.Fatalf("building zstd base: %v", err)
+	}
+	child := GetKanikoImage(config.imageRepo, "inherit-compression-child")
+	_, err = buildKanikoImage(t, "testdata", "Dockerfile_test_issue_mz1484", []string{"--build-arg", "BASE=" + base},
+		nil, child, cwd, "", "")
+	if err != nil {
+		t.Fatalf("building on zstd base: %v", err)
+	}
+
+	mediaTypes := manifestMediaTypes(t, child)
+	testutil.CheckDeepEqual(t, ggcrtypes.OCILayerZStd, mediaTypes[len(mediaTypes)-1])
+}
+
 func lastLayerSize(t *testing.T, image string) int64 {
 	t.Helper()
 	img, err := getImage(image)
@@ -1806,30 +2387,34 @@ func TestProvenanceMatchesBuildKit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dockerfile := "Dockerfile_test_issue_mz1230_buildkit"
-	dockerImage := GetDockerImage(config.imageRepo, dockerfile)
-	kanikoImage := GetKanikoImage(config.imageRepo, dockerfile)
+	for _, dockerfile := range []string{"Dockerfile_test_issue_mz1230_buildkit", "Dockerfile_test_issue_mz1559_provenance"} {
+		t.Run(dockerfile, func(t *testing.T) {
+			t.Parallel()
+			dockerImage := GetDockerImage(config.imageRepo, dockerfile)
+			kanikoImage := GetKanikoImage(config.imageRepo, dockerfile)
 
-	RunCommand(exec.Command("docker", "build", "--provenance=mode=min,version=v1", "-f", filepath.Join(testdata, dockerfile), "-t", dockerImage, testdata), t)
-	RunCommand(exec.Command("docker", "push", dockerImage), t)
+			RunCommand(exec.Command("docker", "build", "--provenance=mode=min,version=v1", "-f", filepath.Join(testdata, dockerfile), "-t", dockerImage, testdata), t)
+			RunCommand(exec.Command("docker", "push", dockerImage), t)
 
-	flags := []string{"run", "--rm", "--net=host", "-v", testdata + ":/workspace:ro"}
-	flags = addKanikoEnvFlags(flags, t.Name())
-	flags = addAuthFlags(flags)
-	flags = append(flags, ExecutorImage, "-f", "/workspace/"+dockerfile, "-c", "/workspace", "-d", kanikoImage, "--provenance")
-	RunCommand(exec.Command("docker", flags...), t)
+			flags := []string{"run", "--rm", "--net=host", "-v", testdata + ":/workspace:ro"}
+			flags = addKanikoEnvFlags(flags, t.Name())
+			flags = addAuthFlags(flags)
+			flags = append(flags, ExecutorImage, "-f", "/workspace/"+dockerfile, "-c", "/workspace", "-d", kanikoImage, "--provenance")
+			RunCommand(exec.Command("docker", flags...), t)
 
-	images := func(image string) []provenance.ResourceDescriptor {
-		_, statement := readAttestation(t, image)
-		var out []provenance.ResourceDescriptor
-		for _, dep := range statement.Predicate.BuildDefinition.ResolvedDependencies {
-			if strings.HasPrefix(dep.URI, "pkg:docker/") {
-				out = append(out, dep)
+			images := func(image string) []provenance.ResourceDescriptor {
+				_, statement := readAttestation(t, image)
+				var out []provenance.ResourceDescriptor
+				for _, dep := range statement.Predicate.BuildDefinition.ResolvedDependencies {
+					if strings.HasPrefix(dep.URI, "pkg:docker/") {
+						out = append(out, dep)
+					}
+				}
+				return out
 			}
-		}
-		return out
+			testutil.CheckDeepEqual(t, images(dockerImage), images(kanikoImage))
+		})
 	}
-	testutil.CheckDeepEqual(t, images(dockerImage), images(kanikoImage))
 }
 
 func TestPushFromArtifact(t *testing.T) {
@@ -2079,6 +2664,28 @@ func checkAnnotations(t *testing.T, dockerfile, image string) {
 			t.Fatal(err)
 		}
 		compareAnnotations(t, "manifest", want.Manifest, manifest.Annotations)
+	}
+}
+
+func checkHistory(t *testing.T, dockerfile, image string) {
+	t.Helper()
+	createdBy, ok := historyDockerfiles[dockerfile]
+	if !ok {
+		return
+	}
+	cfg, err := getImageConfig(image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var described []v1.History
+	for _, h := range cfg.History {
+		if !h.EmptyLayer {
+			described = append(described, h)
+		}
+	}
+	testutil.CheckDeepEqual(t, len(cfg.RootFS.DiffIDs), len(described))
+	if len(described) > 0 {
+		testutil.CheckDeepEqual(t, createdBy, described[len(described)-1].CreatedBy)
 	}
 }
 
@@ -2367,6 +2974,8 @@ func initIntegrationTestConfig() *integrationTestConfig {
 	c.mz1073BaseImage = c.imageRepo + "test-issue-mz1073-base:latest"
 	c.mz1113BaseImage = c.imageRepo + "test-issue-mz1113-base:latest"
 	c.mz1172BaseImage = c.imageRepo + "test-issue-mz1172-base:latest"
+	c.mz1469BaseImage = c.imageRepo + "test-issue-mz1469-base:latest"
+	c.mz1469SurplusBaseImage = c.imageRepo + "test-issue-mz1469-surplus-base:latest"
 	c.mountedSymlinkBaseImage = c.imageRepo + "mounted-symlink-kaniko-base:latest"
 	c.singleManifestBaseImage = c.imageRepo + "single-manifest-base:latest"
 	return &c
@@ -2704,6 +3313,28 @@ func TestPathScopedRegistryAuth(t *testing.T) {
 		}
 	})
 
+	t.Run("unusable env config is skipped once", func(t *testing.T) {
+		// userb cannot push to usera/, so the push succeeds only through config.json
+		flags := append(configFile(namespaceAuth),
+			"-e", `DOCKER_AUTH_CONFIG={"auths":{"`+registry+`":{"username":"userb","password":"userb"}}}`,
+		)
+		out, err := run(flags, pullDockerfile, "--build-arg", "IMAGE_NAME="+dest, "--destination", registry+"/usera/mz1678:latest", "--no-push-cache")
+		if err != nil {
+			t.Fatalf("push with an unusable DOCKER_AUTH_CONFIG failed: %v\n%s", err, out)
+		}
+		if bytes.Contains(out, []byte("Failed to create credential store")) {
+			t.Errorf("docker/cli printed its DOCKER_AUTH_CONFIG parse error:\n%s", out)
+		}
+		warnings := bytes.Count(out, []byte("ignoring DOCKER_AUTH_CONFIG"))
+		keychains := bytes.Count(out, []byte("credential providers by priority"))
+		if warnings == 0 || warnings != keychains {
+			t.Errorf("expected one skip warning per keychain, got %d warnings for %d keychains:\n%s", warnings, keychains, out)
+		}
+		if bytes.Contains(out, []byte("env:DOCKER_AUTH_CONFIG")) {
+			t.Errorf("the unusable DOCKER_AUTH_CONFIG is listed as a credential provider:\n%s", out)
+		}
+	})
+
 	// DOCKER_AUTH_CONFIG answers first with userb, only the env helper's usera may access usera/
 	probeFlags := append(configEnv(map[string]string{registry: stranger}),
 		"-e", "FF_KANIKO_PROBE_CREDENTIALS=1",
@@ -2800,6 +3431,11 @@ func TestWarmerBake(t *testing.T) {
 	t.Logf("warmer bake output:\n%s", out)
 	if err != nil {
 		t.Fatalf("warmer bake failed: %v", err)
+	}
+	// target "app" does not build the unused stage
+	unused := "ubuntu:24.04@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac"
+	if strings.Contains(string(out), unused) {
+		t.Fatalf("warmer bake output must not contain %s", unused)
 	}
 
 	// Without a network, the base images can only come from the warmed cache.
