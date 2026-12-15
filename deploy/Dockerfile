@@ -183,13 +183,15 @@ ENV KANIKO_PRESERVE_CONTEXT=1 \
 
 ENTRYPOINT ["/kaniko/executor"]
 
-# The alpine-ci image is the only one that bundles the Syft scanner, so it is
-# the only one that can generate SBOM attestations. Keep the version and
-# checksums in sync with deploy/sources/syft.spdx.json.
+# The alpine-ci image is the only one that bundles the Syft scanner and conftest,
+# so it is the only one that can generate SBOM attestations and enforce input policies.
+# Keep the versions and checksums in sync with deploy/sources/syft.spdx.json
+# and deploy/sources/conftest.spdx.json.
 FROM kaniko-alpine AS kaniko-alpine-ci
 
 ARG TARGETARCH
 ARG SYFT_VERSION=1.57.2
+ARG CONFTEST_VERSION=0.67.1
 
 RUN set -eux; \
     case "$TARGETARCH" in \
@@ -206,9 +208,27 @@ RUN set -eux; \
     mkdir -p /kaniko/licenses/syft; \
     tar -xzf /tmp/syft.tar.gz -C /kaniko/licenses/syft LICENSE; \
     rm /tmp/syft.tar.gz; \
-    /kaniko/syft version
+    /kaniko/syft version; \
+    case "$TARGETARCH" in \
+      amd64) conftest_arch=x86_64; checksum=dd99b76693507ac47cdf86ac1a3b177721671ad3db7c272a621bccb52795afac ;; \
+      arm64) conftest_arch=arm64; checksum=5349fbdb80432f292256fd2065792b4842ec30b829a3c75cf22a36e66050164c ;; \
+      ppc64le) conftest_arch=ppc64le; checksum=3d8ca973a30ae693481be033c40e573bee6ff5e94a7b6f3e4e307990b1e665e3 ;; \
+      s390x) conftest_arch=s390x; checksum=791067cd778eb27e31ae33e7bb459c7d03dfe4b276c3c2eacfe616707473cd9b ;; \
+      riscv64) echo "Conftest has no linux/riscv64 release; skipping conftest install for alpine-ci" >&2; conftest_arch="" ;; \
+      *) echo "Conftest has no linux/$TARGETARCH release" >&2; exit 1 ;; \
+    esac; \
+    if [ -n "${conftest_arch}" ]; then \
+      wget -qO /tmp/conftest.tar.gz "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/conftest_${CONFTEST_VERSION}_Linux_${conftest_arch}.tar.gz"; \
+      echo "${checksum}  /tmp/conftest.tar.gz" | sha256sum -c -; \
+      tar -xzf /tmp/conftest.tar.gz -C /kaniko conftest; \
+      mkdir -p /kaniko/licenses/conftest; \
+      tar -xzf /tmp/conftest.tar.gz -C /kaniko/licenses/conftest LICENSE; \
+      rm /tmp/conftest.tar.gz; \
+      /kaniko/conftest --version; \
+    fi
 
 COPY deploy/sources/syft.spdx.json /kaniko/sbom/syft.spdx.json
+COPY deploy/sources/conftest.spdx.json /kaniko/sbom/conftest.spdx.json
 
 ENTRYPOINT ["/kaniko/executor"]
 

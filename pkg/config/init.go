@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/osscontainertools/kaniko/pkg/constants"
+	"github.com/osscontainertools/kaniko/pkg/policy"
 	"github.com/sirupsen/logrus"
 )
 
@@ -101,6 +102,7 @@ func init() {
 // SetKanikoDir updates the working directory and all paths derived from it.
 func SetKanikoDir(dir string) {
 	KanikoDir = dir
+	policy.BinaryDir = func() string { return dir }
 	DockerfilePath = dir + "/Dockerfile"
 	BuildContextDir = dir + "/buildcontext/"
 	KanikoBuildContextsDir = dir + "/buildcontexts/"

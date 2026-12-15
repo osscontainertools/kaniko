@@ -356,14 +356,19 @@ var additionalDockerFlagsMap = map[string][]string{
 
 // Override which kaniko executor image to use for a specific test
 var executorImages = map[string]string{
-	"Dockerfile_test_issue_mz444":         ExecutorImageMoved,
-	"Dockerfile_test_issue_mz455":         ExecutorImageTainted,
-	"Dockerfile_test_issue_mz595":         AlpineImage,
-	"Dockerfile_test_issue_mz1462":        ExecutorImageWarmed,
-	"Dockerfile_test_sbom":                ExecutorImageAlpineCI,
-	"Dockerfile_test_sbom_cyclonedx":      ExecutorImageAlpineCI,
-	"Dockerfile_test_sbom_reproducible":   ExecutorImageAlpineCI,
-	"Dockerfile_test_sbom_and_provenance": ExecutorImageAlpineCI,
+	"Dockerfile_test_issue_mz444":               ExecutorImageMoved,
+	"Dockerfile_test_issue_mz455":               ExecutorImageTainted,
+	"Dockerfile_test_issue_mz595":               AlpineImage,
+	"Dockerfile_test_issue_mz1462":              ExecutorImageWarmed,
+	"Dockerfile_test_sbom":                      ExecutorImageAlpineCI,
+	"Dockerfile_test_sbom_cyclonedx":            ExecutorImageAlpineCI,
+	"Dockerfile_test_sbom_reproducible":         ExecutorImageAlpineCI,
+	"Dockerfile_test_sbom_and_provenance":       ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_allow":        ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_deny":         ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_context_deny": ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_image_allow":  ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_image_deny":   ExecutorImageAlpineCI,
 }
 
 // Arguments to build Dockerfiles with when building with kaniko
@@ -1056,7 +1061,7 @@ func FindDockerFiles(dir, dockerfilesPattern string) ([]string, error) {
 	for _, dockerfile := range allDockerfiles {
 		// Remove the leading directory from the path
 		dockerfile = dockerfile[len("dockerfiles/"):]
-		if !strings.HasSuffix(dockerfile, ".dockerignore") {
+		if !strings.HasSuffix(dockerfile, ".dockerignore") && !strings.HasSuffix(dockerfile, ".rego") {
 			dockerfiles = append(dockerfiles, dockerfile)
 		}
 	}
@@ -1176,6 +1181,12 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_sbom_and_provenance": {},
 		// docker would take the tampered fetches
 		"Dockerfile_test_digest_retry": {},
+		// input policy is a kaniko-only enforcement feature
+		"Dockerfile_test_input_policy_allow":        {},
+		"Dockerfile_test_input_policy_deny":         {},
+		"Dockerfile_test_input_policy_context_deny": {},
+		"Dockerfile_test_input_policy_image_allow":  {},
+		"Dockerfile_test_input_policy_image_deny":   {},
 	}
 	return &d
 }

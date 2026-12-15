@@ -21,6 +21,8 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -37,6 +39,26 @@ import (
 	"github.com/osscontainertools/kaniko/testutil"
 	mode "github.com/tonistiigi/dchapes-mode"
 )
+
+func TestDownloadFileToDestRedirectCheck(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, server.URL, http.StatusFound)
+	}))
+	defer server.Close()
+
+	checks := 0
+	err := DownloadFileToDestWithRedirectCheck(server.URL, filepath.Join(t.TempDir(), "output"), nil, 0o600, "", func(string) error {
+		checks++
+		return nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "stopped after 10 redirects") {
+		t.Fatalf("download error = %v, want redirect limit", err)
+	}
+	if checks != 10 {
+		t.Fatalf("redirect checks = %d, want 10", checks)
+	}
+}
 
 func Test_DetectFilesystemSkiplist(t *testing.T) {
 	testDir := t.TempDir()

@@ -1,0 +1,83 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "conftest",
+  "documentNamespace": "https://github.com/osscontainertools/kaniko/deploy/sources/conftest.spdx.json",
+  "creationInfo": {
+    "created": "2026-12-14T00:00:00Z",
+    "creators": ["Organization: OSS Container Tools"]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-conftest-amd64",
+      "name": "conftest",
+      "versionInfo": "0.67.1",
+      "downloadLocation": "https://github.com/open-policy-agent/conftest/releases/download/v0.67.1/conftest_0.67.1_Linux_x86_64.tar.gz",
+      "checksums": [{"algorithm": "SHA256", "checksumValue": "dd99b76693507ac47cdf86ac1a3b177721671ad3db7c272a621bccb52795afac"}],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [{
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:github/open-policy-agent/conftest@v0.67.1?arch=amd64&checksum=sha256:dd99b76693507ac47cdf86ac1a3b177721671ad3db7c272a621bccb52795afac&download_url=https://github.com/open-policy-agent/conftest/releases/download/v0.67.1/conftest_0.67.1_Linux_x86_64.tar.gz"
+      }]
+    },
+    {
+      "SPDXID": "SPDXRef-conftest-arm64",
+      "name": "conftest",
+      "versionInfo": "0.67.1",
+      "downloadLocation": "https://github.com/open-policy-agent/conftest/releases/download/v0.67.1/conftest_0.67.1_Linux_arm64.tar.gz",
+      "checksums": [{"algorithm": "SHA256", "checksumValue": "5349fbdb80432f292256fd2065792b4842ec30b829a3c75cf22a36e66050164c"}],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [{
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:github/open-policy-agent/conftest@v0.67.1?arch=arm64&checksum=sha256:5349fbdb80432f292256fd2065792b4842ec30b829a3c75cf22a36e66050164c&download_url=https://github.com/open-policy-agent/conftest/releases/download/v0.67.1/conftest_0.67.1_Linux_arm64.tar.gz"
+      }]
+    },
+    {
+      "SPDXID": "SPDXRef-conftest-ppc64le",
+      "name": "conftest",
+      "versionInfo": "0.67.1",
+      "downloadLocation": "https://github.com/open-policy-agent/conftest/releases/download/v0.67.1/conftest_0.67.1_Linux_ppc64le.tar.gz",
+      "checksums": [{"algorithm": "SHA256", "checksumValue": "3d8ca973a30ae693481be033c40e573bee6ff5e94a7b6f3e4e307990b1e665e3"}],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [{
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:github/open-policy-agent/conftest@v0.67.1?arch=ppc64le&checksum=sha256:3d8ca973a30ae693481be033c40e573bee6ff5e94a7b6f3e4e307990b1e665e3&download_url=https://github.com/open-policy-agent/conftest/releases/download/v0.67.1/conftest_0.67.1_Linux_ppc64le.tar.gz"
+      }]
+    },
+    {
+      "SPDXID": "SPDXRef-conftest-s390x",
+      "name": "conftest",
+      "versionInfo": "0.67.1",
+      "downloadLocation": "https://github.com/open-policy-agent/conftest/releases/download/v0.67.1/conftest_0.67.1_Linux_s390x.tar.gz",
+      "checksums": [{"algorithm": "SHA256", "checksumValue": "791067cd778eb27e31ae33e7bb459c7d03dfe4b276c3c2eacfe616707473cd9b"}],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [{
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:github/open-policy-agent/conftest@v0.67.1?arch=s390x&checksum=sha256:791067cd778eb27e31ae33e7bb459c7d03dfe4b276c3c2eacfe616707473cd9b&download_url=https://github.com/open-policy-agent/conftest/releases/download/v0.67.1/conftest_0.67.1_Linux_s390x.tar.gz"
+      }]
+    }
+  ],
+  "relationships": [
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-conftest-amd64"},
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-conftest-arm64"},
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-conftest-ppc64le"},
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-conftest-s390x"}
+  ]
+}
