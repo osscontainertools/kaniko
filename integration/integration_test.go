@@ -64,6 +64,7 @@ var (
 	config         *integrationTestConfig
 	imageBuilder   *DockerFileBuilder
 	allDockerfiles []string
+	gitContexts    *gitServer
 )
 
 const (
@@ -122,6 +123,19 @@ func runIntegrationTests(m *testing.M) int {
 		fmt.Println("Coudn't create map of dockerfiles", err)
 		return 1
 	}
+
+	gitDir, err := os.MkdirTemp("", "kaniko-git-server-")
+	if err != nil {
+		fmt.Println("Couldn't create the git server directory", err)
+		return 1
+	}
+	defer os.RemoveAll(gitDir)
+	gitContexts, err = startGitServer(gitDir)
+	if err != nil {
+		fmt.Println("Couldn't start the git server", err)
+		return 1
+	}
+	defer gitContexts.Close()
 
 	exitCode, err := launchTests(m)
 	if err != nil {
@@ -727,50 +741,7 @@ func TestExpectError(t *testing.T) {
 	}
 }
 
-func getBranchCommitAndURL() (string, string, string) {
-	repo := os.Getenv("GITHUB_REPOSITORY")
-	commit := os.Getenv("GITHUB_SHA")
-	var branch string
-	if _, isPR := os.LookupEnv("GITHUB_HEAD_REF"); isPR {
-		branch = "main"
-	} else {
-		branch = os.Getenv("GITHUB_REF")
-		log.Printf("GITHUB_HEAD_REF is unset (not a PR); using GITHUB_REF=%q", branch)
-		branch = strings.TrimPrefix(branch, "refs/heads/")
-	}
-	if repo == "" {
-		repo = "osscontainertools/kaniko"
-	}
-	if branch == "" {
-		branch = "main"
-	}
-	log.Printf("repo=%q / commit=%q / branch=%q", repo, commit, branch)
-	url := "github.com/" + repo
-	return branch, commit, url
-}
-
-func DockerGitRepo(url string, commit string, branch string) string {
-	ref := ""
-	if commit != "" {
-		ref = "#" + commit
-	} else if branch != "" {
-		ref = "#" + branch
-	}
-	return fmt.Sprintf("https://%s.git%s", url, ref)
-}
-
-func KanikoGitRepo(url string, commit string, branch string) string {
-	ref := ""
-	if commit != "" {
-		ref = "#" + commit
-	} else if branch != "" {
-		ref = "#refs/heads/" + branch
-	}
-	return fmt.Sprintf("git://%s.git%s", url, ref)
-}
-
-func testGitBuildcontextHelper(t *testing.T, url string, commit string, branch string, imageName string) {
-	t.Log("testGitBuildcontextHelper repo", url)
+func testGitBuildcontextHelper(t *testing.T, dockerRef, kanikoRef, imageName string) {
 	dockerfile := fmt.Sprintf("%s/%s/Dockerfile_test_run_2", integrationPath, dockerfilesPath)
 
 	// Build with docker
@@ -781,7 +752,7 @@ func testGitBuildcontextHelper(t *testing.T, url string, commit string, branch s
 			"--push",
 			"-t", dockerImage,
 			"-f", dockerfile,
-			DockerGitRepo(url, commit, branch),
+			gitContexts.dockerContext(dockerRef),
 		}...)
 	out, err := RunCommandWithoutTest(dockerCmd)
 	if err != nil {
@@ -790,14 +761,14 @@ func testGitBuildcontextHelper(t *testing.T, url string, commit string, branch s
 
 	// Build with kaniko
 	kanikoImage := GetKanikoImage(config.imageRepo, imageName)
-	dockerRunFlags := []string{"run", "--net=host"}
+	dockerRunFlags := append([]string{"run", "--net=host"}, gitContexts.kanikoFlags()...)
 	dockerRunFlags = addAuthFlags(dockerRunFlags)
 	dockerRunFlags = addCoverageFlags(dockerRunFlags)
 	dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
 	dockerRunFlags = append(dockerRunFlags, ExecutorImage,
 		"-f", dockerfile,
 		"-d", kanikoImage,
-		"-c", KanikoGitRepo(url, commit, branch))
+		"-c", gitContexts.kanikoContext(kanikoRef))
 
 	kanikoCmd := exec.Command("docker", dockerRunFlags...)
 
@@ -815,8 +786,7 @@ func testGitBuildcontextHelper(t *testing.T, url string, commit string, branch s
 //	git://github.com/myuser/repo#refs/heads/main
 func TestGitBuildcontext(t *testing.T) {
 	t.Parallel()
-	branch, _, url := getBranchCommitAndURL()
-	testGitBuildcontextHelper(t, url, "", branch, "Dockerfile_test_git_branch")
+	testGitBuildcontextHelper(t, "#main", "#refs/heads/main", "Dockerfile_test_git_branch")
 }
 
 // TestGitBuildcontextNoRef builds without any commit / branch reference
@@ -824,10 +794,8 @@ func TestGitBuildcontext(t *testing.T) {
 //
 //	git://github.com/myuser/repo
 func TestGitBuildcontextNoRef(t *testing.T) {
-	t.Skip("Docker's behavior is to assume a 'master' branch, which the Kaniko repo doesn't have")
 	t.Parallel()
-	_, _, url := getBranchCommitAndURL()
-	testGitBuildcontextHelper(t, url, "", "", "Dockerfile_test_git_noref")
+	testGitBuildcontextHelper(t, "", "", "Dockerfile_test_git_noref")
 }
 
 // TestGitBuildcontextExplicitCommit uses an explicit commit hash instead of named reference
@@ -836,13 +804,12 @@ func TestGitBuildcontextNoRef(t *testing.T) {
 //	git://github.com/myuser/repo#b873088c4a7b60bb7e216289c58da945d0d771b6
 func TestGitBuildcontextExplicitCommit(t *testing.T) {
 	t.Parallel()
-	_, commit, url := getBranchCommitAndURL()
-	testGitBuildcontextHelper(t, url, commit, "", "Dockerfile_test_git_commit")
+	ref := "#" + gitContexts.commit
+	testGitBuildcontextHelper(t, ref, ref, "Dockerfile_test_git_commit")
 }
 
 func TestGitBuildcontextSubPath(t *testing.T) {
 	t.Parallel()
-	branch, _, url := getBranchCommitAndURL()
 	dockerfile := "Dockerfile_test_run_2"
 
 	// Build with docker
@@ -853,7 +820,7 @@ func TestGitBuildcontextSubPath(t *testing.T) {
 			"--push",
 			"-t", dockerImage,
 			"-f", filepath.Join(integrationPath, dockerfilesPath, dockerfile),
-			DockerGitRepo(url, "", branch),
+			gitContexts.dockerContext("#main"),
 		}...)
 	out, err := RunCommandWithoutTest(dockerCmd)
 	if err != nil {
@@ -862,7 +829,7 @@ func TestGitBuildcontextSubPath(t *testing.T) {
 
 	// Build with kaniko
 	kanikoImage := GetKanikoImage(config.imageRepo, "Dockerfile_test_git_subpath")
-	dockerRunFlags := []string{"run", "--net=host"}
+	dockerRunFlags := append([]string{"run", "--net=host"}, gitContexts.kanikoFlags()...)
 	dockerRunFlags = addAuthFlags(dockerRunFlags)
 	dockerRunFlags = addCoverageFlags(dockerRunFlags)
 	dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
@@ -871,7 +838,7 @@ func TestGitBuildcontextSubPath(t *testing.T) {
 		ExecutorImage,
 		"-f", dockerfile,
 		"-d", kanikoImage,
-		"-c", KanikoGitRepo(url, "", branch),
+		"-c", gitContexts.kanikoContext("#refs/heads/main"),
 		"--context-sub-path", filepath.Join(integrationPath, dockerfilesPath),
 	)
 
@@ -2982,7 +2949,7 @@ func initIntegrationTestConfig() *integrationTestConfig {
 }
 
 func meetsRequirements() bool {
-	requiredTools := []string{"diffoci", "bzip2", "zstd", "xz"}
+	requiredTools := []string{"diffoci", "git", "bzip2", "zstd", "xz"}
 	hasRequirements := true
 	for _, tool := range requiredTools {
 		_, err := exec.LookPath(tool)
