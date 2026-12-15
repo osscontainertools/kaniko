@@ -38,6 +38,12 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+const (
+	gitAuthUsernameEnvKey = "GIT_USERNAME"
+	gitAuthPasswordEnvKey = "GIT_PASSWORD"
+	gitAuthTokenEnvKey    = "GIT_TOKEN"
+)
+
 func init() {
 	newGit = func(context string, opts BuildOptions) BuildContext { return &Git{context: context, opts: opts} }
 }

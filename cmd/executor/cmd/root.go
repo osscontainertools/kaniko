@@ -144,35 +144,7 @@ func setupBuild() error {
 			PrefixMatchOnly: false,
 		})
 	}
-	for _, f := range buildcontext.GitSecretFiles() {
-		for _, p := range absPaths(f) {
-			util.AddToDefaultIgnoreList(util.IgnoreListEntry{
-				Path:            p,
-				PrefixMatchOnly: false,
-			})
-		}
-	}
 	return nil
-}
-
-// The symlink target covers a Kubernetes Secret volume's ..data symlink.
-// A missing or unreadable file still fails at clone time with its read error.
-func absPaths(file string) []string {
-	abs, err := filepath.Abs(file)
-	if err != nil {
-		logrus.Debugf("resolving %s: %v", file, err)
-		return []string{file}
-	}
-	resolved, err := filepath.EvalSymlinks(abs)
-	switch {
-	case err != nil:
-		logrus.Debugf("resolving symlinks of %s: %v", abs, err)
-		return []string{abs}
-	case resolved != abs:
-		return []string{abs, resolved}
-	default:
-		return []string{abs}
-	}
 }
 
 // validateOutputFlags rejects the flag combinations that describe an image kaniko
@@ -470,21 +442,6 @@ func resolveContext(opts *config.KanikoOptions) error {
 	srcContext := opts.SrcContext
 	if err := resolveSourceContext(opts); err != nil {
 		return fmt.Errorf("error resolving source context: %w", err)
-	}
-	// COPY reads the build context past the ignore list.
-	files := buildcontext.GitSecretFiles()
-	if len(files) > 0 {
-		contextDirs := absPaths(opts.SrcContext)
-		for _, f := range files {
-			for _, p := range absPaths(f) {
-				for _, contextDir := range contextDirs {
-					rel, err := filepath.Rel(contextDir, p)
-					if err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
-						return fmt.Errorf("git secret file %s lies inside the build context %s, where COPY can read it", p, contextDir)
-					}
-				}
-			}
-		}
 	}
 	if opts.PredefinedAnnotations || opts.Provenance {
 		dir, cloneURL := opts.SrcContext, ""

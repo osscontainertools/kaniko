@@ -17,8 +17,6 @@ limitations under the License.
 package cmd
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -99,26 +97,4 @@ func TestIsURL(t *testing.T) {
 			testutil.CheckDeepEqual(t, tt.expected, util.IsURL(tt.path))
 		})
 	}
-}
-
-func TestGitSecretFilePaths(t *testing.T) {
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(dir, "target")
-	err = os.WriteFile(target, []byte("token"), 0o600)
-	if err != nil {
-		t.Fatalf("writing token file: %v", err)
-	}
-	link := filepath.Join(dir, "link")
-	err = os.Symlink(target, link)
-	if err != nil {
-		t.Fatalf("creating symlink: %v", err)
-	}
-	missing := filepath.Join(dir, "does-not-exist")
-
-	testutil.CheckDeepEqual(t, []string{target}, absPaths(target))
-	testutil.CheckDeepEqual(t, []string{link, target}, absPaths(link))
-	testutil.CheckDeepEqual(t, []string{missing}, absPaths(missing))
 }

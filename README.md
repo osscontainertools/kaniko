@@ -279,8 +279,8 @@ volumeMounts:
     readOnly: true
 ```
 
-The file is excluded from the image, and a file inside the build context fails
-the build. `RUN` instructions can still read it.
+Mount the file outside the build context, otherwise `COPY` can copy it into the
+image. `RUN` instructions can read it.
 
 ### Using Standard Input
 

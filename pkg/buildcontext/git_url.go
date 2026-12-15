@@ -25,24 +25,9 @@ const (
 	gitPullMethodEnvKey = "GIT_PULL_METHOD"
 	gitPullMethodHTTPS  = "https"
 	gitPullMethodHTTP   = "http"
-
-	gitAuthUsernameEnvKey = "GIT_USERNAME"
-	gitAuthPasswordEnvKey = "GIT_PASSWORD"
-	gitAuthTokenEnvKey    = "GIT_TOKEN"
 )
 
 var supportedGitPullMethods = map[string]bool{gitPullMethodHTTPS: true, gitPullMethodHTTP: true}
-
-func GitSecretFiles() []string {
-	var files []string
-	for _, key := range []string{gitAuthTokenEnvKey, gitAuthPasswordEnvKey} {
-		path := os.Getenv(key + "_FILE")
-		if path != "" {
-			files = append(files, path)
-		}
-	}
-	return files
-}
 
 func GitURL(context string) string {
 	repo, _, _ := strings.Cut(context, "#")
