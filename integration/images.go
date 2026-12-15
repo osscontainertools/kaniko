@@ -1093,7 +1093,14 @@ type DockerFileBuilder struct {
 // it will assume are all as yet unbuilt.
 func NewDockerFileBuilder() *DockerFileBuilder {
 	d := DockerFileBuilder{}
-	d.DockerfilesToIgnore = map[string]struct{}{}
+	// Input policy fixtures need the setup and assertions in TestInputPolicy.
+	d.DockerfilesToIgnore = map[string]struct{}{
+		"Dockerfile_test_input_policy_allow":        {},
+		"Dockerfile_test_input_policy_deny":         {},
+		"Dockerfile_test_input_policy_context_deny": {},
+		"Dockerfile_test_input_policy_image_allow":  {},
+		"Dockerfile_test_input_policy_image_deny":   {},
+	}
 	d.TestCacheDockerfiles = map[string]struct{}{
 		"Dockerfile_test_cache":              {},
 		"Dockerfile_test_cache_install":      {},
@@ -1181,12 +1188,6 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_sbom_and_provenance": {},
 		// docker would take the tampered fetches
 		"Dockerfile_test_digest_retry": {},
-		// input policy is a kaniko-only enforcement feature
-		"Dockerfile_test_input_policy_allow":        {},
-		"Dockerfile_test_input_policy_deny":         {},
-		"Dockerfile_test_input_policy_context_deny": {},
-		"Dockerfile_test_input_policy_image_allow":  {},
-		"Dockerfile_test_input_policy_image_deny":   {},
 	}
 	return &d
 }
