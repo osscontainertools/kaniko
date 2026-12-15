@@ -11,6 +11,9 @@ updates:
     allow:
       - dependency-type: all
     groups:
+      aws:
+        patterns:
+          - "github.com/aws*"
       gomod:
         update-types:
           - "patch"
