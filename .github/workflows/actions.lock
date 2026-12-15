@@ -17,7 +17,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
         - 'codecov/codecov-action@v7.1.1'
-        - 'docker/setup-docker-action@v5.7.0'
+        - 'docker/setup-docker-action@v5.8.0'
     '.github/workflows/lint.yaml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
@@ -76,9 +76,9 @@ dependencies:
         commit: 'sha1-f87e5991a6d7451dcb8d9637bfbc97413f497069'
         owner_id: 5429470
         repo_id: 288485773
-    'docker/setup-docker-action@v5.7.0':
-        ref: 'v5.7.0'
-        commit: 'sha1-3f1ab1ab0e29231562e4db4ca600c1a49653bac6'
+    'docker/setup-docker-action@v5.8.0':
+        ref: 'v5.8.0'
+        commit: 'sha1-73d4724fbf5a35e09681793722cf06186c27f833'
         owner_id: 5429470
         repo_id: 398780917
     'docker/setup-qemu-action@v4.4.0':
