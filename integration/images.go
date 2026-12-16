@@ -439,7 +439,6 @@ var additionalKanikoFlagsMap = map[string][]string{
 		"--registry-certificate=127.0.0.2:5001=/kaniko/ssl/certs/ca-certificates.crt",
 		"--destination=127.0.0.2:5001/kaniko/mz881:latest",
 	},
-	"Dockerfile_test_issue_mz1713":                {"--image-fs-extract-retry=2"},
 	"Dockerfile_test_issue_mz1227":                {"--predefined-annotations"},
 	"Dockerfile_test_issue_mz1227_ci":             {"--predefined-annotations"},
 	"Dockerfile_test_issue_mz1227_mismatch":       {"--predefined-annotations"},

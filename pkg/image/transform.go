@@ -330,7 +330,7 @@ func WithImageConfigType(img v1.Image) (v1.Image, error) {
 		return nil, fmt.Errorf("base image config with media type %q is not an image config: it lists %d layers, the manifest %d", mt, len(cfg.RootFS.DiffIDs), len(man.Layers))
 	}
 	configMT := configMediaType(mediaTypeVendor(man.MediaType))
-	logrus.Infof("Base image config has media type %q, treating it as %q", mt, configMT)
+	logrus.Warnf("Base image config has media type %q, treating it as %q", mt, configMT)
 	return mutate.ConfigMediaType(img, configMT), nil
 }
 
