@@ -1071,6 +1071,7 @@ var expectedWarnings = map[string]string{
 	// mz1007: the test disables FF_KANIKO_SHARED_BASE_CACHE, which the flag registry warns about.
 	"Dockerfile_test_issue_mz1007": "feature flags explicitly disabled, please create an issue for your use-case: FF_KANIKO_SHARED_BASE_CACHE",
 	"Dockerfile_test_issue_mz1427": "resuming blob",
+	"Dockerfile_test_issue_mz1713": "Base image config has media type",
 	// mz991: the repro needs a MAINTAINER, which the buildkit linter warns about.
 	// With FF_KANIKO_MAINTAINER off kaniko warns a second time when it skips it.
 	"Dockerfile_test_issue_mz991": "is deprecated",
