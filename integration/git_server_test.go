@@ -19,6 +19,7 @@ package integration
 import (
 	"encoding/pem"
 	"fmt"
+	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
 	"os"
@@ -26,6 +27,8 @@ import (
 	"path/filepath"
 	"strings"
 )
+
+const gitServerToken = "s3cret"
 
 type gitServer struct {
 	// http is for docker, whose daemon does not trust the certificate
@@ -63,20 +66,35 @@ func startGitServer(dir string) (*gitServer, error) {
 		commit = strings.TrimSpace(string(out))
 	}
 
-	backend := &cgi.Handler{
-		Path: gitPath,
-		Args: []string{"http-backend"},
-		Env:  []string{"GIT_PROJECT_ROOT=" + dir, "GIT_HTTP_EXPORT_ALL=1"},
+	backend := func(root string) http.Handler {
+		return &cgi.Handler{
+			Path: gitPath,
+			Root: root,
+			Args: []string{"http-backend"},
+			Env:  []string{"GIT_PROJECT_ROOT=" + dir, "GIT_HTTP_EXPORT_ALL=1"},
+		}
 	}
+	private := backend("/private")
+	mux := http.NewServeMux()
+	mux.Handle("/public/", backend("/public"))
+	mux.HandleFunc("/private/", func(w http.ResponseWriter, r *http.Request) {
+		user, pass, _ := r.BasicAuth()
+		if (user != gitServerToken || pass != "") && (user != "oauth2" || pass != gitServerToken) {
+			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		private.ServeHTTP(w, r)
+	})
 
-	https := httptest.NewTLSServer(backend)
+	https := httptest.NewTLSServer(mux)
 	caCert := filepath.Join(dir, "ca.crt")
 	err = os.WriteFile(caCert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: https.Certificate().Raw}), 0o644)
 	if err != nil {
 		https.Close()
 		return nil, err
 	}
-	return &gitServer{http: httptest.NewServer(backend), https: https, caCert: caCert, commit: commit}, nil
+	return &gitServer{http: httptest.NewServer(mux), https: https, caCert: caCert, commit: commit}, nil
 }
 
 func (s *gitServer) Close() {
@@ -85,13 +103,13 @@ func (s *gitServer) Close() {
 }
 
 func (s *gitServer) dockerContext(ref string) string {
-	return s.http.URL + "/repo.git" + ref
+	return s.http.URL + "/public/repo.git" + ref
 }
 
 func (s *gitServer) kanikoFlags() []string {
 	return []string{"-v", s.caCert + ":/kaniko/ssl/certs/test-git-ca.crt:ro"}
 }
 
-func (s *gitServer) kanikoContext(ref string) string {
-	return "git://" + strings.TrimPrefix(s.https.URL, "https://") + "/repo.git" + ref
+func (s *gitServer) kanikoContext(visibility, ref string) string {
+	return "git://" + strings.TrimPrefix(s.https.URL, "https://") + "/" + visibility + "/repo.git" + ref
 }

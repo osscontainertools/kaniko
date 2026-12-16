@@ -32,7 +32,6 @@ import (
 	"math"
 	"net"
 	"net/http"
-	"net/http/cgi"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
@@ -769,7 +768,7 @@ func testGitBuildcontextHelper(t *testing.T, dockerRef, kanikoRef, imageName str
 	dockerRunFlags = append(dockerRunFlags, ExecutorImage,
 		"-f", dockerfile,
 		"-d", kanikoImage,
-		"-c", gitContexts.kanikoContext(kanikoRef))
+		"-c", gitContexts.kanikoContext("public", kanikoRef))
 
 	kanikoCmd := exec.Command("docker", dockerRunFlags...)
 
@@ -839,7 +838,7 @@ func TestGitBuildcontextSubPath(t *testing.T) {
 		ExecutorImage,
 		"-f", dockerfile,
 		"-d", kanikoImage,
-		"-c", gitContexts.kanikoContext("#refs/heads/main"),
+		"-c", gitContexts.kanikoContext("public", "#refs/heads/main"),
 		"--context-sub-path", filepath.Join(integrationPath, dockerfilesPath),
 	)
 
@@ -855,53 +854,11 @@ func TestGitBuildcontextSubPath(t *testing.T) {
 
 func TestGitBuildcontextAuth(t *testing.T) {
 	t.Parallel()
-	const token = "s3cret"
-
-	git := func(dir string, args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.name=kaniko", "-c", "user.email=kaniko@example.com"}, args...)...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	work, root := t.TempDir(), t.TempDir()
-	err := os.WriteFile(filepath.Join(work, "Dockerfile"), []byte("FROM scratch\nCOPY Dockerfile /\n"), 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	git(work, "init", "-b", "main")
-	git(work, "add", ".")
-	git(work, "commit", "-m", "init")
-	git(root, "clone", "--bare", work, "repo.git")
-
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	backend := &cgi.Handler{
-		Path: gitPath,
-		Args: []string{"http-backend"},
-		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"},
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		user, pass, _ := r.BasicAuth()
-		if (user != token || pass != "") && (user != "oauth2" || pass != token) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		backend.ServeHTTP(w, r)
-	}))
-	t.Cleanup(server.Close)
-
 	secrets := t.TempDir()
-	err = os.WriteFile(filepath.Join(secrets, "token"), []byte(token+"\n"), 0o600)
+	err := os.WriteFile(filepath.Join(secrets, "token"), []byte(gitServerToken+"\n"), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	context := "git://" + strings.TrimPrefix(server.URL, "http://") + "/repo.git#refs/heads/main"
 
 	tests := []struct {
 		name    string
@@ -914,13 +871,17 @@ func TestGitBuildcontextAuth(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			dockerRunFlags := []string{"run", "--net=host", "-v", secrets + ":/secrets:ro", "-e", "GIT_PULL_METHOD=http"}
+			dockerRunFlags := []string{"run", "--net=host", "-v", secrets + ":/secrets:ro"}
+			dockerRunFlags = append(dockerRunFlags, gitContexts.kanikoFlags()...)
 			for _, e := range tc.env {
 				dockerRunFlags = append(dockerRunFlags, "-e", e)
 			}
 			dockerRunFlags = addCoverageFlags(dockerRunFlags)
 			dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
-			dockerRunFlags = append(dockerRunFlags, ExecutorImage, "-f", "Dockerfile", "-c", context, "--no-push")
+			dockerRunFlags = append(dockerRunFlags, ExecutorImage,
+				"-f", filepath.Join(integrationPath, dockerfilesPath, "Dockerfile_test_healthcheck"),
+				"-c", gitContexts.kanikoContext("private", "#refs/heads/main"),
+				"--no-push")
 			out, err := RunCommandWithoutTest(exec.Command("docker", dockerRunFlags...))
 			if tc.succeed && err != nil {
 				t.Errorf("build failed: %v\n%s", err, out)
