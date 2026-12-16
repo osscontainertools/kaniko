@@ -1,6 +1,6 @@
 ARG IMAGE_REPO
 
-# mz1713: from v1.27.6 through v1.29.3, RUN and ENV are missing from the image config when
+# mz1713: since v1.27.6, RUN and ENV are missing from the image config when
 # the base labels its config application/octet-stream.
 FROM ${IMAGE_REPO}test-issue-mz1713-base:latest
 RUN echo mz1713 > /hello
