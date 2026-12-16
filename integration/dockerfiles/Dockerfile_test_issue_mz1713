@@ -1,0 +1,8 @@
+ARG IMAGE_REPO
+
+# mz1713: the base config is a valid image config but its descriptor claims
+# application/octet-stream. Kaniko must still mutate the config when it appends
+# the RUN layer and the ENV, or the pushed manifest and config disagree.
+FROM ${IMAGE_REPO}test-issue-mz1713-base:latest
+RUN echo mz1713 > /hello
+ENV MZ1713=fixed

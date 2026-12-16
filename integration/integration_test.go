@@ -203,6 +203,11 @@ func buildRequiredImages() error {
 		return err
 	}
 
+	err = pushOctetStreamConfigBaseImage(config.busyboxBaseImage, config.mz1713BaseImage)
+	if err != nil {
+		return err
+	}
+
 	err = pushRehistoriedImage(config.busyboxBaseImage, config.mz1469BaseImage, func([]v1.History) []v1.History {
 		return nil
 	})
@@ -529,6 +534,39 @@ func pushExtractionBaseImage(baseRef, imageRef string) error {
 	}
 	if err := remote.Write(dst, img, remote.WithAuthFromKeychain(authn.DefaultKeychain)); err != nil {
 		return fmt.Errorf("pushing extraction base image to %s: %v", imageRef, err)
+	}
+	return nil
+}
+
+// pushOctetStreamConfigBaseImage pushes an ordinary image whose config descriptor
+// lies about its media type. The config blob remains a valid image config, which
+// is the shape of tomcat:8.0.36-jre8-alpine in issue mz1713. Mutating such an
+// image with go-containerregistry keeps the config blob instead of updating
+// rootfs.diff_ids and history, producing an unpullable output image.
+func pushOctetStreamConfigBaseImage(baseRef, imageRef string) error {
+	src, err := name.ParseReference(baseRef, name.WeakValidation)
+	if err != nil {
+		return fmt.Errorf("parsing base ref %s: %v", baseRef, err)
+	}
+	base, err := remote.Image(src, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return fmt.Errorf("pulling octet-stream-config base image: %v", err)
+	}
+	man, err := base.Manifest()
+	if err != nil {
+		return fmt.Errorf("reading octet-stream-config base manifest: %v", err)
+	}
+	if len(man.Layers) == 0 {
+		return fmt.Errorf("base %s has no layers", baseRef)
+	}
+
+	img := mutate.ConfigMediaType(base, ggcrtypes.MediaType("application/octet-stream"))
+	dst, err := name.ParseReference(imageRef, name.WeakValidation)
+	if err != nil {
+		return fmt.Errorf("parsing image ref %s: %v", imageRef, err)
+	}
+	if err := remote.Write(dst, img, remote.WithAuthFromKeychain(authn.DefaultKeychain)); err != nil {
+		return fmt.Errorf("pushing octet-stream-config image to %s: %v", imageRef, err)
 	}
 	return nil
 }
@@ -2943,6 +2981,7 @@ func initIntegrationTestConfig() *integrationTestConfig {
 	c.mz1172BaseImage = c.imageRepo + "test-issue-mz1172-base:latest"
 	c.mz1469BaseImage = c.imageRepo + "test-issue-mz1469-base:latest"
 	c.mz1469SurplusBaseImage = c.imageRepo + "test-issue-mz1469-surplus-base:latest"
+	c.mz1713BaseImage = c.imageRepo + "test-issue-mz1713-base:latest"
 	c.mountedSymlinkBaseImage = c.imageRepo + "mounted-symlink-kaniko-base:latest"
 	c.singleManifestBaseImage = c.imageRepo + "single-manifest-base:latest"
 	return &c

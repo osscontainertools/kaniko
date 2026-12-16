@@ -867,6 +867,84 @@ var imageChecks = map[string]func(*testing.T, string){
 			t.Errorf("architecture: got %q, want %q", cfg.Architecture, crossCompileArch)
 		}
 	},
+	"Dockerfile_test_issue_mz1713": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		base, err := getImage(config.mz1713BaseImage)
+		if err != nil {
+			t.Fatalf("getImage %s: %v", config.mz1713BaseImage, err)
+		}
+		built, err := getImage(kanikoImage)
+		if err != nil {
+			t.Fatalf("getImage %s: %v", kanikoImage, err)
+		}
+		baseManifest, err := base.Manifest()
+		if err != nil {
+			t.Fatalf("manifest of %s: %v", config.mz1713BaseImage, err)
+		}
+		builtManifest, err := built.Manifest()
+		if err != nil {
+			t.Fatalf("manifest of %s: %v", kanikoImage, err)
+		}
+		if baseManifest.Config.MediaType != ggcrtypes.MediaType("application/octet-stream") {
+			t.Fatalf("base config media type: got %q, want application/octet-stream", baseManifest.Config.MediaType)
+		}
+		got, want := len(builtManifest.Layers), len(baseManifest.Layers)+1
+		if got != want {
+			t.Errorf("output layers: got %d, want %d", got, want)
+		}
+		if builtManifest.Config.Digest == baseManifest.Config.Digest {
+			t.Error("output config digest is unchanged from the base")
+		}
+		if builtManifest.Config.MediaType != ggcrtypes.DockerConfigJSON && builtManifest.Config.MediaType != ggcrtypes.OCIConfigJSON {
+			t.Errorf("output config media type: got %q, want an image config type", builtManifest.Config.MediaType)
+		}
+
+		baseConfig, err := base.ConfigFile()
+		if err != nil {
+			t.Fatalf("config of %s: %v", config.mz1713BaseImage, err)
+		}
+		builtConfig, err := built.ConfigFile()
+		if err != nil {
+			t.Fatalf("config of %s: %v", kanikoImage, err)
+		}
+		got, want = len(builtConfig.RootFS.DiffIDs), len(builtManifest.Layers)
+		if got != want {
+			t.Errorf("config diff_ids: got %d, want %d", got, want)
+		}
+		if len(builtConfig.History) <= len(baseConfig.History) {
+			t.Errorf("config history: got %d entries, want more than base's %d", len(builtConfig.History), len(baseConfig.History))
+		}
+		env := false
+		for _, entry := range builtConfig.Config.Env {
+			env = env || entry == "MZ1713=fixed"
+		}
+		if !env {
+			t.Errorf("ENV missing from config: %v", builtConfig.Config.Env)
+		}
+		var history strings.Builder
+		for _, entry := range builtConfig.History {
+			history.WriteString(entry.CreatedBy)
+			history.WriteString("\n")
+		}
+		if !strings.Contains(history.String(), "echo mz1713") {
+			t.Errorf("history missing the RUN command: %s", history.String())
+		}
+
+		// containerd rejected the broken image with "layers from manifest don't
+		// match image configuration"; the docker daemon uses the same validation.
+		out, err := exec.Command("docker", "pull", kanikoImage).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker pull %s: %v\n%s", kanikoImage, err, out)
+		}
+		out, err = exec.Command("docker", "run", "--rm", kanikoImage, "cat", "/hello").CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker run %s: %v\n%s", kanikoImage, err, out)
+		}
+		hello := strings.TrimSpace(string(out))
+		if hello != "mz1713" {
+			t.Errorf("/hello: got %q, want mz1713", hello)
+		}
+	},
 }
 
 // The annotations a pushed image carries, on the index if the tag resolves to one and on

@@ -34,6 +34,7 @@ type integrationTestConfig struct {
 	mz1172BaseImage         string
 	mz1469BaseImage         string
 	mz1469SurplusBaseImage  string
+	mz1713BaseImage         string
 	mountedSymlinkBaseImage string
 	singleManifestBaseImage string
 	dockerMajorVersion      int
