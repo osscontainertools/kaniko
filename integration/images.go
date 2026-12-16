@@ -603,16 +603,18 @@ var diffArgsMap = map[string][]string{
 	"TestK8s/test_k8s_with_context_issue-1568":     {"--extra-ignore-layer-length-mismatch"},
 	// We record a directory whose only change is its mtime, e.g. /tmp after a RUN created and
 	// removed a file in it. Buildkit leaves it out of the layer.
-	"TestRun/test_Dockerfile_test_cache_install_oci": {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_meta_arg":          {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_969":         {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_1568":        {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_1837":        {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_2066":        {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_3393":        {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_cg73":        {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_cg188":       {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_run_tmpfs_mnt":     {"--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_meta_arg":      {"--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_969":     {"--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_1568":    {"--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_1837":    {"--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_cg188":   {"--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_run_tmpfs_mnt": {"--extra-ignore-layer-length-mismatch"},
+	// Same as above, and the package IDs apt writes to eipp.log.xz depend on the package index,
+	// which can differ between the two builds' apt-get update.
+	"TestRun/test_Dockerfile_test_cache_install_oci": {"--extra-ignore-files=var/log/apt/eipp.log.xz", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_2066":        {"--extra-ignore-files=var/log/apt/eipp.log.xz", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_3393":        {"--extra-ignore-files=var/log/apt/eipp.log.xz", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_cg73":        {"--extra-ignore-files=var/log/apt/eipp.log.xz", "--extra-ignore-layer-length-mismatch"},
 	// Creating a cache mount target touches the mtime of its parent dirs, so they land in the layer.
 	"TestRun/test_Dockerfile_test_issue_mz1666": {"--extra-ignore-layer-length-mismatch"},
 	// We record a file that COPY or RUN rewrote with identical content and metadata.
