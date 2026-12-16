@@ -27,7 +27,7 @@ require (
 	github.com/google/go-containerregistry v0.22.1
 	github.com/google/subcommands v1.2.0
 	github.com/google/uuid v1.6.0
-	github.com/hashicorp/hcl/v2 v2.25.0
+	github.com/hashicorp/hcl/v2 v2.26.0
 	github.com/klauspost/compress v1.21.0
 	github.com/klauspost/pgzip v1.3.1
 	github.com/minio/highwayhash v1.0.4
