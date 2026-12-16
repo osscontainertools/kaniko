@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -552,7 +553,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 						if hasContext && (!precomputed || !config.FF.SkipCachedStages) {
 							files, err := command.FilesUsedFromContext(&cfg, args)
 							if err != nil {
-								return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context: %w", err)
+								return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context on line %d: %w", s.lines[i], err)
 							}
 							hashedKey, err := populateCompositeKey(command, files, seed.Clone(), args, cfg.Env, fileContext, nil, nil)
 							if err != nil {
@@ -586,7 +587,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 				}
 				files, err := command.FilesUsedFromContext(&cfg, args)
 				if err != nil {
-					return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context: %w", err)
+					return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context on line %d: %w", s.lines[i], err)
 				}
 				layerKey, err = populateCompositeKey(command, files, seed, args, cfg.Env, fileContext, nil, nil)
 				if err != nil {
@@ -663,7 +664,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 	return finalCacheKey, ci, cfg, nil
 }
 
-func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo) (bool, error) {
+func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo) (_ bool, retErr error) {
 	assert.Assert("executor.stagebuilder.config-nonnull", s.cf != nil, "stageBuilder (index %d) has nil config file", s.index)
 	// Unpack file system to root if we need to.
 	shouldUnpack := false
@@ -739,11 +740,11 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	if config.FF.DeferCachePush {
 		cacheGroup = &deferredCachePushes
 	}
-	endCmd := func() {}
+	endCmd := func(error) {}
 	// stop on the way out too: an unended span is never exported
-	defer func() { endCmd() }()
+	defer func() { endCmd(retErr) }()
 	for index, command := range s.cmds {
-		endCmd()
+		endCmd(nil)
 		if command == nil {
 			continue
 		}
@@ -786,7 +787,28 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 
 		cmdTimer, closeCmd := timing.Scope("Command")
-		endCmd = closeCmd
+		endCmd = func(err error) {
+			if err != nil {
+				cmdTimer.SetStatus(codes.Error, err.Error())
+			}
+			closeCmd()
+		}
+
+		logrus.Info(command.String())
+
+		if timing.TracingEnabled() {
+			commandText := command.String()
+			if config.EnvBool(tracing.OmitDockerfileEnv) {
+				commandText = tracing.RedactCommand(commandText)
+			}
+			cmdTimer.SetAttributes(
+				attribute.String("kaniko.command", commandText),
+				attribute.String("kaniko.command.hash", commandHash(s.index, command.String())),
+				attribute.Int("kaniko.instruction.index", index),
+				attribute.Int("kaniko.instruction.line", s.lines[index]),
+				attribute.Int("kaniko.stage", s.index),
+			)
+		}
 
 		independentKey := command.HasIndependentCacheKey()
 		// mz334: cross-stage copies key off the inferred pointer first, their
@@ -854,29 +876,15 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}
 
-		logrus.Info(command.String())
-
-		if timing.TracingEnabled() {
-			commandText := command.String()
-			if config.EnvBool(tracing.OmitDockerfileEnv) {
-				commandText = tracing.RedactCommand(commandText)
-			}
+		if timing.TracingEnabled() && opts.Cache {
+			// a replayed command is a caching variant, and those inherit BaseCommand's
+			// false ShouldCacheOutput, so isCacheCommand is what proves them eligible
 			attrs := []attribute.KeyValue{
-				attribute.String("kaniko.command", commandText),
-				attribute.String("kaniko.command.hash", commandHash(s.index, command.String())),
-				attribute.Int("kaniko.instruction.index", index),
-				attribute.Int("kaniko.instruction.line", s.lines[index]),
-				attribute.Int("kaniko.stage", s.index),
+				attribute.Bool("kaniko.cache.hit", isCacheCommand),
+				attribute.Bool("kaniko.cache.eligible", isCacheCommand || command.ShouldCacheOutput()),
 			}
-			if opts.Cache {
-				// a replayed command is a caching variant, and those inherit BaseCommand's
-				// false ShouldCacheOutput, so isCacheCommand is what proves them eligible
-				attrs = append(attrs,
-					attribute.Bool("kaniko.cache.hit", isCacheCommand),
-					attribute.Bool("kaniko.cache.eligible", isCacheCommand || command.ShouldCacheOutput()))
-				if ck, herr := compositeKey.Hash(); herr == nil {
-					attrs = append(attrs, attribute.String("kaniko.cache.key", ck))
-				}
+			if ck, herr := compositeKey.Hash(); herr == nil {
+				attrs = append(attrs, attribute.String("kaniko.cache.key", ck))
 			}
 			cmdTimer.SetAttributes(attrs...)
 		}
@@ -1057,7 +1065,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}
 	}
-	endCmd()
+	endCmd(nil)
 
 	if !config.FF.DeferCachePush {
 		err := cacheGroup.Wait()
