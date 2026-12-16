@@ -38,7 +38,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
-	"github.com/osscontainertools/kaniko/pkg/executor"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/image/remote"
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -76,6 +75,7 @@ func WarmCache(opts *config.WarmerOptions) error {
 	}
 
 	// if opts.image is empty,we need to parse dockerfilepath to get images list
+	var dockerfileErr error
 	if opts.DockerfilePath != "" {
 		var err error
 		switch {
@@ -91,7 +91,8 @@ func WarmCache(opts *config.WarmerOptions) error {
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("failed to parse Dockerfile: %w", err)
+			logrus.Warnf("failed to parse Dockerfile: %v; continuing with other images", err)
+			dockerfileErr = err
 		}
 	}
 
@@ -113,10 +114,10 @@ func WarmCache(opts *config.WarmerOptions) error {
 			err = werr
 		}
 		if err != nil {
-			return err
+			return errors.Join(dockerfileErr, err)
 		}
 		if opts.Dryrun {
-			return nil
+			return dockerfileErr
 		}
 	}
 
@@ -140,6 +141,9 @@ func WarmCache(opts *config.WarmerOptions) error {
 	}
 
 	var errs []error
+	if dockerfileErr != nil {
+		errs = append(errs, dockerfileErr)
+	}
 	if len(addFailed) > 0 {
 		if len(addFailed) == len(addSources) || config.FF.WarmerFailOnError {
 			errs = append(errs, fmt.Errorf("failed to cache %d/%d ADD source(s): %s", len(addFailed), len(addSources), strings.Join(addFailed, ", ")))
@@ -400,8 +404,9 @@ func DockerfileImages(opts *config.WarmerOptions) ([]WarmImage, []addcache.Sourc
 		RequireDigest:   opts.RequireDigest,
 		Target:          opts.Target,
 		WarmerMode:      true,
+		AddCache:        opts.AddCache,
 	}
-	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(kanikoOpts, stages, metaArgs)
+	kanikoStages, externalImages, deps, err := dockerfile.MakeKanikoStages(kanikoOpts, stages, metaArgs, util.FileContext{})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -423,17 +428,11 @@ func DockerfileImages(opts *config.WarmerOptions) ([]WarmImage, []addcache.Sourc
 	}
 
 	var addSources []addcache.Source
-	if config.FF.CacheAddSources && config.FF.AddChecksum && opts.AddCache {
-		_, _, _, sources, err := executor.CalculateDependencies(kanikoStages, kanikoOpts, util.FileContext{})
-		if err != nil {
-			return nil, nil, fmt.Errorf("resolving ADD sources: %w", err)
-		}
-		for _, source := range sources {
-			if source.Checksum == "" || source.Checksum.Algorithm() != digest.SHA256 {
-				logrus.Infof("Not caching ADD source %s without a sha256 --checksum", source.URL)
-			} else if !slices.ContainsFunc(addSources, func(s addcache.Source) bool { return s.Checksum == source.Checksum }) {
-				addSources = append(addSources, source)
-			}
+	for _, source := range deps.AddSources {
+		if source.Checksum == "" || source.Checksum.Algorithm() != digest.SHA256 {
+			logrus.Infof("Not caching ADD source %s without a sha256 --checksum", source.URL)
+		} else if !slices.ContainsFunc(addSources, func(s addcache.Source) bool { return s.Checksum == source.Checksum }) {
+			addSources = append(addSources, source)
 		}
 	}
 	return images, addSources, nil

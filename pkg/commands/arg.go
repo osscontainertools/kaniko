@@ -22,7 +22,6 @@ import (
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/hint"
-	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
 type ArgCommand struct {
@@ -33,7 +32,7 @@ type ArgCommand struct {
 // ExecuteCommand only needs to add this ARG key/value as seen
 func (r *ArgCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
 	for _, arg := range r.cmd.Args {
-		key, val, err := ParseArg(arg.Key, arg.Value, config.Env, buildArgs)
+		key, val, err := dockerfile.ParseArg(arg.Key, arg.Value, config.Env, buildArgs)
 		if err != nil {
 			return err
 		}
@@ -44,29 +43,6 @@ func (r *ArgCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 		}
 	}
 	return nil
-}
-
-func ParseArg(key string, val *string, env []string, ba *dockerfile.BuildArgs) (string, *string, error) {
-	replacementEnvs := ba.ReplacementEnvs(env)
-	resolvedKey, err := util.ResolveEnvironmentReplacement(key, replacementEnvs, false)
-	if err != nil {
-		return "", nil, err
-	}
-	var resolvedValue *string
-	if val != nil {
-		value, err := util.ResolveEnvironmentReplacement(*val, replacementEnvs, false)
-		if err != nil {
-			return "", nil, err
-		}
-		resolvedValue = &value
-	} else {
-		if value, ok := ba.GetAllAllowed()[resolvedKey]; ok {
-			resolvedValue = &value
-		} else if value, ok := ba.GetAllMeta()[resolvedKey]; ok {
-			resolvedValue = &value
-		}
-	}
-	return resolvedKey, resolvedValue, nil
 }
 
 // String returns some information about the command for the image config history

@@ -81,7 +81,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 
 	var checksum digest.Digest
 	if kConfig.FF.AddChecksum && a.cmd.Checksum != "" {
-		checksum, err = ResolveChecksum(a.cmd.Checksum, srcs, replacementEnvs)
+		checksum, err = dockerfile.ResolveChecksum(a.cmd.Checksum, srcs, replacementEnvs)
 		if err != nil {
 			return err
 		}
@@ -320,38 +320,6 @@ func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, che
 		return err
 	}
 	return os.Chtimes(dest, fi.ModTime(), fi.ModTime())
-}
-
-func RequireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {
-	srcs, _, err := util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
-	if err != nil {
-		return err
-	}
-	if cmd.Checksum != "" {
-		_, err := ResolveChecksum(cmd.Checksum, srcs, replacementEnvs)
-		return err
-	}
-	for _, src := range srcs {
-		if util.IsSrcRemoteFileURL(src) {
-			return fmt.Errorf("--require-add-checksum: ADD %s has no --checksum", src)
-		}
-	}
-	return nil
-}
-
-func ResolveChecksum(raw string, srcs []string, replacementEnvs []string) (digest.Digest, error) {
-	if len(srcs) > 1 {
-		return "", errors.New("checksum can't be specified for multiple sources")
-	}
-	resolved, err := util.ResolveEnvironmentReplacement(raw, replacementEnvs, false)
-	if err != nil {
-		return "", fmt.Errorf("resolving checksum: %w", err)
-	}
-	checksum, err := digest.Parse(resolved)
-	if err != nil {
-		return "", fmt.Errorf("invalid checksum digest format: %w", err)
-	}
-	return checksum, nil
 }
 
 // FilesToSnapshot should return an empty array if still nil; no files were changed
