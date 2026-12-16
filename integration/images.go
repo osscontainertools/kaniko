@@ -609,7 +609,8 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_1837":    {"--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_issue_cg188":   {"--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_run_tmpfs_mnt": {"--extra-ignore-layer-length-mismatch"},
-	// Same as above, and the package IDs apt writes to eipp.log.xz differ between identical installs.
+	// Same as above, and the package IDs apt writes to eipp.log.xz depend on the package index,
+	// which can differ between the two builds' apt-get update.
 	"TestRun/test_Dockerfile_test_cache_install_oci": {"--extra-ignore-files=var/log/apt/eipp.log.xz", "--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_issue_2066":        {"--extra-ignore-files=var/log/apt/eipp.log.xz", "--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_issue_3393":        {"--extra-ignore-files=var/log/apt/eipp.log.xz", "--extra-ignore-layer-length-mismatch"},
