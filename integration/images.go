@@ -499,10 +499,12 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz1567":                1,
 	"Dockerfile_test_verify_layer_digest":         1,
 	"Dockerfile_test_issue_mz1539":                1,
+	"Dockerfile_test_issue_mz1713_artifact":       1,
 }
 
 var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1539":                "could not parse reference",
+	"Dockerfile_test_issue_mz1713_artifact":       "is not an image config",
 	"Dockerfile_test_issue_cg326_1":               "is not allowed: references parent directory",
 	"Dockerfile_test_issue_mz1140":                "must fit a 32 bit id",
 	"Dockerfile_test_issue_mz1564_1":              "invalid whiteout entry",

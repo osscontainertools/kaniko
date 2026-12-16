@@ -54,6 +54,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	ggcrtypes "github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/provenance"
@@ -204,6 +205,11 @@ func buildRequiredImages() error {
 	}
 
 	err = pushOctetStreamConfigBaseImage(config.busyboxBaseImage, config.mz1713BaseImage)
+	if err != nil {
+		return err
+	}
+
+	err = pushOctetStreamConfigBaseImage(config.busyboxBaseImage, config.imageRepo+"test-issue-mz1713-artifact-base:latest", static.NewLayer([]byte("artifact"), ggcrtypes.DockerLayer))
 	if err != nil {
 		return err
 	}
@@ -538,7 +544,7 @@ func pushExtractionBaseImage(baseRef, imageRef string) error {
 	return nil
 }
 
-func pushOctetStreamConfigBaseImage(baseRef, imageRef string) error {
+func pushOctetStreamConfigBaseImage(baseRef, imageRef string, unlistedLayers ...v1.Layer) error {
 	src, err := name.ParseReference(baseRef, name.WeakValidation)
 	if err != nil {
 		return fmt.Errorf("parsing base ref %s: %v", baseRef, err)
@@ -555,7 +561,10 @@ func pushOctetStreamConfigBaseImage(baseRef, imageRef string) error {
 		return fmt.Errorf("base %s has no layers", baseRef)
 	}
 
-	img := mutate.ConfigMediaType(base, ggcrtypes.MediaType("application/octet-stream"))
+	img, err := mutate.AppendLayers(mutate.ConfigMediaType(base, ggcrtypes.MediaType("application/octet-stream")), unlistedLayers...)
+	if err != nil {
+		return fmt.Errorf("appending to octet-stream-config image: %v", err)
+	}
 	dst, err := name.ParseReference(imageRef, name.WeakValidation)
 	if err != nil {
 		return fmt.Errorf("parsing image ref %s: %v", imageRef, err)

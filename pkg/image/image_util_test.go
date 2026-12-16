@@ -22,9 +22,6 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
-	"github.com/google/go-containerregistry/pkg/v1/mutate"
-	"github.com/google/go-containerregistry/pkg/v1/static"
-	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/linter"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
@@ -122,53 +119,6 @@ func Test_ScratchImageFromMirror(t *testing.T) {
 	})
 	expected := empty.Image
 	testutil.CheckErrorAndDeepEqual(t, false, err, expected, actual)
-}
-
-func Test_WithImageConfigType(t *testing.T) {
-	octetStream := types.MediaType("application/octet-stream")
-	for _, tc := range []struct {
-		name     string
-		manifest types.MediaType
-		layer    types.MediaType
-		want     types.MediaType
-	}{
-		{"docker", types.DockerManifestSchema2, types.DockerLayer, types.DockerConfigJSON},
-		{"oci", types.OCIManifestSchema1, types.OCILayer, types.OCIConfigJSON},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			base, err := mutate.AppendLayers(mutate.MediaType(empty.Image, tc.manifest), static.NewLayer([]byte("base"), tc.layer))
-			testutil.CheckError(t, false, err)
-			img, err := WithImageConfigType(mutate.ConfigMediaType(base, octetStream))
-			testutil.CheckError(t, false, err)
-			img, err = mutate.Append(img, mutate.Addendum{
-				Layer:   static.NewLayer([]byte("added"), tc.layer),
-				History: v1.History{CreatedBy: "RUN test"},
-			})
-			testutil.CheckError(t, false, err)
-
-			man, err := img.Manifest()
-			testutil.CheckError(t, false, err)
-			testutil.CheckDeepEqual(t, tc.want, man.Config.MediaType)
-			cfg, err := img.ConfigFile()
-			testutil.CheckError(t, false, err)
-			testutil.CheckDeepEqual(t, 2, len(man.Layers))
-			testutil.CheckDeepEqual(t, 2, len(cfg.RootFS.DiffIDs))
-			testutil.CheckDeepEqual(t, "RUN test", cfg.History[len(cfg.History)-1].CreatedBy)
-		})
-	}
-	t.Run("standard type is unchanged", func(t *testing.T) {
-		img, err := WithImageConfigType(empty.Image)
-		testutil.CheckError(t, false, err)
-		if img != empty.Image {
-			t.Error("image was changed")
-		}
-	})
-	t.Run("artifact is rejected", func(t *testing.T) {
-		artifact, err := mutate.AppendLayers(mutate.ConfigMediaType(empty.Image, octetStream), static.NewLayer([]byte("chart"), types.OCILayer))
-		testutil.CheckError(t, false, err)
-		_, err = WithImageConfigType(artifact)
-		testutil.CheckError(t, true, err)
-	})
 }
 
 // parse parses the contents of a Dockerfile and returns a list of commands
