@@ -1626,7 +1626,50 @@ func CopyFileOrSymlink(src string, destDir string, root string) error {
 // CopyPaths persists paths from srcRoot to dstRoot for cross-stage COPY --from.
 // One pass over all paths, so hardlinks spanning them are linked, not duplicated.
 func CopyPaths(srcRoot, dstRoot string, paths []string) error {
+	seen := map[string]bool{}
 	var files []string
+	add := func(file string) {
+		if file == "" || file == "." || seen[file] {
+			return
+		}
+		if HasFilepathPrefix(filepath.Join(srcRoot, file), config.KanikoDir, false) {
+			return
+		}
+		seen[file] = true
+		files = append(files, file)
+	}
+	// Preserve ancestor directory metadata so parents kept by --parents survive.
+	ancestorSeen := map[string]bool{}
+	for _, p := range paths {
+		for dir := filepath.Dir(p); dir != "." && dir != "/" && dir != ""; dir = filepath.Dir(dir) {
+			if ancestorSeen[dir] {
+				continue
+			}
+			ancestorSeen[dir] = true
+			srcDir := filepath.Join(srcRoot, dir)
+			fi, err := os.Lstat(srcDir)
+			if err != nil {
+				if os.IsNotExist(err) {
+					continue
+				}
+				return err
+			}
+			if !fi.IsDir() {
+				continue
+			}
+			dstDir := filepath.Join(dstRoot, dir)
+			owner := DetermineTargetFileOwnership(fi, nil)
+			if err := MkdirAllWithPermissions(dstDir, fi.Mode().Perm(), owner, false); err != nil {
+				return err
+			}
+			if err := os.Chmod(dstDir, fi.Mode().Perm()); err != nil {
+				return err
+			}
+			if err := CopyTimestamps(fi, dstDir); err != nil {
+				return err
+			}
+		}
+	}
 	for _, p := range paths {
 		if config.FF.ConfineCopySource {
 			err := CheckSource(filepath.Join(srcRoot, p), FileContext{AllowedPath: config.KanikoInterStageDepsDir})
@@ -1639,14 +1682,31 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 			return fmt.Errorf("copying %s: %w", p, err)
 		}
 		for _, f := range relative {
-			file := filepath.Join(p, f)
-			if !HasFilepathPrefix(filepath.Join(srcRoot, file), config.KanikoDir, false) {
-				files = append(files, file)
-			}
+			add(filepath.Join(p, f))
 		}
 	}
+	// copy ancestors before descendants
+	slices.Sort(files)
 	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false)
-	return err
+	if err != nil {
+		return err
+	}
+	// Restore ancestor dir metadata; copyDirInner may recreate parents with leaf modes.
+	for dir := range ancestorSeen {
+		srcDir := filepath.Join(srcRoot, dir)
+		fi, serr := os.Lstat(srcDir)
+		if serr != nil || !fi.IsDir() {
+			continue
+		}
+		dstDir := filepath.Join(dstRoot, dir)
+		if _, serr := os.Lstat(dstDir); serr != nil {
+			continue
+		}
+		owner := DetermineTargetFileOwnership(fi, nil)
+		_ = os.Chmod(dstDir, fi.Mode().Perm())
+		_ = os.Chown(dstDir, int(owner.UID), int(owner.GID))
+	}
+	return nil
 }
 
 // CopyOwnership copies the file or directory ownership recursively at src to dest

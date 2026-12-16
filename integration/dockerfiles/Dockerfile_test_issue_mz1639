@@ -1,0 +1,17 @@
+# mz1639: COPY --parents creates the kept parent directories as 0755.
+# Breaks on main with FF_KANIKO_COPY_PARENTS=1. The directories that --parents keeps
+# come from the source and should keep their source permissions, but kaniko creates
+# them with the default 0755 instead.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS tree
+RUN mkdir -p /d0/sub && \
+    chmod 775 /d0 && chmod 751 /d0/sub && \
+    echo hi > /d0/sub/f2
+
+FROM ${IMAGE_REPO}busybox
+COPY --from=tree --parents /d0/sub /p1/
+COPY --from=tree --parents /d0/sub/f2 /p2/
+RUN test "$(stat -c '%a' /p1/d0)" = "775" && \
+    test "$(stat -c '%a' /p1/d0/sub)" = "751" && \
+    test "$(stat -c '%a' /p2/d0)" = "775" && \
+    test "$(stat -c '%a' /p2/d0/sub)" = "751"
