@@ -931,8 +931,6 @@ var imageChecks = map[string]func(*testing.T, string){
 			t.Errorf("history missing the RUN command: %s", history.String())
 		}
 
-		// containerd rejected the broken image with "layers from manifest don't
-		// match image configuration"; the docker daemon uses the same validation.
 		out, err := exec.Command("docker", "pull", kanikoImage).CombinedOutput()
 		if err != nil {
 			t.Fatalf("docker pull %s: %v\n%s", kanikoImage, err, out)

@@ -312,8 +312,7 @@ func (n *noAnnotationsImage) Digest() (v1.Hash, error) {
 	return partial.Digest(n)
 }
 
-// WithImageConfigType labels the config of a base image as an image config. ggcr drops diff IDs,
-// history and config changes when the config descriptor carries any other media type.
+// ggcr drops diff IDs, history and config changes when the config descriptor is not labelled as an image config.
 func WithImageConfigType(img v1.Image) (v1.Image, error) {
 	man, err := img.Manifest()
 	if err != nil {
@@ -325,7 +324,7 @@ func WithImageConfigType(img v1.Image) (v1.Image, error) {
 	}
 	cfg, err := img.ConfigFile()
 	if err != nil {
-		return nil, fmt.Errorf("base image config with media type %q is not an image config: %w", mt, err)
+		return nil, fmt.Errorf("reading base image config with media type %q: %w", mt, err)
 	}
 	if len(cfg.RootFS.DiffIDs) != len(man.Layers) {
 		return nil, fmt.Errorf("base image config with media type %q is not an image config: it lists %d layers, the manifest %d", mt, len(cfg.RootFS.DiffIDs), len(man.Layers))

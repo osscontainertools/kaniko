@@ -538,11 +538,6 @@ func pushExtractionBaseImage(baseRef, imageRef string) error {
 	return nil
 }
 
-// pushOctetStreamConfigBaseImage pushes an ordinary image whose config descriptor
-// lies about its media type. The config blob remains a valid image config, which
-// is the shape of tomcat:8.0.36-jre8-alpine in issue mz1713. Mutating such an
-// image with go-containerregistry keeps the config blob instead of updating
-// rootfs.diff_ids and history, producing an unpullable output image.
 func pushOctetStreamConfigBaseImage(baseRef, imageRef string) error {
 	src, err := name.ParseReference(baseRef, name.WeakValidation)
 	if err != nil {
@@ -565,7 +560,8 @@ func pushOctetStreamConfigBaseImage(baseRef, imageRef string) error {
 	if err != nil {
 		return fmt.Errorf("parsing image ref %s: %v", imageRef, err)
 	}
-	if err := remote.Write(dst, img, remote.WithAuthFromKeychain(authn.DefaultKeychain)); err != nil {
+	err = remote.Write(dst, img, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
 		return fmt.Errorf("pushing octet-stream-config image to %s: %v", imageRef, err)
 	}
 	return nil
