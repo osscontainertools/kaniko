@@ -608,11 +608,12 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_969":         {"--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_issue_1568":        {"--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_issue_1837":        {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_2066":        {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_3393":        {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_cg73":        {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_issue_cg188":       {"--extra-ignore-layer-length-mismatch"},
-	"TestRun/test_Dockerfile_test_run_tmpfs_mnt":     {"--extra-ignore-layer-length-mismatch"},
+	// The package IDs apt writes to eipp.log.xz differ between identical installs.
+	"TestRun/test_Dockerfile_test_issue_2066":    {"--extra-ignore-files=var/log/apt/eipp.log.xz", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_3393":    {"--extra-ignore-files=var/log/apt/eipp.log.xz", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_cg73":    {"--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_cg188":   {"--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_run_tmpfs_mnt": {"--extra-ignore-layer-length-mismatch"},
 	// Creating a cache mount target touches the mtime of its parent dirs, so they land in the layer.
 	"TestRun/test_Dockerfile_test_issue_mz1666": {"--extra-ignore-layer-length-mismatch"},
 	// We record a file that COPY or RUN rewrote with identical content and metadata.
