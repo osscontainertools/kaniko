@@ -768,7 +768,7 @@ func testGitBuildcontextHelper(t *testing.T, dockerRef, kanikoRef, imageName str
 	dockerRunFlags = append(dockerRunFlags, ExecutorImage,
 		"-f", dockerfile,
 		"-d", kanikoImage,
-		"-c", gitContexts.kanikoContext(kanikoRef))
+		"-c", gitContexts.kanikoContext("public", kanikoRef))
 
 	kanikoCmd := exec.Command("docker", dockerRunFlags...)
 
@@ -838,7 +838,7 @@ func TestGitBuildcontextSubPath(t *testing.T) {
 		ExecutorImage,
 		"-f", dockerfile,
 		"-d", kanikoImage,
-		"-c", gitContexts.kanikoContext("#refs/heads/main"),
+		"-c", gitContexts.kanikoContext("public", "#refs/heads/main"),
 		"--context-sub-path", filepath.Join(integrationPath, dockerfilesPath),
 	)
 
@@ -850,6 +850,47 @@ func TestGitBuildcontextSubPath(t *testing.T) {
 	}
 
 	diffoci(t, dockerImage, kanikoImage, "--semantic", "--extra-ignore-file-content")
+}
+
+func TestGitBuildcontextAuth(t *testing.T) {
+	t.Parallel()
+	secrets := t.TempDir()
+	err := os.WriteFile(filepath.Join(secrets, "token"), []byte(gitServerToken+"\n"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		env     []string
+		succeed bool
+	}{
+		{name: "token file", env: []string{"GIT_TOKEN_FILE=/secrets/token"}, succeed: true},
+		{name: "password file", env: []string{"GIT_USERNAME=oauth2", "GIT_PASSWORD_FILE=/secrets/token"}, succeed: true},
+		{name: "no credentials"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			dockerRunFlags := []string{"run", "--net=host", "-v", secrets + ":/secrets:ro"}
+			dockerRunFlags = append(dockerRunFlags, gitContexts.kanikoFlags()...)
+			for _, e := range tc.env {
+				dockerRunFlags = append(dockerRunFlags, "-e", e)
+			}
+			dockerRunFlags = addCoverageFlags(dockerRunFlags)
+			dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
+			dockerRunFlags = append(dockerRunFlags, ExecutorImage,
+				"-f", filepath.Join(integrationPath, dockerfilesPath, "Dockerfile_test_healthcheck"),
+				"-c", gitContexts.kanikoContext("private", "#refs/heads/main"),
+				"--no-push")
+			out, err := RunCommandWithoutTest(exec.Command("docker", dockerRunFlags...))
+			if tc.succeed && err != nil {
+				t.Errorf("build failed: %v\n%s", err, out)
+			}
+			if !tc.succeed && err == nil {
+				t.Errorf("build succeeded without credentials:\n%s", out)
+			}
+		})
+	}
 }
 
 func TestBuildViaRegistryMirrors(t *testing.T) {

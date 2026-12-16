@@ -21,6 +21,7 @@ package buildcontext
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 
@@ -33,6 +34,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/go-git/go-git/v5/storage/filesystem"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
+	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
 
@@ -55,11 +57,15 @@ type Git struct {
 // UnpackTarFromBuildContext will provide the directory where Git Repository is Cloned
 func (g *Git) UnpackTarFromBuildContext() (string, error) {
 	directory := kConfig.BuildContextDir
+	auth, err := getGitAuth()
+	if err != nil {
+		return directory, err
+	}
 	parts := strings.Split(g.context, "#")
 	url := GitURL(g.context)
 	options := git.CloneOptions{
 		URL:               url,
-		Auth:              getGitAuth(),
+		Auth:              auth,
 		Progress:          os.Stdout,
 		SingleBranch:      g.opts.GitSingleBranch,
 		Depth:             g.opts.GitDepth,
@@ -93,7 +99,7 @@ func (g *Git) UnpackTarFromBuildContext() (string, error) {
 	}
 
 	if branch := g.opts.GitBranch; branch != "" {
-		ref, err := getGitReferenceName(directory, url, branch)
+		ref, err := getGitReferenceName(directory, url, branch, auth)
 		if err != nil {
 			return directory, err
 		}
@@ -109,7 +115,7 @@ func (g *Git) UnpackTarFromBuildContext() (string, error) {
 	if fetchRef != "" {
 		err = r.Fetch(&git.FetchOptions{
 			RemoteName: "origin",
-			Auth:       getGitAuth(),
+			Auth:       auth,
 			RefSpecs:   []config.RefSpec{config.RefSpec(fetchRef + ":" + fetchRef)},
 		})
 		if err != nil && !errors.Is(err, git.NoErrAlreadyUpToDate) {
@@ -150,7 +156,7 @@ func (g *Git) UnpackTarFromBuildContext() (string, error) {
 	return directory, nil
 }
 
-func getGitReferenceName(directory string, url string, branch string) (plumbing.ReferenceName, error) {
+func getGitReferenceName(directory string, url string, branch string, auth transport.AuthMethod) (plumbing.ReferenceName, error) {
 	remote := git.NewRemote(
 		filesystem.NewStorage(
 			osfs.New(directory),
@@ -162,7 +168,7 @@ func getGitReferenceName(directory string, url string, branch string) (plumbing.
 	)
 
 	refs, err := remote.List(&git.ListOptions{
-		Auth: getGitAuth(),
+		Auth: auth,
 	})
 	if err != nil {
 		return plumbing.HEAD, err
@@ -195,19 +201,46 @@ func getRecurseSubmodules(v bool) git.SubmoduleRescursivity {
 	return git.NoRecurseSubmodules
 }
 
-func getGitAuth() transport.AuthMethod {
+func envOrFile(key string) (string, error) {
+	value := os.Getenv(key)
+	path := os.Getenv(key + "_FILE")
+	switch {
+	case path == "":
+		return value, nil
+	case value != "":
+		return "", fmt.Errorf("%s and %s_FILE are mutually exclusive", key, key)
+	}
+	contents, err := fs.ReadFile(util.FSys, path)
+	if err != nil {
+		return "", fmt.Errorf("reading %s_FILE: %w", key, err)
+	}
+	value = strings.TrimSpace(string(contents))
+	if value == "" {
+		return "", fmt.Errorf("%s_FILE %s is empty", key, path)
+	}
+	return value, nil
+}
+
+func getGitAuth() (transport.AuthMethod, error) {
 	username := os.Getenv(gitAuthUsernameEnvKey)
-	password := os.Getenv(gitAuthPasswordEnvKey)
-	token := os.Getenv(gitAuthTokenEnvKey)
+	token, err := envOrFile(gitAuthTokenEnvKey)
+	if err != nil {
+		return nil, err
+	}
+	var password string
 	if token != "" {
 		username = token
-		password = ""
+	} else {
+		password, err = envOrFile(gitAuthPasswordEnvKey)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if username != "" || password != "" {
 		return &http.BasicAuth{
 			Username: username,
 			Password: password,
-		}
+		}, nil
 	}
-	return nil
+	return nil, nil
 }

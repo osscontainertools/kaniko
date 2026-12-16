@@ -264,6 +264,24 @@ environment variable `GIT_TOKEN`.
 You can also pass `GIT_USERNAME` and `GIT_PASSWORD` (password being the token)
 if you want to be explicit about the username.
 
+To read either secret from a file instead, for example a mounted Kubernetes
+Secret or a file written by Vault Agent, set `GIT_TOKEN_FILE` or
+`GIT_PASSWORD_FILE` to its path. Each is mutually exclusive with its plain
+variable.
+
+```yaml
+env:
+  - name: GIT_TOKEN_FILE
+    value: /var/run/secrets/git/token
+volumeMounts:
+  - name: git-token
+    mountPath: /var/run/secrets/git
+    readOnly: true
+```
+
+Mount the file outside the build context, otherwise `COPY` can copy it into the
+image. `RUN` instructions can read it.
+
 ### Using Standard Input
 
 If running kaniko and using Standard Input build context, you will need to add
