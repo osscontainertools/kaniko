@@ -84,41 +84,32 @@ func RetrieveSourceImageInternal(baseName, platform string, baseImageStoredLocal
 		logrus.Info("No base image, nothing to extract")
 		return EmptyBaseImage, nil
 	}
-	var img v1.Image
-	var err error
+	// Next, check if the base image of the current stage is built from a previous stage
+	// If so, retrieve the image from the stored OCI layout
+	if baseImageStoredLocally {
+		return retrieveOciImage(baseImageIndex)
+	}
 
-	// Next, choose between the stored stage, the local cache, and the registry.
-	switch {
-	case baseImageStoredLocally:
-		img, err = retrieveOciImage(baseImageIndex)
-	case opts.Cache && opts.CacheDir != "":
-		cached, cacheErr := cachedImage(opts, currentBaseName, platform)
-		switch {
-		case cacheErr != nil:
+	// Finally, check if local caching is enabled
+	// If so, look in the local cache before trying the remote registry
+	if opts.Cache && opts.CacheDir != "" {
+		cachedImage, err := cachedImage(opts, currentBaseName, platform)
+		if err != nil {
 			switch {
-			case cache.IsNotFound(cacheErr):
+			case cache.IsNotFound(err):
 				logrus.Debugf("Image %v not found in cache", currentBaseName)
-			case cache.IsExpired(cacheErr):
+			case cache.IsExpired(err):
 				logrus.Debugf("Image %v found in cache but was expired", currentBaseName)
 			default:
-				logrus.Errorf("Error while retrieving image from cache: %v %v", currentBaseName, cacheErr)
+				logrus.Errorf("Error while retrieving image from cache: %v %v", currentBaseName, err)
 			}
-		case cached != nil:
-			img = cached
+		} else if cachedImage != nil {
+			return cachedImage, nil
 		}
-		if img == nil {
-			img, err = RetrieveRemoteImage(currentBaseName, opts.RegistryOptions, platform)
-		}
-	default:
-		img, err = RetrieveRemoteImage(currentBaseName, opts.RegistryOptions, platform)
 	}
-	if err != nil {
-		return nil, err
-	}
-	if img == nil {
-		return nil, nil
-	}
-	return NormalizeConfigMediaType(img)
+
+	// Otherwise, initialize image as usual
+	return RetrieveRemoteImage(currentBaseName, opts.RegistryOptions, platform)
 }
 
 func ociImage(index int) (v1.Image, error) {

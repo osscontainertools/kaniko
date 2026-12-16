@@ -44,36 +44,6 @@ var dockerfile = `
 	ARG file
 	COPY --from=second /foo $file`
 
-func Test_StandardImageWithMislabelledConfigMediaType(t *testing.T) {
-	stages, err := parse(dockerfile)
-	testutil.CheckError(t, false, err)
-	original := RetrieveRemoteImage
-	defer func() { RetrieveRemoteImage = original }()
-	RetrieveRemoteImage = func(_ string, _ config.RegistryOptions, _ string) (v1.Image, error) {
-		return imageWithOctetStreamConfig(t, types.DockerManifestSchema2), nil
-	}
-
-	actual, err := RetrieveSourceImage(config.KanikoStage{
-		Name:     stages[0].Name,
-		BaseName: stages[0].BaseName,
-		Commands: stages[0].Commands,
-	}, &config.KanikoOptions{})
-	testutil.CheckError(t, false, err)
-	man, err := actual.Manifest()
-	testutil.CheckError(t, false, err)
-	testutil.CheckDeepEqual(t, types.DockerConfigJSON, man.Config.MediaType)
-
-	// The regression: appending to a normalized base must update the config
-	// rootfs and history, not republish the original config blob.
-	layer := static.NewLayer([]byte("added"), types.DockerLayer)
-	mutated, err := mutate.Append(actual, mutate.Addendum{Layer: layer, History: v1.History{CreatedBy: "RUN test"}})
-	testutil.CheckError(t, false, err)
-	cfg, err := mutated.ConfigFile()
-	testutil.CheckError(t, false, err)
-	testutil.CheckDeepEqual(t, 2, len(cfg.RootFS.DiffIDs))
-	testutil.CheckDeepEqual(t, "RUN test", cfg.History[len(cfg.History)-1].CreatedBy)
-}
-
 func Test_StandardImage(t *testing.T) {
 	stages, err := parse(dockerfile)
 	if err != nil {
@@ -84,7 +54,7 @@ func Test_StandardImage(t *testing.T) {
 		RetrieveRemoteImage = original
 	}()
 	mock := func(_ string, _ config.RegistryOptions, _ string) (v1.Image, error) {
-		return empty.Image, nil
+		return nil, nil
 	}
 	RetrieveRemoteImage = mock
 	s := stages[0]
@@ -93,10 +63,7 @@ func Test_StandardImage(t *testing.T) {
 		BaseName: s.BaseName,
 		Commands: s.Commands,
 	}, &config.KanikoOptions{})
-	testutil.CheckError(t, false, err)
-	if actual != empty.Image {
-		t.Errorf("expected the empty base image unchanged, got %T", actual)
-	}
+	testutil.CheckErrorAndDeepEqual(t, false, err, nil, actual)
 }
 
 func Test_ScratchImage(t *testing.T) {
@@ -110,10 +77,8 @@ func Test_ScratchImage(t *testing.T) {
 		BaseName: s.BaseName,
 		Commands: s.Commands,
 	}, &config.KanikoOptions{})
-	testutil.CheckError(t, false, err)
-	if actual != empty.Image {
-		t.Errorf("expected the empty base image unchanged, got %T", actual)
-	}
+	expected := empty.Image
+	testutil.CheckErrorAndDeepEqual(t, false, err, expected, actual)
 }
 
 func Test_OciImage(t *testing.T) {
@@ -126,7 +91,7 @@ func Test_OciImage(t *testing.T) {
 		retrieveOciImage = original
 	}()
 	mock := func(_ int) (v1.Image, error) {
-		return empty.Image, nil
+		return nil, nil
 	}
 	retrieveOciImage = mock
 	s := stages[2]
@@ -137,10 +102,7 @@ func Test_OciImage(t *testing.T) {
 		BaseImageStoredLocally: true,
 		BaseImageIndex:         0,
 	}, &config.KanikoOptions{})
-	testutil.CheckError(t, false, err)
-	if actual != empty.Image {
-		t.Errorf("expected the empty base image unchanged, got %T", actual)
-	}
+	testutil.CheckErrorAndDeepEqual(t, false, err, nil, actual)
 }
 
 func Test_ScratchImageFromMirror(t *testing.T) {
@@ -158,10 +120,55 @@ func Test_ScratchImageFromMirror(t *testing.T) {
 			RegistryMirrors: []string{"mirror.gcr.io"},
 		},
 	})
-	testutil.CheckError(t, false, err)
-	if actual != empty.Image {
-		t.Errorf("expected the empty base image unchanged, got %T", actual)
+	expected := empty.Image
+	testutil.CheckErrorAndDeepEqual(t, false, err, expected, actual)
+}
+
+func Test_WithImageConfigType(t *testing.T) {
+	octetStream := types.MediaType("application/octet-stream")
+	for _, tc := range []struct {
+		name     string
+		manifest types.MediaType
+		layer    types.MediaType
+		want     types.MediaType
+	}{
+		{"docker", types.DockerManifestSchema2, types.DockerLayer, types.DockerConfigJSON},
+		{"oci", types.OCIManifestSchema1, types.OCILayer, types.OCIConfigJSON},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base, err := mutate.AppendLayers(mutate.MediaType(empty.Image, tc.manifest), static.NewLayer([]byte("base"), tc.layer))
+			testutil.CheckError(t, false, err)
+			img, err := WithImageConfigType(mutate.ConfigMediaType(base, octetStream))
+			testutil.CheckError(t, false, err)
+			img, err = mutate.Append(img, mutate.Addendum{
+				Layer:   static.NewLayer([]byte("added"), tc.layer),
+				History: v1.History{CreatedBy: "RUN test"},
+			})
+			testutil.CheckError(t, false, err)
+
+			man, err := img.Manifest()
+			testutil.CheckError(t, false, err)
+			testutil.CheckDeepEqual(t, tc.want, man.Config.MediaType)
+			cfg, err := img.ConfigFile()
+			testutil.CheckError(t, false, err)
+			testutil.CheckDeepEqual(t, 2, len(man.Layers))
+			testutil.CheckDeepEqual(t, 2, len(cfg.RootFS.DiffIDs))
+			testutil.CheckDeepEqual(t, "RUN test", cfg.History[len(cfg.History)-1].CreatedBy)
+		})
 	}
+	t.Run("standard type is unchanged", func(t *testing.T) {
+		img, err := WithImageConfigType(empty.Image)
+		testutil.CheckError(t, false, err)
+		if img != empty.Image {
+			t.Error("image was changed")
+		}
+	})
+	t.Run("artifact is rejected", func(t *testing.T) {
+		artifact, err := mutate.AppendLayers(mutate.ConfigMediaType(empty.Image, octetStream), static.NewLayer([]byte("chart"), types.OCILayer))
+		testutil.CheckError(t, false, err)
+		_, err = WithImageConfigType(artifact)
+		testutil.CheckError(t, true, err)
+	})
 }
 
 // parse parses the contents of a Dockerfile and returns a list of commands

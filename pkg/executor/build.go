@@ -1952,7 +1952,10 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 					return nil, fmt.Errorf("precompute: failed to get baseImage: %w", err)
 				}
 			}
-			baseImage = image_util.WithoutAnnotations(baseImage)
+			baseImage, err = image_util.WithImageConfigType(image_util.WithoutAnnotations(baseImage))
+			if err != nil {
+				return nil, fmt.Errorf("precompute: %w", err)
+			}
 			args := baseArgs
 			if stage.BaseImageStoredLocally {
 				args = stageArgs[stage.BaseImageIndex]
@@ -2206,7 +2209,10 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if err != nil {
 			return nil, fmt.Errorf("failed to get baseImage: %w", err)
 		}
-		baseImage = image_util.WithoutAnnotations(baseImage)
+		baseImage, err = image_util.WithImageConfigType(image_util.WithoutAnnotations(baseImage))
+		if err != nil {
+			return nil, err
+		}
 		if config.FF.AlignHistory {
 			baseImage, err = image_util.AlignHistory(baseImage)
 			if err != nil {
