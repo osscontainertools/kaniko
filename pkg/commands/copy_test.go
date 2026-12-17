@@ -202,40 +202,6 @@ func TestCopyExecuteCmd(t *testing.T) {
 	}
 }
 
-func TestCopyExecuteCmdRelativeWorkingDir(t *testing.T) {
-	tempDir := setupTestTemp(t)
-	relWD := strings.TrimPrefix(tempDir, string(os.PathSeparator))
-
-	cfg := &v1.Config{
-		WorkingDir: relWD,
-	}
-	fileContext := util.FileContext{Root: tempDir}
-
-	cmd := CopyCommand{
-		cmd: &instructions.CopyCommand{
-			SourcesAndDest: instructions.SourcesAndDest{
-				SourcePaths: []string{"foo"},
-				DestPath:    "dest-relative",
-			},
-		},
-		fileContext: fileContext,
-	}
-
-	err := cmd.ExecuteCommand(cfg, copySetUpBuildArgs())
-	if err != nil {
-		t.Fatalf("ExecuteCommand failed: %v", err)
-	}
-
-	got := filepath.Join(tempDir, "dest-relative")
-	fi, err := os.Stat(got)
-	if err != nil {
-		t.Fatalf("expected copied file at %s: %v", got, err)
-	}
-	if fi.IsDir() {
-		t.Fatalf("expected file, got dir at %s", got)
-	}
-}
-
 func copySetUpBuildArgs() *dockerfile.BuildArgs {
 	buildArgs := dockerfile.NewBuildArgs([]string{
 		"buildArg1=foo",

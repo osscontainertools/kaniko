@@ -630,8 +630,6 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_scratch": {"--extra-ignore-layer-length-mismatch"},
 	// The base image's WorkingDir is relative. We resolve WORKDIR sub to /relwd/sub, buildkit to /sub.
 	"TestRun/test_Dockerfile_test_issue_mz725": {"--extra-ignore-layer-length-mismatch"},
-	// The base image's WorkingDir is relative. We resolve COPY dest to /relwd/..., buildkit to /...
-	"TestRun/test_Dockerfile_test_issue_mz1645": {"--extra-ignore-layer-length-mismatch"},
 }
 
 // output check to do when building with kaniko

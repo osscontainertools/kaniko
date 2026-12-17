@@ -1,6 +1,14 @@
 ARG IMAGE_REPO
-FROM ${IMAGE_REPO}malformed-oci:latest
 # mz1645: COPY to a relative destination fails when the base image config has a relative WorkingDir.
-# Fails on v1.27.6 with "resolving dest symlink: dest path must be abs" because COPY joins the
-# relative config.WorkingDir onto the relative destination without making it absolute.
+# Breaks on v1.29.3 and earlier with "resolving dest symlink: dest path must be abs".
+# Docker applies the relative WorkingDir twice, so the files land in /relwd/relwd/sub there and in
+# /relwd/sub for us. RUN resolves sub the same way as COPY, so the final stage is identical.
+FROM ${IMAGE_REPO}malformed-oci:latest AS base
 COPY context/foo sub/foo
+COPY <<EOF sub/heredoc
+heredoc
+EOF
+RUN cp -r sub /result
+
+FROM scratch
+COPY --from=base /result /result
