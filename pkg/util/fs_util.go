@@ -1668,6 +1668,10 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 		if err != nil {
 			return fmt.Errorf("copying %s: %w", p, err)
 		}
+		err = CopyParentDirs(srcRoot, dstRoot, p, nil, mode.Set{})
+		if err != nil {
+			return fmt.Errorf("copying parent dirs of %s: %w", p, err)
+		}
 		for _, f := range relative {
 			file := filepath.Join(p, f)
 			if !HasFilepathPrefix(filepath.Join(srcRoot, file), config.KanikoDir, false) {
@@ -1677,6 +1681,47 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 	}
 	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false)
 	return err
+}
+
+func CopyParentDirs(srcRoot, dstRoot, path string, owner *Owner, chmod mode.Set) error {
+	var dirPerm []os.FileMode
+	if config.FF.CopyChmodOnImplicitDirs {
+		dirPerm = append(dirPerm, chmod.Apply(0o755))
+	}
+	err := createParentDirectory(filepath.Join(dstRoot, filepath.Base(path)), owner, dirPerm...)
+	if err != nil {
+		return err
+	}
+	dir := ""
+	for name := range strings.SplitSeq(strings.Trim(path, "/"), "/") {
+		dir = filepath.Join(dir, name)
+		fi, err := os.Lstat(filepath.Join(srcRoot, dir))
+		if err != nil {
+			return err
+		}
+		if !fi.IsDir() {
+			return nil
+		}
+		dst := filepath.Join(dstRoot, dir)
+		// a directory that already exists gets the source mode but keeps its owner
+		err = os.Mkdir(dst, fi.Mode())
+		switch {
+		case err == nil:
+			dirOwner := DetermineTargetFileOwnership(fi, owner)
+			err = os.Chown(dst, int(dirOwner.UID), int(dirOwner.GID))
+			if err != nil {
+				return err
+			}
+		case !os.IsExist(err):
+			return err
+		}
+		// mkdir applies the umask and ignores setgid
+		err = os.Chmod(dst, chmod.Apply(fi.Mode()))
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CopyOwnership copies the file or directory ownership recursively at src to dest

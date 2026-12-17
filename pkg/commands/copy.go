@@ -153,6 +153,17 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 		}
 
+		if kConfig.FF.CopyParents && c.cmd.Parents && kept[i] != "" && !c.fileContext.ExcludesFile(fullPath) && !util.CheckIgnoreList(destPath) {
+			// no match if a symlink inside the kept path was resolved
+			destRoot, ok := strings.CutSuffix(destPath, kept[i])
+			if ok {
+				err = util.CopyParentDirs(strings.TrimSuffix(filepath.Clean(fullPath), kept[i]), destRoot, kept[i], owner, chmod)
+				if err != nil {
+					return fmt.Errorf("copying parent dirs: %w", err)
+				}
+			}
+		}
+
 		if fi.IsDir() {
 			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
 			if err != nil {

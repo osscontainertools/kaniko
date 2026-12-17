@@ -1,0 +1,18 @@
+# mz1639: COPY --parents creates the kept parent directories as root-owned 0755.
+# Breaks on 725f8d292 with FF_KANIKO_COPY_PARENTS=1.
+# The kept directories come from the source, so they keep its mode and owner.
+# A directory that already exists gets the mode but keeps its own owner.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS tree
+RUN mkdir -p /d0/sub /sticky /setgid && \
+    echo hi > /d0/sub/f2 && echo hi > /sticky/f && echo hi > /setgid/f && \
+    chown 1234:1234 /d0 && chmod 775 /d0 && chmod 751 /d0/sub && \
+    chmod 1777 /sticky && chmod 2775 /setgid
+
+FROM ${IMAGE_REPO}busybox
+RUN mkdir -p /exist/d0 && chmod 700 /exist/d0 && chown 77:77 /exist/d0
+COPY --from=tree --parents /d0/sub /dir/
+COPY --from=tree --parents /d0/sub/f2 /file/
+COPY --from=tree --parents /d0/sub/f2 /exist/
+COPY --from=tree --parents /sticky/f /setgid/f /special/
+COPY --from=tree --parents --chown=65534:65534 /d0/sub/f2 /chown/new/
