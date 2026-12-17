@@ -312,17 +312,42 @@ func (n *noAnnotationsImage) Digest() (v1.Hash, error) {
 	return partial.Digest(n)
 }
 
+// ggcr drops diff IDs, history and config changes when the config descriptor is not labelled as an image config.
+func WithImageConfigType(img v1.Image) (v1.Image, error) {
+	man, err := img.Manifest()
+	if err != nil {
+		return nil, err
+	}
+	mt := man.Config.MediaType
+	if mt == types.DockerConfigJSON || mt == types.OCIConfigJSON {
+		return img, nil
+	}
+	cfg, err := img.ConfigFile()
+	if err != nil {
+		return nil, fmt.Errorf("reading base image config with media type %q: %w", mt, err)
+	}
+	if len(cfg.RootFS.DiffIDs) != len(man.Layers) {
+		return nil, fmt.Errorf("base image config with media type %q is not an image config: it lists %d layers, the manifest %d", mt, len(cfg.RootFS.DiffIDs), len(man.Layers))
+	}
+	configMT := configMediaType(mediaTypeVendor(man.MediaType))
+	logrus.Warnf("Base image config has media type %q, treating it as %q", mt, configMT)
+	return mutate.ConfigMediaType(img, configMT), nil
+}
+
+func configMediaType(vendor string) types.MediaType {
+	if vendor == types.OCIVendorPrefix {
+		return types.OCIConfigJSON
+	}
+	return types.DockerConfigJSON
+}
+
 func WithMediaType(img v1.Image, manifestMT types.MediaType) (v1.Image, error) {
 	vendor := mediaTypeVendor(manifestMT)
-	configMT := types.DockerConfigJSON
-	if vendor == types.OCIVendorPrefix {
-		configMT = types.OCIConfigJSON
-	}
 	relabeled, err := relabelLayers(img, vendor)
 	if err != nil {
 		return nil, err
 	}
-	return mutate.ConfigMediaType(mutate.MediaType(relabeled, manifestMT), configMT), nil
+	return mutate.ConfigMediaType(mutate.MediaType(relabeled, manifestMT), configMediaType(vendor)), nil
 }
 
 func relabelLayers(img v1.Image, vendor string) (v1.Image, error) {

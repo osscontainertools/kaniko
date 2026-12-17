@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+
+# mz1713: since v1.27.6, a base labelled application/octet-stream whose config does not
+# list all its layers builds an image that cannot be pulled.
+FROM ${IMAGE_REPO}test-issue-mz1713-artifact-base:latest
+RUN echo mz1713 > /hello

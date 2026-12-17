@@ -54,6 +54,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/empty"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/static"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	ggcrtypes "github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/provenance"
@@ -71,6 +72,126 @@ const (
 	integrationPath = "integration"
 	dockerfilesPath = "dockerfiles"
 )
+
+// can be removed once buildkit releases this fix
+// https://github.com/moby/buildkit/issues/6712
+var imageChecks = map[string]func(*testing.T, string){
+	"Dockerfile_test_issue_mz334": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		// inspect reads the daemon, the build only pushed to the registry
+		out, err := exec.Command("docker", "pull", kanikoImage).CombinedOutput()
+		if err != nil {
+			t.Errorf("docker pull: %v %s", err, out)
+			return
+		}
+		out, err = exec.Command("docker", "inspect", "--format", `{{index .Config.Labels "from"}}`, kanikoImage).Output()
+		if err != nil {
+			t.Errorf("docker inspect: %v", err)
+			return
+		}
+		// final stage is based on first; if second's LABEL mutated first's shared map the value is "second"
+		if got, want := strings.TrimSpace(string(out)), "first"; got != want {
+			t.Errorf("final stage label 'from': got %q, want %q (shallow-copy corruption from second stage)", got, want)
+		}
+	},
+	"Dockerfile_test_issue_mz1559_scratch": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		ref, err := name.ParseReference(kanikoImage, name.WeakValidation)
+		if err != nil {
+			t.Errorf("parse %s: %v", kanikoImage, err)
+			return
+		}
+		img, err := remote.Image(ref)
+		if err != nil {
+			t.Errorf("fetch %s: %v", kanikoImage, err)
+			return
+		}
+		cfg, err := img.ConfigFile()
+		if err != nil {
+			t.Errorf("config of %s: %v", kanikoImage, err)
+			return
+		}
+		if cfg.Architecture != crossCompileArch {
+			t.Errorf("architecture: got %q, want %q", cfg.Architecture, crossCompileArch)
+		}
+	},
+	"Dockerfile_test_issue_mz1713": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		base, err := getImage(config.mz1713BaseImage)
+		if err != nil {
+			t.Fatalf("getImage %s: %v", config.mz1713BaseImage, err)
+		}
+		built, err := getImage(kanikoImage)
+		if err != nil {
+			t.Fatalf("getImage %s: %v", kanikoImage, err)
+		}
+		baseManifest, err := base.Manifest()
+		if err != nil {
+			t.Fatalf("manifest of %s: %v", config.mz1713BaseImage, err)
+		}
+		builtManifest, err := built.Manifest()
+		if err != nil {
+			t.Fatalf("manifest of %s: %v", kanikoImage, err)
+		}
+		if baseManifest.Config.MediaType != ggcrtypes.MediaType("application/octet-stream") {
+			t.Fatalf("base config media type: got %q, want application/octet-stream", baseManifest.Config.MediaType)
+		}
+		got, want := len(builtManifest.Layers), len(baseManifest.Layers)+1
+		if got != want {
+			t.Errorf("output layers: got %d, want %d", got, want)
+		}
+		if builtManifest.Config.Digest == baseManifest.Config.Digest {
+			t.Error("output config digest is unchanged from the base")
+		}
+		if builtManifest.Config.MediaType != ggcrtypes.DockerConfigJSON && builtManifest.Config.MediaType != ggcrtypes.OCIConfigJSON {
+			t.Errorf("output config media type: got %q, want an image config type", builtManifest.Config.MediaType)
+		}
+
+		baseConfig, err := base.ConfigFile()
+		if err != nil {
+			t.Fatalf("config of %s: %v", config.mz1713BaseImage, err)
+		}
+		builtConfig, err := built.ConfigFile()
+		if err != nil {
+			t.Fatalf("config of %s: %v", kanikoImage, err)
+		}
+		got, want = len(builtConfig.RootFS.DiffIDs), len(builtManifest.Layers)
+		if got != want {
+			t.Errorf("config diff_ids: got %d, want %d", got, want)
+		}
+		if len(builtConfig.History) <= len(baseConfig.History) {
+			t.Errorf("config history: got %d entries, want more than base's %d", len(builtConfig.History), len(baseConfig.History))
+		}
+		env := false
+		for _, entry := range builtConfig.Config.Env {
+			env = env || entry == "MZ1713=fixed"
+		}
+		if !env {
+			t.Errorf("ENV missing from config: %v", builtConfig.Config.Env)
+		}
+		var history strings.Builder
+		for _, entry := range builtConfig.History {
+			history.WriteString(entry.CreatedBy)
+			history.WriteString("\n")
+		}
+		if !strings.Contains(history.String(), "echo mz1713") {
+			t.Errorf("history missing the RUN command: %s", history.String())
+		}
+
+		out, err := exec.Command("docker", "pull", kanikoImage).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker pull %s: %v\n%s", kanikoImage, err, out)
+		}
+		out, err = exec.Command("docker", "run", "--rm", kanikoImage, "cat", "/hello").CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker run %s: %v\n%s", kanikoImage, err, out)
+		}
+		hello := strings.TrimSpace(string(out))
+		if hello != "mz1713" {
+			t.Errorf("/hello: got %q, want mz1713", hello)
+		}
+	},
+}
 
 func getDockerMajorVersion() int {
 	out, err := exec.Command("docker", "version", "--format", "{{.Server.Version}}").Output()
@@ -199,6 +320,16 @@ func buildRequiredImages() error {
 	}
 
 	err = pushMixedMediaTypeImage(config.busyboxBaseImage, config.mixedMediaTypeImage)
+	if err != nil {
+		return err
+	}
+
+	err = pushOctetStreamConfigBaseImage(config.busyboxBaseImage, config.mz1713BaseImage)
+	if err != nil {
+		return err
+	}
+
+	err = pushOctetStreamConfigBaseImage(config.busyboxBaseImage, config.imageRepo+"test-issue-mz1713-artifact-base:latest", static.NewLayer([]byte("artifact"), ggcrtypes.DockerLayer))
 	if err != nil {
 		return err
 	}
@@ -529,6 +660,38 @@ func pushExtractionBaseImage(baseRef, imageRef string) error {
 	}
 	if err := remote.Write(dst, img, remote.WithAuthFromKeychain(authn.DefaultKeychain)); err != nil {
 		return fmt.Errorf("pushing extraction base image to %s: %v", imageRef, err)
+	}
+	return nil
+}
+
+func pushOctetStreamConfigBaseImage(baseRef, imageRef string, unlistedLayers ...v1.Layer) error {
+	src, err := name.ParseReference(baseRef, name.WeakValidation)
+	if err != nil {
+		return fmt.Errorf("parsing base ref %s: %v", baseRef, err)
+	}
+	base, err := remote.Image(src, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return fmt.Errorf("pulling octet-stream-config base image: %v", err)
+	}
+	man, err := base.Manifest()
+	if err != nil {
+		return fmt.Errorf("reading octet-stream-config base manifest: %v", err)
+	}
+	if len(man.Layers) == 0 {
+		return fmt.Errorf("base %s has no layers", baseRef)
+	}
+
+	img, err := mutate.AppendLayers(mutate.ConfigMediaType(base, ggcrtypes.MediaType("application/octet-stream")), unlistedLayers...)
+	if err != nil {
+		return fmt.Errorf("appending to octet-stream-config image: %v", err)
+	}
+	dst, err := name.ParseReference(imageRef, name.WeakValidation)
+	if err != nil {
+		return fmt.Errorf("parsing image ref %s: %v", imageRef, err)
+	}
+	err = remote.Write(dst, img, remote.WithAuthFromKeychain(authn.DefaultKeychain))
+	if err != nil {
+		return fmt.Errorf("pushing octet-stream-config image to %s: %v", imageRef, err)
 	}
 	return nil
 }
@@ -2984,6 +3147,7 @@ func initIntegrationTestConfig() *integrationTestConfig {
 	c.mz1172BaseImage = c.imageRepo + "test-issue-mz1172-base:latest"
 	c.mz1469BaseImage = c.imageRepo + "test-issue-mz1469-base:latest"
 	c.mz1469SurplusBaseImage = c.imageRepo + "test-issue-mz1469-surplus-base:latest"
+	c.mz1713BaseImage = c.imageRepo + "test-issue-mz1713-base:latest"
 	c.mountedSymlinkBaseImage = c.imageRepo + "mounted-symlink-kaniko-base:latest"
 	c.singleManifestBaseImage = c.imageRepo + "single-manifest-base:latest"
 	return &c

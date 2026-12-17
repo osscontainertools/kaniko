@@ -33,9 +33,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/remote"
 	ggcrtypes "github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/provenance"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
@@ -498,10 +496,12 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz1567":                1,
 	"Dockerfile_test_verify_layer_digest":         1,
 	"Dockerfile_test_issue_mz1539":                1,
+	"Dockerfile_test_issue_mz1713_artifact":       1,
 }
 
 var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1539":                "could not parse reference",
+	"Dockerfile_test_issue_mz1713_artifact":       "is not an image config",
 	"Dockerfile_test_issue_cg326_1":               "is not allowed: references parent directory",
 	"Dockerfile_test_issue_mz1140":                "must fit a 32 bit id",
 	"Dockerfile_test_issue_mz1564_1":              "invalid whiteout entry",
@@ -825,50 +825,6 @@ var cacheHitOutputChecks = map[string]func(string, []byte) error{
 	},
 }
 
-// can be removed once buildkit releases this fix
-// https://github.com/moby/buildkit/issues/6712
-var imageChecks = map[string]func(*testing.T, string){
-	"Dockerfile_test_issue_mz334": func(t *testing.T, kanikoImage string) {
-		t.Helper()
-		// inspect reads the daemon, the build only pushed to the registry
-		out, err := exec.Command("docker", "pull", kanikoImage).CombinedOutput()
-		if err != nil {
-			t.Errorf("docker pull: %v %s", err, out)
-			return
-		}
-		out, err = exec.Command("docker", "inspect", "--format", `{{index .Config.Labels "from"}}`, kanikoImage).Output()
-		if err != nil {
-			t.Errorf("docker inspect: %v", err)
-			return
-		}
-		// final stage is based on first; if second's LABEL mutated first's shared map the value is "second"
-		if got, want := strings.TrimSpace(string(out)), "first"; got != want {
-			t.Errorf("final stage label 'from': got %q, want %q (shallow-copy corruption from second stage)", got, want)
-		}
-	},
-	"Dockerfile_test_issue_mz1559_scratch": func(t *testing.T, kanikoImage string) {
-		t.Helper()
-		ref, err := name.ParseReference(kanikoImage, name.WeakValidation)
-		if err != nil {
-			t.Errorf("parse %s: %v", kanikoImage, err)
-			return
-		}
-		img, err := remote.Image(ref)
-		if err != nil {
-			t.Errorf("fetch %s: %v", kanikoImage, err)
-			return
-		}
-		cfg, err := img.ConfigFile()
-		if err != nil {
-			t.Errorf("config of %s: %v", kanikoImage, err)
-			return
-		}
-		if cfg.Architecture != crossCompileArch {
-			t.Errorf("architecture: got %q, want %q", cfg.Architecture, crossCompileArch)
-		}
-	},
-}
-
 // The annotations a pushed image carries, on the index if the tag resolves to one and on
 // the image manifests. "" asserts the key is unset, {present} that it is set,
 // {git.revision} is the commit of this checkout and {base.digest} the digest of the image
@@ -993,6 +949,7 @@ var expectedWarnings = map[string]string{
 	// mz1007: the test disables FF_KANIKO_SHARED_BASE_CACHE, which the flag registry warns about.
 	"Dockerfile_test_issue_mz1007": "feature flags explicitly disabled, please create an issue for your use-case: FF_KANIKO_SHARED_BASE_CACHE",
 	"Dockerfile_test_issue_mz1427": "resuming blob",
+	"Dockerfile_test_issue_mz1713": "Base image config has media type",
 	// mz991: the repro needs a MAINTAINER, which the buildkit linter warns about.
 	// With FF_KANIKO_MAINTAINER off kaniko warns a second time when it skips it.
 	"Dockerfile_test_issue_mz991": "is deprecated",
