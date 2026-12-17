@@ -1626,50 +1626,7 @@ func CopyFileOrSymlink(src string, destDir string, root string) error {
 // CopyPaths persists paths from srcRoot to dstRoot for cross-stage COPY --from.
 // One pass over all paths, so hardlinks spanning them are linked, not duplicated.
 func CopyPaths(srcRoot, dstRoot string, paths []string) error {
-	seen := map[string]bool{}
 	var files []string
-	add := func(file string) {
-		if file == "" || file == "." || seen[file] {
-			return
-		}
-		if HasFilepathPrefix(filepath.Join(srcRoot, file), config.KanikoDir, false) {
-			return
-		}
-		seen[file] = true
-		files = append(files, file)
-	}
-	// Preserve ancestor directory metadata so parents kept by --parents survive.
-	ancestorSeen := map[string]bool{}
-	for _, p := range paths {
-		for dir := filepath.Dir(p); dir != "." && dir != "/" && dir != ""; dir = filepath.Dir(dir) {
-			if ancestorSeen[dir] {
-				continue
-			}
-			ancestorSeen[dir] = true
-			srcDir := filepath.Join(srcRoot, dir)
-			fi, err := os.Lstat(srcDir)
-			if err != nil {
-				if os.IsNotExist(err) {
-					continue
-				}
-				return err
-			}
-			if !fi.IsDir() {
-				continue
-			}
-			dstDir := filepath.Join(dstRoot, dir)
-			owner := DetermineTargetFileOwnership(fi, nil)
-			if err := MkdirAllWithPermissions(dstDir, fi.Mode().Perm(), owner, false); err != nil {
-				return err
-			}
-			if err := os.Chmod(dstDir, fi.Mode().Perm()); err != nil {
-				return err
-			}
-			if err := CopyTimestamps(fi, dstDir); err != nil {
-				return err
-			}
-		}
-	}
 	for _, p := range paths {
 		if config.FF.ConfineCopySource {
 			err := CheckSource(filepath.Join(srcRoot, p), FileContext{AllowedPath: config.KanikoInterStageDepsDir})
@@ -1681,30 +1638,58 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 		if err != nil {
 			return fmt.Errorf("copying %s: %w", p, err)
 		}
+		err = CopyParentDirs(srcRoot, dstRoot, p, nil, mode.Set{})
+		if err != nil {
+			return fmt.Errorf("copying parent dirs of %s: %w", p, err)
+		}
 		for _, f := range relative {
-			add(filepath.Join(p, f))
+			file := filepath.Join(p, f)
+			if !HasFilepathPrefix(filepath.Join(srcRoot, file), config.KanikoDir, false) {
+				files = append(files, file)
+			}
 		}
 	}
-	// copy ancestors before descendants
-	slices.Sort(files)
 	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false)
+	return err
+}
+
+func CopyParentDirs(srcRoot, dstRoot, path string, owner *Owner, chmod mode.Set) error {
+	var dirPerm []os.FileMode
+	if config.FF.CopyChmodOnImplicitDirs {
+		dirPerm = append(dirPerm, chmod.Apply(0o755))
+	}
+	err := createParentDirectory(filepath.Join(dstRoot, filepath.Base(path)), owner, dirPerm...)
 	if err != nil {
 		return err
 	}
-	// Restore ancestor dir metadata; copyDirInner may recreate parents with leaf modes.
-	for dir := range ancestorSeen {
-		srcDir := filepath.Join(srcRoot, dir)
-		fi, serr := os.Lstat(srcDir)
-		if serr != nil || !fi.IsDir() {
-			continue
+	dir := ""
+	for name := range strings.SplitSeq(strings.Trim(path, "/"), "/") {
+		dir = filepath.Join(dir, name)
+		fi, err := os.Lstat(filepath.Join(srcRoot, dir))
+		if err != nil {
+			return err
 		}
-		dstDir := filepath.Join(dstRoot, dir)
-		if _, serr := os.Lstat(dstDir); serr != nil {
-			continue
+		if !fi.IsDir() {
+			return nil
 		}
-		owner := DetermineTargetFileOwnership(fi, nil)
-		_ = os.Chmod(dstDir, fi.Mode().Perm())
-		_ = os.Chown(dstDir, int(owner.UID), int(owner.GID))
+		dst := filepath.Join(dstRoot, dir)
+		// a directory that already exists gets the source mode but keeps its owner
+		err = os.Mkdir(dst, fi.Mode())
+		switch {
+		case err == nil:
+			dirOwner := DetermineTargetFileOwnership(fi, owner)
+			err = os.Chown(dst, int(dirOwner.UID), int(dirOwner.GID))
+			if err != nil {
+				return err
+			}
+		case !os.IsExist(err):
+			return err
+		}
+		// mkdir applies the umask and ignores setgid
+		err = os.Chmod(dst, chmod.Apply(fi.Mode()))
+		if err != nil {
+			return err
+		}
 	}
 	return nil
 }

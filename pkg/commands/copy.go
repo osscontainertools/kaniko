@@ -132,9 +132,6 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 				destPath = filepath.Join(cwd, destPath)
 			}
 			excludePrefix = kept[i]
-			if err := ensureKeptSourceDirs(src, kept[i], fullPath, dest, cwd, c.fileContext, owner, fi.IsDir(), useDefaultChmod); err != nil {
-				return fmt.Errorf("creating parent dirs: %w", err)
-			}
 		} else {
 			destPath, err = util.DestinationFilepath(fullPath, dest, cwd)
 			if err != nil {
@@ -153,6 +150,17 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			destPath, err = resolveIfSymlink(destPath)
 			if err != nil {
 				return fmt.Errorf("resolving dest symlink: %w", err)
+			}
+		}
+
+		if kConfig.FF.CopyParents && c.cmd.Parents && kept[i] != "" && !c.fileContext.ExcludesFile(fullPath) && !util.CheckIgnoreList(destPath) {
+			// no match if a symlink inside the kept path was resolved
+			destRoot, ok := strings.CutSuffix(destPath, kept[i])
+			if ok {
+				err = util.CopyParentDirs(strings.TrimSuffix(filepath.Clean(fullPath), kept[i]), destRoot, kept[i], owner, chmod)
+				if err != nil {
+					return fmt.Errorf("copying parent dirs: %w", err)
+				}
 			}
 		}
 
@@ -495,71 +503,6 @@ func resolveIfSymlink(destPath string) (string, error) {
 	}
 
 	return filepath.Clean(newPath), nil
-}
-
-// ensureKeptSourceDirs recreates the directory components kept by --parents with
-// their source permissions and ownership. createParentDirectory/CopyDir would
-// otherwise create these preserved dirs with a default 0755.
-func ensureKeptSourceDirs(src, kept, fullPath, dest, cwd string, fileContext util.FileContext, owner *util.Owner, srcIsDir, useDefaultChmod bool) error {
-	destRoot := dest
-	if !filepath.IsAbs(destRoot) {
-		destRoot = filepath.Join(cwd, destRoot)
-	}
-	// src ends with kept (ParentsSources joins base+include for the non-glob case
-	// and joins rel+file for the glob case).
-	srcPrefix := src[:len(src)-len(kept)]
-
-	targets := []string{filepath.Dir(kept)}
-	// The matched directory itself is also a kept source dir. Only force its
-	// source mode in the default-chmod case; explicit --chmod keeps current
-	// CopyDir behavior for the copied entry itself.
-	if srcIsDir && useDefaultChmod {
-		targets = append(targets, kept)
-	}
-	// Ensure the destination root exists, but do not give it source-kept perms.
-	if err := os.MkdirAll(destRoot, 0o755); err != nil {
-		return err
-	}
-	for _, target := range targets {
-		target = filepath.Clean(target)
-		if target == "." || target == "/" {
-			continue
-		}
-		cur := ""
-		for part := range strings.SplitSeq(target, string(os.PathSeparator)) {
-			if part == "" || part == "." {
-				continue
-			}
-			cur = filepath.Join(cur, part)
-			srcDir := filepath.Join(fileContext.Root, filepath.Join(srcPrefix, cur))
-			fi, err := os.Lstat(srcDir)
-			if err != nil {
-				return err
-			}
-			if !fi.IsDir() {
-				// Preserve source-dir permissions only for actual directories.
-				continue
-			}
-			dstDir := filepath.Join(destRoot, cur)
-			dirOwner := util.DetermineTargetFileOwnership(fi, owner)
-			if _, err := os.Lstat(dstDir); os.IsNotExist(err) {
-				if err := os.MkdirAll(dstDir, fi.Mode().Perm()); err != nil {
-					return err
-				}
-			} else if err != nil {
-				return err
-			}
-			// Enforce source mode/ownership for kept parent dirs.
-			if err := os.Chmod(dstDir, fi.Mode().Perm()); err != nil {
-				return err
-			}
-			if err := os.Chown(dstDir, int(dirOwner.UID), int(dirOwner.GID)); err != nil {
-				return err
-			}
-		}
-	}
-	_ = fullPath
-	return nil
 }
 
 func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string) ([]string, []string, string, error) {
