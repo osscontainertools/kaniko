@@ -1,0 +1,9 @@
+# mz1644: a context mounted at a path with a space is wiped between stages.
+# Breaks on v1.28.6 and earlier.
+# /proc/self/mountinfo escapes the mount point /ctx dir as /ctx\040dir, so
+# kaniko adds the escaped form to its ignore list and never matches the real
+# path. The cleanup after stage 0 then tries to unlink the read-only context.
+FROM alpine AS a
+RUN echo a > /a
+FROM alpine
+COPY --from=a /a /a
