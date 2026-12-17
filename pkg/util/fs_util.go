@@ -30,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -750,6 +751,31 @@ func checkIgnoreListRoot(root string) bool {
 	return CheckIgnoreList(root)
 }
 
+// mountinfo fields are octal-escaped: \040 is a space, \011 a tab, \012 a
+// newline and \134 a backslash.
+func unescapeMountinfoField(s string) string {
+	if !strings.ContainsRune(s, '\\') {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+3 < len(s) {
+			v, err := strconv.ParseUint(s[i+1:i+4], 8, 8)
+			if err != nil {
+				// not an escape, keep the backslash
+				b.WriteByte(s[i])
+				continue
+			}
+			b.WriteByte(byte(v))
+			i += 3
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
 // Get ignorelist from roots of mounted files
 // Each line of /proc/self/mountinfo is in the form:
 // 36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3 /dev/root rw,errors=continue
@@ -778,10 +804,14 @@ func DetectFilesystemIgnoreList(path string) error {
 			}
 			continue
 		}
-		if lineArr[4] != config.RootDir {
-			logrus.Tracef("Adding ignore list entry %s from line: %s", lineArr[4], line)
+		mountPoint := lineArr[4]
+		if config.FF.UnescapeMountPaths {
+			mountPoint = unescapeMountinfoField(mountPoint)
+		}
+		if mountPoint != config.RootDir {
+			logrus.Tracef("Adding ignore list entry %s from line: %s", mountPoint, line)
 			AddToIgnoreList(IgnoreListEntry{
-				Path:            lineArr[4],
+				Path:            mountPoint,
 				PrefixMatchOnly: false,
 			})
 		}

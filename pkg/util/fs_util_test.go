@@ -75,6 +75,22 @@ func Test_DetectFilesystemSkiplist(t *testing.T) {
 	testutil.CheckErrorAndDeepEqual(t, false, err, expectedSkiplist, actualSkiplist)
 }
 
+func Test_unescapeMountinfoField(t *testing.T) {
+	for in, want := range map[string]string{
+		`/ctx`:         "/ctx",
+		`/ctx\040dir`:  "/ctx dir",
+		`/a\011b\012c`: "/a\tb\nc",
+		`/ctx\134x`:    `/ctx\x`,
+		`/a\134040`:    `/a\040`,
+		`/a\04`:        `/a\04`,
+	} {
+		got := unescapeMountinfoField(in)
+		if got != want {
+			t.Errorf("unescapeMountinfoField(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func Test_AddToIgnoreList(t *testing.T) {
 	t.Cleanup(func() {
 		ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)

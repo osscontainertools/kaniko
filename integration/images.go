@@ -287,6 +287,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=1",
 	"FF_KANIKO_SNAPSHOT_VOLUMES=1",
 	"FF_KANIKO_STRICT_WHITEOUTS=1",
+	"FF_KANIKO_UNESCAPE_MOUNT_PATHS=1",
 	"FF_KANIKO_UNPACK_XZ=1",
 	"FF_KANIKO_UNPACK_ZSTD=1",
 	"FF_KANIKO_UNTAR_SKIP_ROOT=1",
@@ -464,6 +465,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1480":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1565":                      {"-c", "/ctx[1]"},
 	"Dockerfile_test_issue_cg574":                       {"-c", `/vol[1]/ctx\x`},
+	"Dockerfile_test_issue_mz1644":                      {"-c", "/ctx dir"},
 	"Dockerfile_test_registry_map_path_prefix":          {"--registry-map=localhost:5000=localhost:5000/mirror.example.com", "--skip-default-registry-fallback"},
 }
 
@@ -1553,6 +1555,9 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 	},
 	"Dockerfile_test_issue_cg574": func(ctx string) []string {
 		return []string{"-v", ctx + `:/vol[1]/ctx\x:ro`}
+	},
+	"Dockerfile_test_issue_mz1644": func(ctx string) []string {
+		return []string{"-v", ctx + ":/ctx dir:ro"}
 	},
 	"Dockerfile_test_mounted_symlink_kaniko": func(ctx string) []string {
 		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/lib.so:ro"}

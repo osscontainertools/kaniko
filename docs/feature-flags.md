@@ -56,6 +56,7 @@ FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
+FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
 FF_KANIKO_UNPACK_XZ=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
 FF_KANIKO_WARMER_EXECUTOR_PARITY=true
@@ -710,6 +711,14 @@ Currently no plans to activate.
 
 `COPY --from=<image>` and `RUN --mount=from=<image>` ignore the whiteouts in the image's layers, so files deleted in a later layer are still there. A layer entry named `.wh.`, `.wh..` or `.wh...` removes the directory that holds it or that directory's parent.
 Set this flag to `true` to apply the whiteouts and to fail the extraction on such an entry.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_UNESCAPE_MOUNT_PATHS`
+
+A multi-stage build deletes the files in a volume mounted at a path with a space, such as `/ctx dir`, or fails with `read-only file system` if the volume is read-only.
+Set this flag to `true` to leave such volumes untouched and keep their files out of the image.
+For a path with a backslash or glob characters, also set `FF_KANIKO_LITERAL_PATH_PREFIX=true`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
