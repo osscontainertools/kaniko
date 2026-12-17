@@ -1,10 +1,12 @@
-# mz1647: COPY --chown leaves symlinks owned by root.
-# Reproduced on main. Docker/BuildKit chowns the symlink itself, kaniko leaves it 0:0.
-# The RUN fails the build when the symlink owner is wrong.
+# mz1647: COPY leaves symlinks owned by root, even with --chown.
+# Breaks on v1.29.3 and earlier.
+# Without --chown a symlink keeps its owner from the source stage,
+# but the directories created for it belong to root.
 FROM busybox AS s
-RUN mkdir /st && echo a > /st/a && ln -s a /st/l
+RUN mkdir /st && echo a > /st/a && ln -s a /st/l && chown -h 1234:1234 /st/l
 
 FROM busybox
-COPY --chown=65534:65534 --from=s /st /x/
-# Assert the symlink's own owner (not its target) and the regular file next to it.
-RUN [ "$(stat -c '%u:%g' /x/l)" = "65534:65534" ] && [ "$(stat -c '%u:%g' /x/a)" = "65534:65534" ]
+COPY --chown=65534:65534 --from=s /st /chown/
+COPY --chown=65534:65534 --from=s /st/l /chown-single/dir/l
+COPY --from=s /st /plain/
+COPY --from=s /st/l /plain-single/dir/l

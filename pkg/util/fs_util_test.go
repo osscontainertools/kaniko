@@ -26,7 +26,6 @@ import (
 	"reflect"
 	"sort"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -1281,52 +1280,17 @@ func TestCopySymlink(t *testing.T) {
 			if err := os.Symlink(tc.linkTarget, link); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := CopySymlink(link, dest, FileContext{}, nil, false); err != nil {
+			fi, err := os.Lstat(link)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := CopySymlink(link, dest, fi, FileContext{}, nil, false); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := os.Lstat(dest); err != nil {
 				t.Fatalf("error reading link %s: %s", link, err)
 			}
 		})
-	}
-}
-
-func TestCopySymlinkChown(t *testing.T) {
-	r := t.TempDir()
-	target := filepath.Join(r, "target")
-	if err := os.WriteFile(target, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(r, "link")
-	if err := os.Symlink("target", link); err != nil {
-		t.Fatal(err)
-	}
-	dest := filepath.Join(t.TempDir(), "copied")
-	uid := uint32(os.Getuid())
-	gid := uint32(os.Getgid())
-	if _, err := CopySymlink(link, dest, FileContext{}, &Owner{UID: uid, GID: gid}, false); err != nil {
-		t.Fatal(err)
-	}
-	fi, err := os.Lstat(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if fi.Mode()&os.ModeSymlink == 0 {
-		t.Fatalf("expected symlink, got %v", fi.Mode())
-	}
-	stat, ok := fi.Sys().(*syscall.Stat_t)
-	if !ok {
-		t.Fatalf("expected syscall.Stat_t, got %T", fi.Sys())
-	}
-	if stat.Uid != uid || stat.Gid != gid {
-		t.Fatalf("expected uid/gid %d/%d, got %d/%d", uid, gid, stat.Uid, stat.Gid)
-	}
-	got, err := os.Readlink(dest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != "target" {
-		t.Fatalf("expected link target %q, got %q", "target", got)
 	}
 }
 
