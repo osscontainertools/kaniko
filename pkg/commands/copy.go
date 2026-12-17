@@ -120,8 +120,8 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			fullPath += "/"
 		}
 		cwd := config.WorkingDir
-		if cwd == "" {
-			cwd = kConfig.RootDir
+		if !filepath.IsAbs(cwd) {
+			cwd = filepath.Join(kConfig.RootDir, cwd)
 		}
 
 		var destPath string
@@ -199,8 +199,8 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 	for _, src := range c.cmd.SourceContents {
 		fullPath := filepath.Join(c.fileContext.Root, src.Path)
 		cwd := config.WorkingDir
-		if cwd == "" {
-			cwd = kConfig.RootDir
+		if !filepath.IsAbs(cwd) {
+			cwd = filepath.Join(kConfig.RootDir, cwd)
 		}
 		destPath, err := util.DestinationFilepath(fullPath, dest, cwd)
 		if err != nil {
