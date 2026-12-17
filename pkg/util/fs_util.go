@@ -762,11 +762,14 @@ func unescapeMountinfoField(s string) string {
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\\' && i+3 < len(s) {
 			v, err := strconv.ParseUint(s[i+1:i+4], 8, 8)
-			if err == nil {
-				b.WriteByte(byte(v))
-				i += 3
+			if err != nil {
+				// not an escape, keep the backslash
+				b.WriteByte(s[i])
 				continue
 			}
+			b.WriteByte(byte(v))
+			i += 3
+			continue
 		}
 		b.WriteByte(s[i])
 	}

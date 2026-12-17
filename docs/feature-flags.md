@@ -718,7 +718,7 @@ Becomes default in `v1.30.0`.
 
 A multi-stage build deletes the files in a volume mounted at a path with a space, such as `/ctx dir`, or fails with `read-only file system` if the volume is read-only.
 Set this flag to `true` to leave such volumes untouched and keep their files out of the image.
-For a path with a backslash, also set `FF_KANIKO_LITERAL_PATH_PREFIX=true`.
+For a path with a backslash or glob characters, also set `FF_KANIKO_LITERAL_PATH_PREFIX=true`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
