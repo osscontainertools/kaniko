@@ -180,7 +180,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			c.snapshotFiles = append(c.snapshotFiles, copiedFiles...)
 		} else if util.IsSymlink(fi) {
 			// If file is a symlink, we want to copy the target file to destPath
-			exclude, err := util.CopySymlink(srcPath, destPath, c.fileContext, false)
+			exclude, err := util.CopySymlink(srcPath, destPath, c.fileContext, owner, false)
 			if err != nil {
 				return fmt.Errorf("copying symlink: %w", err)
 			}

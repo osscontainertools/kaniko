@@ -939,6 +939,70 @@ func TestCopyCommand_ExecuteCommand_Extended(t *testing.T) {
 		}
 	})
 
+	t.Run("copy dir with symlink applies chown to symlink", func(t *testing.T) {
+		testDir, srcDir := setupDirs(t)
+		defer os.RemoveAll(testDir)
+
+		original := getActiveUserGroup
+		defer func() { getActiveUserGroup = original }()
+
+		uid := os.Getuid()
+		gid := os.Getgid()
+
+		getActiveUserGroup = func(_ string, _ string, _ []string) (*util.Owner, error) {
+			return &util.Owner{UID: uint32(uid), GID: uint32(gid)}, nil
+		}
+
+		cmd := CopyCommand{
+			cmd: &instructions.CopyCommand{
+				SourcesAndDest: instructions.SourcesAndDest{SourcePaths: []string{srcDir}, DestPath: "dest"},
+				Chown:          "alice:group",
+			},
+			fileContext: util.FileContext{Root: testDir},
+		}
+
+		cfg := &v1.Config{
+			Cmd:        nil,
+			Env:        []string{},
+			WorkingDir: testDir,
+		}
+
+		err := cmd.ExecuteCommand(cfg, dockerfile.NewBuildArgs([]string{}))
+		testutil.CheckNoError(t, err)
+
+		linkPath := filepath.Join(testDir, "dest", "sym.link")
+		fi, err := os.Lstat(linkPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("expected symlink, got %v", fi.Mode())
+		}
+		stat, ok := fi.Sys().(*syscall.Stat_t)
+		if !ok {
+			t.Fatalf("expected syscall.Stat_t, got %T", fi.Sys())
+		}
+		if int(stat.Uid) != uid {
+			t.Errorf("symlink uid don't match, got %d, expected %d", stat.Uid, uid)
+		}
+		if int(stat.Gid) != gid {
+			t.Errorf("symlink gid don't match, got %d, expected %d", stat.Gid, gid)
+		}
+
+		filePath := filepath.Join(testDir, "dest", "bam.txt")
+		ffi, err := os.Lstat(filePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fstat, ok := ffi.Sys().(*syscall.Stat_t)
+		if !ok {
+			t.Fatalf("expected syscall.Stat_t, got %T", ffi.Sys())
+		}
+		if int(fstat.Uid) != uid || int(fstat.Gid) != gid {
+			t.Errorf("file uid/gid don't match, got %d/%d, expected %d/%d", fstat.Uid, fstat.Gid, uid, gid)
+		}
+	})
+
 	t.Run("copy src file to a dest dir with chown and random user", func(t *testing.T) {
 		testDir, srcDir := setupDirs(t)
 		defer os.RemoveAll(testDir)
