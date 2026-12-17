@@ -801,7 +801,10 @@ func DetectFilesystemIgnoreList(path string) error {
 			}
 			continue
 		}
-		mountPoint := unescapeMountinfoField(lineArr[4])
+		mountPoint := lineArr[4]
+		if config.FF.UnescapeMountPaths {
+			mountPoint = unescapeMountinfoField(mountPoint)
+		}
 		if mountPoint != config.RootDir {
 			logrus.Tracef("Adding ignore list entry %s from line: %s", mountPoint, line)
 			AddToIgnoreList(IgnoreListEntry{
