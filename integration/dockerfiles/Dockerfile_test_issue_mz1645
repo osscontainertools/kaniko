@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}malformed-oci:latest
+# mz1645: COPY to a relative destination fails when the base image config has a relative WorkingDir.
+# Fails on v1.27.6 with "resolving dest symlink: dest path must be abs" because COPY joins the
+# relative config.WorkingDir onto the relative destination without making it absolute.
+COPY context/foo sub/foo
