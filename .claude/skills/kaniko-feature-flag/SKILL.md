@@ -20,7 +20,7 @@ Check each candidate name with `git log -S FF_KANIKO_<NAME>` and discard any tha
 
 ## 3. `docs/feature-flags.md` entry
 
-Insert it in alphabetical order, in the shape of its neighbours:
+Insert it in alphabetical order and follow the template. These are user-facing docs, not a specification.
 
 ```markdown
 ## Flag `FF_KANIKO_<NAME>`
@@ -30,5 +30,3 @@ Set this flag to `true` to <what changes>.
 Defaults to `false`.
 Becomes default in `v1.<MINOR+1>.0`.
 ```
-
-Describe behaviour a user can observe, not the implementation. Compare against the Dockerfile spec or docker, never another builder.
