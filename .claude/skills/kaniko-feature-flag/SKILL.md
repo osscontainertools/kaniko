@@ -9,7 +9,9 @@ Check in `docs/releases.md` whether the change needs a flag at all. If it does n
 
 ## 1. Name
 
-A flag that removes existing behaviour is named `FF_KANIKO_DEPRECATE_*`, see `docs/releases.md`. Check each candidate name with `git log -S FF_KANIKO_<NAME>` and discard any that was ever used. Then suggest five that passed, one line each with the name and a short argument for it, and let the user pick one. Follow the naming style of the flags in `docs/feature-flags.md`.
+A good name says what setting the flag to `true` does, in terms a user recognises. Lead with the instruction or area it changes, like `COPY_PARENTS`, `RUN_NETWORK_NONE` or `CACHE_COPY_FROM`, and keep it short. A flag that removes existing behaviour starts with `DEPRECATE_`, like `DEPRECATE_LAYERLESS_CACHE_ENTRIES`.
+
+Check each candidate name with `git log -S FF_KANIKO_<NAME>` and discard any that was ever used. Then suggest five that passed, one line each with the name and a short argument for it, and let the user pick one.
 
 ## 2. Graduation window
 
