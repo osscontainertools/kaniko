@@ -9,7 +9,7 @@ A flag lives in four places that must stay in sync: `pkg/config/featureflags.go`
 
 ## 1. Decide
 
-Read `docs/releases.md` (whether a flag is needed, its default, when it graduates or is removed) and the Promises in `docs/principles.md`. Take the current version from `VERSION_*` in `Makefile`. Before picking a name, check it was never used: `git log -S FF_KANIKO_<NAME>`.
+Read `docs/releases.md` (whether a flag is needed, its default, when it graduates or is removed). Take the current version from `VERSION_*` in `Makefile`. Before picking a name, check it was never used: `git log -S FF_KANIKO_<NAME>`.
 
 ## 2. Code
 
