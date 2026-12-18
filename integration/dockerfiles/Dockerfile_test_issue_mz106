@@ -1,6 +1,6 @@
 # mz106: a RUN that creates a symlink to an unchanged file stores that file in its layer again.
 # Breaks on v1.29.3 without FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS.
 # The full snapshot resolves every changed path and also adds the target of each symlink.
-# docker only records the symlink itself.
+# The layer should only hold the symlink itself.
 FROM busybox:1.37
 RUN ln -s /bin/busybox /mylink

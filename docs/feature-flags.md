@@ -723,7 +723,7 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS`
 
 When a `RUN` creates or changes a symlink, kaniko also stores the file it points to in the layer, even if that file did not change.
-Set this flag to `true` to store only the files the step changed, like docker. Defaults to `false`.
+Set this flag to `true` to store only the files the step changed. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS`
