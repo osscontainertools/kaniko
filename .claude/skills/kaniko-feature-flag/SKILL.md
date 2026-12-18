@@ -5,15 +5,13 @@ description: Introduce a new kaniko feature flag.
 
 # Introducing a new kaniko feature flag
 
-Read `docs/releases.md` first.
-
 ## 1. Name
 
-Check each candidate name with `git log -S FF_KANIKO_<NAME>` and discard any that was ever used. Then suggest five that passed, one line each with the name and a short argument for it, and let the user pick one. Follow the naming style of the flags in `docs/feature-flags.md`.
+A flag that removes existing behaviour is named `FF_KANIKO_DEPRECATE_*`, see `docs/releases.md`. Check each candidate name with `git log -S FF_KANIKO_<NAME>` and discard any that was ever used. Then suggest five that passed, one line each with the name and a short argument for it, and let the user pick one. Follow the naming style of the flags in `docs/feature-flags.md`.
 
 ## 2. Graduation window
 
-`VERSION_*` in `Makefile` is the last release. The flag ships in the next patch release after it.
+`docs/releases.md` decides whether the flag defaults to `false` or `true`. `VERSION_*` in `Makefile` is the last release. The flag ships in the next patch release after it.
 
 - Default `false`: `Becomes default in` the next minor, `v1.<MINOR+1>.0`.
 - Default `true`: `Will be deprecated in` the minor that `docs/releases.md` gives for the patch the flag ships in.
