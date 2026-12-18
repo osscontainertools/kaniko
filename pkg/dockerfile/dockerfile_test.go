@@ -23,6 +23,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/testutil"
 )
 
@@ -431,4 +432,102 @@ func Test_ResolveStagesArgs(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestParseVolumeUnset(t *testing.T) {
+	t.Run("flag disabled rejects --unset", func(t *testing.T) {
+		prev := config.FF.VolumeUnset
+		config.FF.VolumeUnset = false
+		t.Cleanup(func() { config.FF.VolumeUnset = prev })
+
+		_, _, err := Parse([]byte("FROM scratch\nVOLUME --unset /data\n"))
+		if err == nil {
+			t.Fatal("expected error when FF_KANIKO_VOLUME_UNSET is false")
+		}
+	})
+
+	prev := config.FF.VolumeUnset
+	config.FF.VolumeUnset = true
+	t.Cleanup(func() { config.FF.VolumeUnset = prev })
+
+	tests := []struct {
+		name        string
+		dockerfile  string
+		wantVolumes []string
+		wantUnset   bool
+		wantErr     bool
+	}{
+		{
+			name:        "unset single and multiple paths",
+			dockerfile:  "FROM scratch\nVOLUME --unset /foo /bar\n",
+			wantVolumes: []string{"/foo", "/bar"},
+			wantUnset:   true,
+		},
+		{
+			name:        "unset=true json array",
+			dockerfile:  "FROM scratch\nVOLUME --unset=true [\"/foo\"]\n",
+			wantVolumes: []string{"/foo"},
+			wantUnset:   true,
+		},
+		{
+			name:        "unset=false leaves volume set",
+			dockerfile:  "FROM scratch\nVOLUME --unset=false /foo\n",
+			wantVolumes: []string{"/foo"},
+			wantUnset:   false,
+		},
+		{
+			name:       "invalid unset value errors",
+			dockerfile: "FROM scratch\nVOLUME --unset=nope /foo\n",
+			wantErr:    true,
+		},
+		{
+			name:       "duplicate unset errors",
+			dockerfile: "FROM scratch\nVOLUME --unset --unset /foo\n",
+			wantErr:    true,
+		},
+		{
+			name:       "missing arguments errors",
+			dockerfile: "FROM scratch\nVOLUME --unset\n",
+			wantErr:    true,
+		},
+		{
+			name:       "unknown flag alongside unset errors",
+			dockerfile: "FROM scratch\nVOLUME --unset --bogus /foo\n",
+			wantErr:    true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			stages, _, err := Parse([]byte(tc.dockerfile))
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected parse error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected parse error: %v", err)
+			}
+			volCmd, ok := stages[0].Commands[0].(*instructions.VolumeCommand)
+			if !ok {
+				t.Fatalf("expected *instructions.VolumeCommand, got %T", stages[0].Commands[0])
+			}
+			testutil.CheckDeepEqual(t, tc.wantUnset, volCmd.Unset)
+			testutil.CheckDeepEqual(t, tc.wantVolumes, volCmd.Volumes)
+		})
+	}
+
+	t.Run("onbuild parsecommands", func(t *testing.T) {
+		cmds, err := ParseCommands([]string{"VOLUME --unset /onbuild"})
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		volCmd, ok := cmds[0].(*instructions.VolumeCommand)
+		if !ok {
+			t.Fatalf("expected *instructions.VolumeCommand, got %T", cmds[0])
+		}
+		testutil.CheckDeepEqual(t, true, volCmd.Unset)
+		testutil.CheckDeepEqual(t, []string{"/onbuild"}, volCmd.Volumes)
+	})
 }

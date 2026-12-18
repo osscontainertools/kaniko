@@ -17,6 +17,9 @@ limitations under the License.
 package commands
 
 import (
+	"fmt"
+	"path/filepath"
+
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/osscontainertools/kaniko/pkg/assert"
@@ -39,6 +42,13 @@ func (v *VolumeCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.
 	if err != nil {
 		return err
 	}
+	if v.cmd.Unset {
+		if !kConfig.FF.VolumeUnset {
+			return fmt.Errorf("VOLUME --unset requires FF_KANIKO_VOLUME_UNSET=true")
+		}
+		unsetVolumes(config, resolvedVolumes)
+		return nil
+	}
 	prevVolumeCount := len(config.Volumes)
 	existingVolumes := config.Volumes
 	if existingVolumes == nil {
@@ -54,6 +64,27 @@ func (v *VolumeCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.
 	config.Volumes = existingVolumes
 	assert.Assert("volume.count-monotone", len(config.Volumes) >= prevVolumeCount, "VOLUME must not remove volumes: count went from %d to %d", prevVolumeCount, len(config.Volumes))
 	return nil
+}
+
+func unsetVolumes(config *v1.Config, resolvedVolumes []string) {
+	prevVolumeCount := len(config.Volumes)
+	if len(config.Volumes) > 0 {
+		for _, volume := range resolvedVolumes {
+			cleaned := filepath.Clean(volume)
+			for existing := range config.Volumes {
+				if existing == volume || filepath.Clean(existing) == cleaned {
+					delete(config.Volumes, existing)
+				}
+			}
+		}
+		if len(config.Volumes) == 0 {
+			config.Volumes = nil
+		}
+	}
+	if !kConfig.FF.SnapshotVolumes {
+		util.RemoveVolumePathsFromIgnoreList(resolvedVolumes)
+	}
+	assert.Assert("volume.unset-monotone", len(config.Volumes) <= prevVolumeCount, "VOLUME --unset must not add volumes: count went from %d to %d", prevVolumeCount, len(config.Volumes))
 }
 
 func (v *VolumeCommand) FilesToSnapshot() []string {

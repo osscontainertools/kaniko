@@ -127,9 +127,21 @@ func Parse(b []byte) ([]instructions.Stage, []instructions.ArgCommand, error) {
 	}
 	lintConfig.Warn = lintWarnFunc
 	lint := linter.New(lintConfig)
+	var unsetLines map[int]bool
+	if config.FF.VolumeUnset {
+		unsetLines, err = stripVolumeUnset(p.AST)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	stages, metaArgs, err := instructions.Parse(p.AST, lint)
 	if err != nil {
 		return nil, nil, err
+	}
+	if config.FF.VolumeUnset && len(unsetLines) > 0 {
+		for i := range stages {
+			applyVolumeUnset(stages[i].Commands, unsetLines)
+		}
 	}
 
 	metaArgs, err = stripEnclosingQuotes(metaArgs)
@@ -279,6 +291,13 @@ func ParseCommands(cmdArray []string) ([]instructions.Command, error) {
 	if err != nil {
 		return nil, err
 	}
+	var unsetLines map[int]bool
+	if config.FF.VolumeUnset {
+		unsetLines, err = stripVolumeUnset(ast.AST)
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, child := range ast.AST.Children {
 		cmd, err := instructions.ParseCommand(child)
 		if err != nil {
@@ -286,7 +305,58 @@ func ParseCommands(cmdArray []string) ([]instructions.Command, error) {
 		}
 		cmds = append(cmds, cmd)
 	}
+	if config.FF.VolumeUnset && len(unsetLines) > 0 {
+		applyVolumeUnset(cmds, unsetLines)
+	}
 	return cmds, nil
+}
+
+// stripVolumeUnset removes --unset from VOLUME AST nodes because buildkit gates
+// --unset behind the dfunset build tag, which would also enable unimplemented ENV/LABEL --unset.
+func stripVolumeUnset(ast *parser.Node) (map[int]bool, error) {
+	unsetLines := map[int]bool{}
+	for _, n := range ast.Children {
+		if !strings.EqualFold(n.Value, "volume") || len(n.Flags) == 0 {
+			continue
+		}
+		flags := instructions.NewBFlagsWithArgs(n.Flags)
+		flUnset := flags.AddBool("unset", false)
+		if err := flags.Parse(); err != nil {
+			if strings.Contains(err.Error(), "unset") {
+				return nil, parser.WithLocation(err, n.Location())
+			}
+			continue
+		}
+		if flUnset.IsUsed() {
+			unsetLines[n.StartLine] = flUnset.IsTrue()
+			var remaining []string
+			stopped := false
+			for _, f := range n.Flags {
+				if f == "--" {
+					stopped = true
+				}
+				if !stopped && (f == "--unset" || strings.HasPrefix(f, "--unset=")) {
+					continue
+				}
+				remaining = append(remaining, f)
+			}
+			n.Flags = remaining
+		}
+	}
+	return unsetLines, nil
+}
+
+func applyVolumeUnset(cmds []instructions.Command, unsetLines map[int]bool) {
+	for _, c := range cmds {
+		vol, ok := c.(*instructions.VolumeCommand)
+		if !ok {
+			continue
+		}
+		loc := vol.Location()
+		if len(loc) > 0 && unsetLines[loc[0].Start.Line] {
+			vol.Unset = true
+		}
+	}
 }
 
 // ResolveCrossStageCommands resolves any calls to previous stages with names to indices

@@ -58,6 +58,7 @@ FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
 FF_KANIKO_UNPACK_XZ=true
+FF_KANIKO_VOLUME_UNSET=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
 FF_KANIKO_WARMER_EXECUTOR_PARITY=true
 FF_KANIKO_WARMER_FAIL_ON_ERROR=true
@@ -749,6 +750,13 @@ Layer extraction stops at the tar end-of-archive marker and never reads the blob
 Set this flag to `true` to read every layer to its end and fail the build on a digest mismatch.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_VOLUME_UNSET`
+
+Supports `VOLUME --unset`, removing previously declared volume mount points from the image configuration.
+Set this flag to `true` to enable `VOLUME --unset`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_WARMER_BUILD_ARGS`
 

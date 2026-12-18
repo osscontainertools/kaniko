@@ -3662,6 +3662,59 @@ func TestWarmerBakeFailLate(t *testing.T) {
 	}
 }
 
+func TestVolumeUnset(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	base := GetKanikoImage(config.imageRepo, "volume-unset-base")
+	_, err = buildKanikoImage(t, "testdata", "Dockerfile_volume_unset_base",
+		[]string{"--build-arg", "BASE=" + config.busyboxBaseImage},
+		nil, base, cwd, "", "")
+	if err != nil {
+		t.Fatalf("building base image: %v", err)
+	}
+
+	child := GetKanikoImage(config.imageRepo, "volume-unset-child")
+	_, err = buildKanikoImage(t, "testdata", "Dockerfile_volume_unset",
+		[]string{"--build-arg", "BASE=" + base},
+		nil, child, cwd, "", "")
+	if err != nil {
+		t.Fatalf("building child image: %v", err)
+	}
+
+	cfg, err := getImageConfig(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.CheckDeepEqual(t, map[string]struct{}{"/keep": {}}, cfg.Config.Volumes)
+
+	img, err := getImage(child)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(mutate.Extract(img))
+	foundInlineFile := false
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimPrefix(hdr.Name, "./") == "inline/file" {
+			foundInlineFile = true
+			break
+		}
+	}
+	if !foundInlineFile {
+		t.Error("expected inline/file in image after VOLUME --unset /inline")
+	}
+}
+
 // diffoci compares the container images image1 and image2 and fails if they differ.
 func diffoci(t *testing.T, image1, image2 string, flags ...string) {
 	var platform string

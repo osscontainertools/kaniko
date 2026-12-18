@@ -1776,3 +1776,33 @@ func Test_setFileTimes(t *testing.T) {
 		})
 	}
 }
+
+func TestRemoveVolumePathsFromIgnoreList(t *testing.T) {
+	origIgnore := append([]IgnoreListEntry{}, ignorelist...)
+	origVolumes := append([]string{}, volumes...)
+	t.Cleanup(func() {
+		ignorelist = origIgnore
+		volumes = origVolumes
+	})
+
+	ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
+	volumes = nil
+
+	AddVolumePathToIgnoreList("/vol/")
+	AddVolumePathToIgnoreList("/keep")
+	// Also test a path that collides with defaultIgnoreList (/tmp/apt-key-gpghome).
+	AddVolumePathToIgnoreList("/tmp/apt-key-gpghome")
+
+	RemoveVolumePathsFromIgnoreList([]string{"/vol/", "/tmp/apt-key-gpghome", "/not-added"})
+
+	testutil.CheckDeepEqual(t, []string{"/keep"}, volumes)
+	if CheckIgnoreList("/vol/file") {
+		t.Error("expected /vol/file to no longer be ignored")
+	}
+	if !CheckIgnoreList("/keep/file") {
+		t.Error("expected /keep/file to remain ignored")
+	}
+	if !CheckIgnoreList("/tmp/apt-key-gpghome/key") {
+		t.Error("expected defaultIgnoreList entry /tmp/apt-key-gpghome to remain ignored")
+	}
+}

@@ -1,0 +1,8 @@
+ARG BASE
+FROM ${BASE}
+ENV VOL=/envvol
+VOLUME ${VOL}
+VOLUME --unset /drop /slash /missing ${VOL}
+VOLUME /inline
+VOLUME --unset /inline
+RUN mkdir -p /inline && echo ok > /inline/file

@@ -930,14 +930,45 @@ func CreateFile(path string, reader io.Reader, perm os.FileMode, owner *Owner, d
 	return dest.Chmod(perm)
 }
 
-// AddVolumePath adds the given path to the volume ignorelist.
+// AddVolumePathToIgnoreList adds the given path to the volume ignorelist.
 func AddVolumePathToIgnoreList(path string) {
+	path = filepath.Clean(path)
 	logrus.Infof("Adding volume %s to ignorelist", path)
 	AddToIgnoreList(IgnoreListEntry{
 		Path:            path,
 		PrefixMatchOnly: true,
 	})
 	volumes = append(volumes, path)
+}
+
+// RemoveVolumePathsFromIgnoreList removes volume ignorelist entries matching paths.
+func RemoveVolumePathsFromIgnoreList(paths []string) {
+	targets := make(map[string]struct{}, len(paths))
+	for _, p := range paths {
+		targets[filepath.Clean(p)] = struct{}{}
+	}
+	removed := map[string]int{}
+	kept := volumes[:0]
+	for _, v := range volumes {
+		cleaned := filepath.Clean(v)
+		if _, ok := targets[cleaned]; ok {
+			removed[cleaned]++
+			continue
+		}
+		kept = append(kept, v)
+	}
+	volumes = kept
+	if len(removed) > 0 {
+		for i := len(ignorelist) - 1; i >= 0; i-- {
+			entry := ignorelist[i]
+			cleanedEntry := filepath.Clean(entry.Path)
+			if entry.PrefixMatchOnly && removed[cleanedEntry] > 0 {
+				logrus.Infof("Removing volume %s from ignorelist", cleanedEntry)
+				removed[cleanedEntry]--
+				ignorelist = slices.Delete(ignorelist, i, i+1)
+			}
+		}
+	}
 }
 
 // DownloadFileToDest downloads the file at rawurl to the given dest for the ADD command

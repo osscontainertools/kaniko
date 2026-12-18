@@ -200,6 +200,7 @@ var envsMap = map[string][]string{
 	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
 	"Dockerfile_test_issue_mz1565_volume": {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_cg574":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_volume_unset":             {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz1133_2":      {"FF_KANIKO_COPY_AS_ROOT=0"},
 	"Dockerfile_test_issue_mz881":         {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 }
@@ -292,6 +293,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_UNPACK_ZSTD=1",
 	"FF_KANIKO_UNTAR_SKIP_ROOT=1",
 	"FF_KANIKO_VERIFY_LAYER_DIGEST=1",
+	"FF_KANIKO_VOLUME_UNSET=1",
 	"FF_KANIKO_WARMER_BUILD_ARGS=1",
 	"FF_KANIKO_WARMER_EXECUTOR_PARITY=1",
 	"FF_KANIKO_WARMER_FAIL_ON_ERROR=1",
