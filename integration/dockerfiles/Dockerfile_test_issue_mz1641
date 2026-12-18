@@ -1,0 +1,10 @@
+# mz1641: USER with a numeric uid that has no /etc/passwd entry runs with gid equal to uid instead of 0.
+# Breaks on v1.29.3.
+# When no group is given and the user has no primary group, RUN must use the root group.
+# A trailing colon with no group behaves the same way.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+USER 1001
+RUN echo u > /tmp/u
+USER 1001:
+RUN echo u2 > /tmp/u2

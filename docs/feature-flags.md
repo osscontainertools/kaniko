@@ -77,6 +77,7 @@ FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_SNAPSHOT_VOLUMES=true
+FF_KANIKO_USER_DEFAULT_ROOT_GROUP=true
 ```
 
 ## Flag `FF_KANIKO_ADD_CHECKSUM`
@@ -767,6 +768,13 @@ When `ADD` extracts a local tar archive into a directory, kaniko applies the arc
 Set this flag to `true` to skip the root `.` entry when untarring.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_USER_DEFAULT_ROOT_GROUP`
+
+When `USER` sets a numeric UID with no entry in `/etc/passwd` and no explicit group, `RUN` runs with that UID as its GID instead of the root group (`0`).
+Set this flag to `true` to run with GID `0` when the user has no primary group.
+Defaults to `false`.
+Currently no plans to activate.
 
 ## Flag `FF_KANIKO_VERIFY_LAYER_DIGEST`
 

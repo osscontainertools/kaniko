@@ -123,6 +123,7 @@ type FeatureFlags struct {
 	UnpackXz                       bool
 	UnpackZstd                     bool
 	UntarSkipRoot                  bool
+	UserDefaultRootGroup           bool
 	VerifyLayerDigest              bool
 	WarmerBuildArgs                bool
 	WarmerExecutorParity           bool
@@ -259,6 +260,7 @@ func InitFeatureFlags() {
 		UnpackXz:                       featureFlag("FF_KANIKO_UNPACK_XZ", false),
 		UnpackZstd:                     featureFlag("FF_KANIKO_UNPACK_ZSTD", true),
 		UntarSkipRoot:                  featureFlag("FF_KANIKO_UNTAR_SKIP_ROOT", true),
+		UserDefaultRootGroup:           featureFlag("FF_KANIKO_USER_DEFAULT_ROOT_GROUP", false),
 		VerifyLayerDigest:              featureFlag("FF_KANIKO_VERIFY_LAYER_DIGEST", true),
 		WarmerBuildArgs:                featureFlag("FF_KANIKO_WARMER_BUILD_ARGS", false),
 		WarmerExecutorParity:           featureFlag("FF_KANIKO_WARMER_EXECUTOR_PARITY", false),
