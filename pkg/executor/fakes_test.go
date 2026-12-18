@@ -28,6 +28,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/commands"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/snapshot"
+	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
 var _ commands.Cached = MockCachedDockerCommand{}
@@ -68,6 +69,10 @@ func (f *fakeSnapShotter) MetadataRewritten(_ []string) map[string]snapshot.Rewr
 }
 
 func (f *fakeSnapShotter) TrackLayer(_, _ []string) error {
+	return nil
+}
+
+func (f *fakeSnapShotter) TrackLayerEntries(_ []util.ExtractedEntry, _ []string) error {
 	return nil
 }
 

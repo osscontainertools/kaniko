@@ -116,6 +116,7 @@ type FeatureFlags struct {
 	SkipWriteWhiteouts             bool
 	SnapshotFileState              bool
 	SnapshotTrackCachedLayers      bool
+	SnapshotTrackFromHeaders       bool
 	SnapshotVolumes                bool
 	StrictWhiteouts                bool
 	UnescapeMountPaths             bool
@@ -251,6 +252,7 @@ func InitFeatureFlags() {
 		SkipWriteWhiteouts:             featureFlag("FF_KANIKO_SKIP_WRITE_WHITEOUTS", true),
 		SnapshotFileState:              featureFlag("FF_KANIKO_SNAPSHOT_FILE_STATE", false),
 		SnapshotTrackCachedLayers:      featureFlag("FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS", false),
+		SnapshotTrackFromHeaders:       featureFlag("FF_KANIKO_SNAPSHOT_TRACK_FROM_HEADERS", false),
 		SnapshotVolumes:                featureFlag("FF_KANIKO_SNAPSHOT_VOLUMES", false),
 		StrictWhiteouts:                featureFlag("FF_KANIKO_STRICT_WHITEOUTS", false),
 		UnescapeMountPaths:             featureFlag("FF_KANIKO_UNESCAPE_MOUNT_PATHS", false),
