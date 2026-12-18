@@ -473,7 +473,6 @@ func followSource(root, src string) (string, error) {
 		return fullPath, nil
 	}
 	fi, err := os.Lstat(fullPath)
-	// a missing source is reported by the caller
 	if err != nil || !util.IsSymlink(fi) {
 		return fullPath, nil
 	}
