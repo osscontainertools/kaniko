@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"syscall"
 
@@ -319,16 +320,27 @@ func (s *Snapshotter) scanFullFilesystem(tar string) ([]string, []string, error)
 	}
 	timer := timing.Start("Resolving Paths")
 
+	var paths []string
+	if config.FF.SnapshotSkipLinkTargets {
+		paths = slices.DeleteFunc(changedPaths, func(path string) bool {
+			return util.IsInProvidedIgnoreList(path, s.ignorelist)
+		})
+	} else {
+		paths, err = filesystem.ResolvePaths(changedPaths, s.ignorelist)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	filesToAdd := []string{}
-	for _, path := range changedPaths {
-		if util.IsInProvidedIgnoreList(path, s.ignorelist) {
+	for _, path := range paths {
+		if util.CheckIgnoreList(path) {
 			logrus.Debugf("Not adding %s to layer, as it's ignored", path)
 			continue
 		}
 		filesToAdd = append(filesToAdd, path)
 	}
 	// Ignore-list filtering can only reduce the file set.
-	assert.Assert("snapshot.scan.files-count", len(filesToAdd) <= len(changedPaths), "scanFullFilesystem: filesToAdd (%d) exceeds changedPaths (%d)", len(changedPaths), len(filesToAdd))
+	assert.Assert("snapshot.scan.files-count", len(filesToAdd) <= len(paths), "scanFullFilesystem: filesToAdd (%d) exceeds paths (%d)", len(paths), len(filesToAdd))
 
 	logrus.Debugf("Adding to layer: %v", filesToAdd)
 	logrus.Debugf("Deleting in layer: %v", deletedPaths)
