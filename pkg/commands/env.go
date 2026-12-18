@@ -52,11 +52,11 @@ type EnvCommand struct {
 func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
 	newEnvs := e.cmd.Env
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
-	keys, err := util.UpdateConfigEnv(newEnvs, config, replacementEnvs)
+	keys, err := util.UpdateConfigEnv(newEnvs, config, replacementEnvs, e.cmd.Unset)
 	if err != nil {
 		return err
 	}
-	if kConfig.FF.LayerHints {
+	if kConfig.FF.LayerHints && !e.cmd.Unset {
 		for _, keyVal := range newEnvs {
 			key, err := util.ResolveEnvironmentReplacement(keyVal.Key, replacementEnvs, false)
 			if err != nil {
@@ -78,7 +78,7 @@ func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 		}
 	}
 	// 3344: An ENV declared after an ARG of the same name overrides it.
-	if kConfig.FF.EnvOverrideArg {
+	if e.cmd.Unset || kConfig.FF.EnvOverrideArg {
 		for _, key := range keys {
 			buildArgs.RemoveArg(key)
 		}

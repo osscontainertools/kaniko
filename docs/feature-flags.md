@@ -21,6 +21,7 @@ FF_KANIKO_COPY_LINK=true
 FF_KANIKO_COPY_PARENTS=true
 FF_KANIKO_COPY_SUBDIR_MODE=true
 FF_KANIKO_DEFER_CACHE_PUSH=true
+FF_KANIKO_DOCKERFILE_UNSET=true
 FF_KANIKO_ENV_OVERRIDE_ARG=true
 FF_KANIKO_EXTRACT_FIFOS=true
 FF_KANIKO_FAST_SECUREJOIN=true
@@ -278,6 +279,13 @@ An `ENV` whose name comes from a variable, ie. `ENV ${NAME}=value`, does not ove
 Set this flag to `true` to override the build argument the name resolves to.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_DOCKERFILE_UNSET`
+
+Supports `ENV --unset`, `LABEL --unset` and `VOLUME --unset` to remove environment variables, labels and volumes set by the base image or an earlier instruction. `ENV --unset` also removes a build argument of the same name.
+Set this flag to `true` to enable `--unset`.
+Defaults to `false`.
+Becomes default once `--unset` is part of the stable Dockerfile syntax.
 
 ## Flag `FF_KANIKO_EXPAND_HEREDOC`
 

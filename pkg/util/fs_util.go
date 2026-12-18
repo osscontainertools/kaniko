@@ -940,6 +940,14 @@ func AddVolumePathToIgnoreList(path string) {
 	volumes = append(volumes, path)
 }
 
+// RemoveVolumePathFromIgnoreList keeps a mount at the same path ignored: volumes are the last len(volumes) entries.
+func RemoveVolumePathFromIgnoreList(path string) {
+	mounts := len(ignorelist) - len(volumes)
+	volumes = slices.DeleteFunc(volumes, func(v string) bool { return filepath.Clean(v) == filepath.Clean(path) })
+	kept := slices.DeleteFunc(ignorelist[mounts:], func(e IgnoreListEntry) bool { return e.Path == filepath.Clean(path) })
+	ignorelist = ignorelist[:mounts+len(kept)]
+}
+
 // DownloadFileToDest downloads the file at rawurl to the given dest for the ADD command
 // From add command docs:
 //  1. If <src> is a remote file URL:

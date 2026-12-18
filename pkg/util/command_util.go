@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -320,7 +321,7 @@ func IsSrcRemoteFileURL(rawurl string) bool {
 }
 
 // UpdateConfigEnv returns the expanded keys, the names a later ARG lookup must no longer see.
-func UpdateConfigEnv(envVars []instructions.KeyValuePair, config *v1.Config, replacementEnvs []string) ([]string, error) {
+func UpdateConfigEnv(envVars []instructions.KeyValuePair, config *v1.Config, replacementEnvs []string, unset bool) ([]string, error) {
 	newEnvs := make([]instructions.KeyValuePair, len(envVars))
 	keys := make([]string, len(envVars))
 	for index, pair := range envVars {
@@ -366,6 +367,9 @@ Loop:
 	// Convert back to array and set in config
 	envArray := []string{}
 	for _, kvp := range kvps {
+		if unset && slices.ContainsFunc(newEnvs, func(e instructions.KeyValuePair) bool { return e.Key == kvp.Key }) {
+			continue
+		}
 		entry := kvp.Key + "=" + kvp.Value
 		envArray = append(envArray, entry)
 	}
