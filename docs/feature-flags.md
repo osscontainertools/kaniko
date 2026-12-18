@@ -341,8 +341,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_FROM_RESET`
 
-Supports `--reset` in `FROM` instructions to clear inherited base image configuration fields (`cmd`, `entrypoint`, `env`, `expose`, `healthcheck`, `label`, `onbuild`, `shell`, `stopsignal`, `user`, `volume`, `workdir`, or `all`).
-Set this flag to `true` on the warmer and the executor to enable `FROM --reset`.
+Supports `FROM --reset` to clear settings inherited from the base stage or image, such as its environment, `ONBUILD` triggers, user or working directory.
+Set this flag to `true` on the warmer and the executor to enable `--reset`.
 The warmer also needs `FF_KANIKO_WARMER_EXECUTOR_PARITY`.
 Defaults to `false`.
 Becomes default once `--reset` is part of the stable Dockerfile syntax.
