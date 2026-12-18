@@ -26,6 +26,7 @@ import (
 	"strings"
 	"syscall"
 
+	securejoin "github.com/cyphar/filepath-securejoin"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/patternmatcher"
@@ -97,8 +98,12 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 	// For each source, iterate through and copy it over
 	for i, src := range srcs {
 		fullPath := filepath.Join(c.fileContext.Root, src)
+		srcPath, err := followSource(c.fileContext.Root, src)
+		if err != nil {
+			return fmt.Errorf("resolving source: %w", err)
+		}
 
-		fi, err := os.Lstat(fullPath)
+		fi, err := os.Lstat(srcPath)
 		if err != nil {
 			return fmt.Errorf("could not copy source: %w", err)
 		}
@@ -118,6 +123,9 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 		if fi.IsDir() && !strings.HasSuffix(fullPath, string(os.PathSeparator)) {
 			fullPath += "/"
+		}
+		if fi.IsDir() && !strings.HasSuffix(srcPath, string(os.PathSeparator)) {
+			srcPath += "/"
 		}
 		cwd := config.WorkingDir
 		if !filepath.IsAbs(cwd) {
@@ -165,14 +173,14 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
+			copiedFiles, err := util.CopyDir(srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}
 			c.snapshotFiles = append(c.snapshotFiles, copiedFiles...)
 		} else if util.IsSymlink(fi) {
 			// If file is a symlink, we want to copy the target file to destPath
-			exclude, err := util.CopySymlink(fullPath, destPath, c.fileContext, false)
+			exclude, err := util.CopySymlink(srcPath, destPath, c.fileContext, false)
 			if err != nil {
 				return fmt.Errorf("copying symlink: %w", err)
 			}
@@ -182,7 +190,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			c.snapshotFiles = append(c.snapshotFiles, destPath)
 		} else if fi.Mode()&os.ModeNamedPipe != 0 {
 			// Opening a fifo blocks until it has a writer, so recreate it instead.
-			exclude, err := util.CreateFifo(fullPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false)
+			exclude, err := util.CreateFifo(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false)
 			if err != nil {
 				return fmt.Errorf("copying fifo: %w", err)
 			}
@@ -191,11 +199,11 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 			c.snapshotFiles = append(c.snapshotFiles, destPath)
 		} else if !fi.Mode().IsRegular() && kConfig.FF.CopySkipSpecialFiles {
-			logrus.Warnf("Ignoring special file %s, not copying to %s", fullPath, destPath)
+			logrus.Warnf("Ignoring special file %s, not copying to %s", srcPath, destPath)
 			continue
 		} else {
 			// ... Else, we want to copy over a file
-			exclude, err := util.CopyFile(fullPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false)
+			exclude, err := util.CopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false)
 			if err != nil {
 				return fmt.Errorf("copying file: %w", err)
 			}
@@ -459,6 +467,19 @@ func materializeLinkDest(destPath string) error {
 	return nil
 }
 
+func followSource(root, src string) (string, error) {
+	fullPath := filepath.Join(root, src)
+	if !kConfig.FF.CopyFollowSymlink {
+		return fullPath, nil
+	}
+	fi, err := os.Lstat(fullPath)
+	// a missing source is reported by the caller
+	if err != nil || !util.IsSymlink(fi) {
+		return fullPath, nil
+	}
+	return securejoin.SecureJoin(filepath.Clean(root), src)
+}
+
 func resolveIfSymlink(destPath string) (string, error) {
 	if !filepath.IsAbs(destPath) {
 		return "", errors.New("dest path must be abs")
@@ -628,7 +649,10 @@ func copyCmdFilesUsedFromContext(
 
 	files := []string{}
 	for _, src := range srcs {
-		fullPath := filepath.Join(fileContext.Root, src)
+		fullPath, err := followSource(fileContext.Root, src)
+		if err != nil {
+			return nil, err
+		}
 		files = append(files, fullPath)
 	}
 

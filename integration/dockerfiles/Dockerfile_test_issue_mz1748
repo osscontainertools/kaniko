@@ -1,0 +1,15 @@
+# mz1748: a COPY source that is itself a symlink is followed: a link to a file
+# lands as a regular file under the link's name with the target's mode and
+# owner, a link to a directory copies its contents. Kaniko copied the link.
+FROM busybox AS s
+RUN mkdir -p /st/d && echo a > /st/a && chmod 600 /st/a && chown 1:1 /st/a && echo b > /st/d/b \
+ && ln -s a /st/l && ln -s l /st/ll && ln -s /st/a /st/labs && ln -s d /st/ld \
+ && chown -h 1234:1234 /st/l
+
+FROM busybox
+COPY --from=s /st/l /single
+COPY --from=s /st/ll /chain
+COPY --from=s /st/labs /abs
+COPY --from=s /st/l* /tmp/
+COPY --from=s /st/ld /dirlink/
+COPY --chown=65534:65534 --from=s /st/l /chown/dir/l
