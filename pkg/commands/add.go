@@ -461,7 +461,10 @@ func addCmdFilesUsedFromContext(config *v1.Config, buildArgs *dockerfile.BuildAr
 		if util.IsFileLocalTarArchive(src) {
 			continue
 		}
-		fullPath := filepath.Join(fileContext.Root, src)
+		fullPath, err := followSource(fileContext, src)
+		if err != nil {
+			return nil, err
+		}
 		files = append(files, fullPath)
 	}
 

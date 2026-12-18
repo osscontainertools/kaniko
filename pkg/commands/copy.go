@@ -98,7 +98,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 	// For each source, iterate through and copy it over
 	for i, src := range srcs {
 		fullPath := filepath.Join(c.fileContext.Root, src)
-		srcPath, err := followSource(c.fileContext.Root, src)
+		srcPath, err := followSource(c.fileContext, src)
 		if err != nil {
 			return fmt.Errorf("resolving source: %w", err)
 		}
@@ -467,8 +467,8 @@ func materializeLinkDest(destPath string) error {
 	return nil
 }
 
-func followSource(root, src string) (string, error) {
-	fullPath := filepath.Join(root, src)
+func followSource(fileContext util.FileContext, src string) (string, error) {
+	fullPath := filepath.Join(fileContext.Root, src)
 	if !kConfig.FF.CopyFollowSymlink {
 		return fullPath, nil
 	}
@@ -476,7 +476,10 @@ func followSource(root, src string) (string, error) {
 	if err != nil || !util.IsSymlink(fi) {
 		return fullPath, nil
 	}
-	return securejoin.SecureJoin(filepath.Clean(root), src)
+	if fileContext.ExcludesFile(fullPath) {
+		return fullPath, nil
+	}
+	return securejoin.SecureJoin(filepath.Clean(fileContext.Root), src)
 }
 
 func resolveIfSymlink(destPath string) (string, error) {
@@ -648,7 +651,7 @@ func copyCmdFilesUsedFromContext(
 
 	files := []string{}
 	for _, src := range srcs {
-		fullPath, err := followSource(fileContext.Root, src)
+		fullPath, err := followSource(fileContext, src)
 		if err != nil {
 			return nil, err
 		}
