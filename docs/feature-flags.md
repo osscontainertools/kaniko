@@ -60,7 +60,6 @@ FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
 FF_KANIKO_UNPACK_XZ=true
-FF_KANIKO_USER_DEFAULT_ROOT_GROUP=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
 FF_KANIKO_WARMER_EXECUTOR_PARITY=true
 FF_KANIKO_WARMER_FAIL_ON_ERROR=true
@@ -77,6 +76,7 @@ FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_SNAPSHOT_VOLUMES=true
+FF_KANIKO_USER_DEFAULT_ROOT_GROUP=true
 ```
 
 ## Flag `FF_KANIKO_ADD_CHECKSUM`
@@ -765,7 +765,7 @@ Will be deprecated in `v1.30.0`.
 When `USER` sets a numeric UID with no entry in `/etc/passwd` and no explicit group, `RUN` runs with that UID as its GID instead of the root group (`0`).
 Set this flag to `true` to run with GID `0` when the user has no primary group.
 Defaults to `false`.
-Becomes default in `v1.30.0`.
+Currently no plans to activate.
 
 ## Flag `FF_KANIKO_VERIFY_LAYER_DIGEST`
 
