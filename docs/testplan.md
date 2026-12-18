@@ -20,6 +20,11 @@ not the runtime.
 When an optimization changes how kaniko plans a build, golden tests make the
 change explicit and reviewable.
 
+Integration tests check the output, golden tests check how kaniko gets there.
+Use a golden test when the change cannot be seen in the image, for example a
+skipped stage, a cache hit or a changed cache key. When it can be seen in the
+image, write an integration test.
+
 ## Integration Tests
 
 The integration tests are the primary quality gate. They answer the fundamental

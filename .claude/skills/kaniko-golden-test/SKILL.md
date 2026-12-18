@@ -5,7 +5,7 @@ description: Add or update a kaniko golden test.
 
 # Adding or updating a kaniko golden test
 
-Golden tests cover how kaniko plans a build, not what the image contains. Check the Golden Tests section of `docs/testplan.md` to see whether the change touches the plan. If it only changes the image, stop here and write an integration test instead (`kaniko-integration-test`).
+Check the Golden Tests section of `docs/testplan.md` for whether the change needs a golden test. If the change can be seen in the image, stop here and write an integration test instead (`kaniko-integration-test`).
 
 ## 1. Write the case
 
