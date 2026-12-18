@@ -207,11 +207,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_FOLLOW_SYMLINK`
 
-When a `COPY` or `ADD` source is itself a symlink, kaniko copies the symlink, while the Dockerfile specification copies what it points to.
-A symlink to a file then lands as a regular file under the symlink's name, with the mode of that file and its owner unless `--chown` is given. A symlink to a directory copies the directory's contents.
-The symlink is resolved inside the build context, or inside the stage for `COPY --from`, and a symlink that points nowhere fails the build.
-Symlinks inside a copied directory are still copied as symlinks.
-Set this flag to `true` to follow symlink sources. Defaults to `false`.
+When a `COPY` source is a symlink, kaniko copies the symlink instead of the file or directory it points to.
+Set this flag to `true` to copy what the symlink points to. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE`
