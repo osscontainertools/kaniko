@@ -125,6 +125,7 @@ type FeatureFlags struct {
 	WarmerExecutorParity           bool
 	WarmerFailOnError              bool
 	WarmerPredefinedArgs           bool
+	EnvUnset                       bool
 }
 
 var FF FeatureFlags
@@ -258,6 +259,7 @@ func InitFeatureFlags() {
 		WarmerExecutorParity:           featureFlag("FF_KANIKO_WARMER_EXECUTOR_PARITY", false),
 		WarmerFailOnError:              featureFlag("FF_KANIKO_WARMER_FAIL_ON_ERROR", false),
 		WarmerPredefinedArgs:           featureFlag("FF_KANIKO_WARMER_PREDEFINED_ARGS", false),
+		EnvUnset:                       featureFlag("FF_KANIKO_ENV_UNSET", false),
 	}
 
 	fields := reflect.TypeFor[FeatureFlags]().NumField()

@@ -296,6 +296,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_WARMER_EXECUTOR_PARITY=1",
 	"FF_KANIKO_WARMER_FAIL_ON_ERROR=1",
 	"FF_KANIKO_WARMER_PREDEFINED_ARGS=1",
+	"FF_KANIKO_ENV_UNSET=1",
 	"KANIKO_PRINT_PLAN=1",
 	"GORACE=halt_on_error=1",
 	"KANIKO_TELEMETRY_ENDPOINT",
@@ -551,6 +552,8 @@ var platformMap = map[string]v1.Platform{
 
 // Arguments to diffoci when comparing dockerfiles
 var diffArgsMap = map[string][]string{
+	"TestRun/test_Dockerfile_test_env_unset": {"--extra-ignore-files=proc/,sys/", "--extra-ignore-layer-length-mismatch"},
+
 	// /root/.config 0x1c0 0x1ed
 	// I suspect the issue is that /root/.config pre-exists,
 	// it's where we store the docker credentials.

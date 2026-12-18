@@ -44,6 +44,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 )
 
+const defaultPathEnv = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
 type RunCommand struct {
 	BaseCommand
 	cmd         *instructions.RunCommand
@@ -435,6 +437,8 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 		newCommand = cmdRun.CmdLine
 		// Find and set absolute path of executable by setting PATH temporary
 		replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
+		pathValue := ""
+		hasPath := false
 		for _, v := range replacementEnvs {
 			entry := strings.SplitN(v, "=", 2)
 			if entry[0] != "PATH" {
@@ -442,8 +446,16 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 			}
 			// Replacement envs must be in KEY=VALUE form.
 			assert.Assert("run.path-separator", len(entry) == 2, "replacement env matching \"PATH\" has no '=' separator")
+			pathValue = entry[1]
+			hasPath = true
+		}
+		if !hasPath && kConfig.FF.EnvUnset {
+			pathValue = defaultPathEnv
+			hasPath = true
+		}
+		if hasPath {
 			oldPath := os.Getenv("PATH")
-			err := os.Setenv("PATH", entry[1])
+			err := os.Setenv("PATH", pathValue)
 			if err != nil {
 				return err
 			}
@@ -469,6 +481,9 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
+	if kConfig.FF.EnvUnset && !hasEnvKey(replacementEnvs, "PATH") {
+		replacementEnvs = append(replacementEnvs, "PATH="+defaultPathEnv)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	u := config.User
@@ -543,6 +558,16 @@ func runCommandInExec(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmdRun
 		return err
 	}
 	return nil
+}
+
+func hasEnvKey(envs []string, key string) bool {
+	for _, env := range envs {
+		existingKey, _, _ := strings.Cut(env, "=")
+		if existingKey == key {
+			return true
+		}
+	}
+	return false
 }
 
 // addDefaultHOME adds the default value for HOME if it isn't already set

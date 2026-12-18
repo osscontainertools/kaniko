@@ -17,6 +17,8 @@ limitations under the License.
 package commands
 
 import (
+	"fmt"
+
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
@@ -52,6 +54,22 @@ type EnvCommand struct {
 func (e *EnvCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
 	newEnvs := e.cmd.Env
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
+
+	if e.cmd.Unset {
+		if !kConfig.FF.EnvUnset {
+			return fmt.Errorf("ENV --unset requires FF_KANIKO_ENV_UNSET=true")
+		}
+		for _, keyVal := range newEnvs {
+			key, err := util.ResolveEnvironmentReplacement(keyVal.Key, replacementEnvs, false)
+			if err != nil {
+				return err
+			}
+			util.DeleteConfigEnv(key, config)
+			buildArgs.RemoveArg(key)
+		}
+		return nil
+	}
+
 	err := util.UpdateConfigEnv(newEnvs, config, replacementEnvs)
 	if err != nil {
 		return err

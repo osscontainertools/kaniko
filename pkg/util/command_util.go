@@ -370,6 +370,21 @@ Loop:
 	return nil
 }
 
+func DeleteConfigEnv(key string, config *v1.Config) {
+	if config.Env == nil {
+		return
+	}
+	envArray := make([]string, 0, len(config.Env))
+	for _, env := range config.Env {
+		existingKey, _, _ := strings.Cut(env, "=")
+		if existingKey == key {
+			continue
+		}
+		envArray = append(envArray, env)
+	}
+	config.Env = envArray
+}
+
 func GetActiveUserGroup(configUser string, chownStr string, replacementEnvs []string) (*Owner, error) {
 	user, err := user.Current()
 	if err != nil {

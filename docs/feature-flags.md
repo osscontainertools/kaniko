@@ -58,6 +58,7 @@ FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
 FF_KANIKO_UNPACK_XZ=true
+FF_KANIKO_ENV_UNSET=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
 FF_KANIKO_WARMER_EXECUTOR_PARITY=true
 FF_KANIKO_WARMER_FAIL_ON_ERROR=true
@@ -775,5 +776,12 @@ Becomes default in `v1.30.0`.
 
 In warmer the predefined platform args such as `TARGETARCH` resolve to empty in `FROM` and in global `ARG` defaults.
 Set this flag to `true` to resolve them from `--customPlatform` and the host.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_ENV_UNSET`
+
+`ENV --unset <key> ...` (dockerfile `1-labs`) is parsed but ignored, so the variables remain in the image config and in later build steps.
+Set this flag to `true` to remove the listed variables, remove same-named build args, and apply the Docker spec `PATH` fallback behavior when `PATH` is unset.
 Defaults to `false`.
 Becomes default in `v1.30.0`.

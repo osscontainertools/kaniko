@@ -57,7 +57,7 @@ RACE_TAGS := ,netgo,osusergo
 export GO111MODULE = on
 export GOFLAGS = -mod=vendor -buildvcs=false -trimpath
 
-export GO_TAGS = otel,git,google,aws,azure
+export GO_TAGS = otel,git,google,aws,azure,dfunset
 
 .PHONY: FORCE
 FORCE:

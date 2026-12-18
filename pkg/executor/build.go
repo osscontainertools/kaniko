@@ -289,6 +289,18 @@ func initConfig(img partial.WithConfigFile, opts *config.KanikoOptions) (*v1.Con
 
 	if imageConfig.Config.Env == nil {
 		imageConfig.Config.Env = constants.ScratchEnvVars
+	} else if config.FF.EnvUnset {
+		hasPath := false
+		for _, env := range imageConfig.Config.Env {
+			key, _, _ := strings.Cut(env, "=")
+			if key == "PATH" {
+				hasPath = true
+				break
+			}
+		}
+		if !hasPath {
+			imageConfig.Config.Env = append(constants.ScratchEnvVars, imageConfig.Config.Env...)
+		}
 	}
 	// Blank out the Onbuild command list for this image
 	imageConfig.Config.OnBuild = nil
