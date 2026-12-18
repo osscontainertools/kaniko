@@ -14,4 +14,5 @@ ENV --unset DROP BUILD_ONLY ${NAME}
 LABEL --unset drop missing
 ADD context/tars/mz1702.tar /
 VOLUME --unset /v00 /missing
-RUN mkdir /v00 && echo "build_only=${BUILD_ONLY} other=${OTHER}" > /v00/result
+# The values go into a file name because the diff ignores env and file content.
+RUN mkdir /v00 && touch "/v00/keep=${KEEP},drop=${DROP},other=${OTHER},build_only=${BUILD_ONLY}"
