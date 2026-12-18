@@ -35,4 +35,5 @@ type KanikoStage struct {
 	MetaArgs               []instructions.ArgCommand
 	Index                  int
 	Platform               string
+	Reset                  []string
 }

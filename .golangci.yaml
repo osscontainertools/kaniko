@@ -8,6 +8,7 @@ run:
     - aws
     - azure
     - dfunset
+    - dfreset
 
 linters:
   default: standard

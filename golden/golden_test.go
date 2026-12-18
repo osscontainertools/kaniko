@@ -58,6 +58,7 @@ import (
 	testissuemz1420 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1420"
 	testissuemz1427 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1427"
 	testissuemz1658 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1658"
+	testissuemz1746 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1746"
 	testissuemz195 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz195"
 	testissuemz333 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz333"
 	testissuemz334 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz334"
@@ -199,6 +200,7 @@ var allTests = map[string][]types.GoldenTests{
 	"test_issue_mz1372": testissuemz1372.Tests,
 	"test_issue_mz1427": {testissuemz1427.Tests},
 	"test_issue_mz1658": {testissuemz1658.Tests},
+	"test_issue_mz1746": {testissuemz1746.Tests},
 	"test_unittests":    testunittests.Tests,
 }
 var update bool
@@ -214,6 +216,7 @@ var previewEnv = map[string]string{
 	"FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY": "1",
 	"FF_KANIKO_FROM_LEX_ONCE":                "1",
 	"FF_KANIKO_FROM_PREDEFINED_ARGS":         "1",
+	"FF_KANIKO_FROM_RESET":                   "1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH":           "1",
 	"FF_KANIKO_NATIVE_INIT":                  "1",
 	"FF_KANIKO_RUN_HEREDOC_SCRIPT":           "1",

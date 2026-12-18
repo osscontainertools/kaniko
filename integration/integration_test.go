@@ -191,6 +191,32 @@ var imageChecks = map[string]func(*testing.T, string){
 			t.Errorf("/hello: got %q, want mz1713", hello)
 		}
 	},
+	"Dockerfile_test_issue_mz1746": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		resetFields := func(image string) v1.Config {
+			cfg, err := getImageConfig(image)
+			if err != nil {
+				t.Fatalf("config of %s: %v", image, err)
+			}
+			c := cfg.Config
+			return v1.Config{
+				Cmd:          c.Cmd,
+				Entrypoint:   c.Entrypoint,
+				Env:          c.Env,
+				ExposedPorts: c.ExposedPorts,
+				Healthcheck:  c.Healthcheck,
+				Labels:       c.Labels,
+				OnBuild:      c.OnBuild,
+				Shell:        c.Shell,
+				StopSignal:   c.StopSignal,
+				User:         c.User,
+				Volumes:      c.Volumes,
+				WorkingDir:   c.WorkingDir,
+			}
+		}
+		dockerImage := GetDockerImage(config.imageRepo, "Dockerfile_test_issue_mz1746")
+		testutil.CheckDeepEqual(t, resetFields(dockerImage), resetFields(kanikoImage))
+	},
 }
 
 func getDockerMajorVersion() int {

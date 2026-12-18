@@ -31,6 +31,7 @@ import (
 	"github.com/containerd/platforms"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/moby/buildkit/frontend/dockerfile/command"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/moby/buildkit/frontend/dockerfile/linter"
 	"github.com/moby/buildkit/frontend/dockerfile/parser"
@@ -130,6 +131,13 @@ func Parse(b []byte) ([]instructions.Stage, []instructions.ArgCommand, error) {
 	stages, metaArgs, err := instructions.Parse(p.AST, lint)
 	if err != nil {
 		return nil, nil, err
+	}
+	if !config.FF.FromReset {
+		for _, s := range stages {
+			if len(s.Reset) > 0 {
+				return nil, nil, errors.New("FROM --reset requires FF_KANIKO_FROM_RESET=true")
+			}
+		}
 	}
 
 	metaArgs, err = stripEnclosingQuotes(metaArgs)
@@ -437,13 +445,16 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			platform = platforms.Format(platforms.Normalize(parsed))
 		}
 
+		resetOnBuild := slices.Contains(stage.Reset, command.Onbuild)
 		var onBuild []string
 		var baseConfig v1.Config
 		var baseImageDigest string
 		if stage.BaseName == constants.NoBaseImage {
 			// pass
 		} else if baseImageStoredLocally {
-			onBuild = getOnBuild(stages[baseImageIndex].Commands)
+			if !resetOnBuild {
+				onBuild = getOnBuild(stages[baseImageIndex].Commands)
+			}
 		} else {
 			if opts.RequireDigest {
 				_, err = name.NewDigest(stage.BaseName)
@@ -457,7 +468,9 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			} else if err != nil {
 				return nil, nil, err
 			}
-			onBuild = baseConfig.OnBuild
+			if !resetOnBuild {
+				onBuild = baseConfig.OnBuild
+			}
 		}
 		cmds, err := ParseCommands(onBuild)
 		if err != nil {
@@ -519,6 +532,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			MetaArgs:               metaArgs,
 			Index:                  i,
 			Platform:               platform,
+			Reset:                  stage.Reset,
 		}
 	}
 	for i, s := range kanikoStages {
@@ -526,7 +540,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			if s.BaseImageStoredLocally {
 				kanikoStages[i].Platform = kanikoStages[s.BaseImageIndex].Platform
 			}
-			if s.BaseImageStoredLocally && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 {
+			if s.BaseImageStoredLocally && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && len(s.Reset) == 0 {
 				sb := kanikoStages[s.BaseImageIndex]
 				// squash stages[i] into stages[i].BaseName
 				logrus.Infof("Squashing stages: %s into %s", s.Name, sb.Name)
@@ -670,5 +684,6 @@ func Squash(a, b config.KanikoStage) config.KanikoStage {
 		MetaArgs:               append(a.MetaArgs, b.MetaArgs...),
 		Index:                  b.Index,
 		Platform:               a.Platform,
+		Reset:                  a.Reset,
 	}
 }

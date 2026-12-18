@@ -539,7 +539,7 @@ func TestInitializeConfig(t *testing.T) {
 			t.Errorf("error seen when running test %s", err)
 			t.Fail()
 		}
-		actual, _ := initializeConfig(img, nil)
+		actual, _ := initializeConfig(img, nil, nil)
 		testutil.CheckDeepEqual(t, tt.expected, actual.Config)
 	}
 }
