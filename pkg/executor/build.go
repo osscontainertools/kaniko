@@ -318,8 +318,6 @@ func resetConfig(cfg *v1.Config, keys []string) {
 	}
 }
 
-// resetArgs drops the build args inherited from a local base stage that share a name with its env,
-// as FROM --reset=env unsets each of those variables.
 func resetArgs(stage config.KanikoStage, args *dockerfile.BuildArgs, env []string) *dockerfile.BuildArgs {
 	if !stage.BaseImageStoredLocally || !slices.Contains(stage.Reset, command.Env) {
 		return args

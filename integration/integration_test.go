@@ -191,7 +191,6 @@ var imageChecks = map[string]func(*testing.T, string){
 			t.Errorf("/hello: got %q, want mz1713", hello)
 		}
 	},
-	// diffoci --semantic ignores the image config, so the reset fields are compared here
 	"Dockerfile_test_issue_mz1746": func(t *testing.T, kanikoImage string) {
 		t.Helper()
 		resetFields := func(image string) v1.Config {
