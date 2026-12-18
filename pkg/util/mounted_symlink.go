@@ -54,6 +54,10 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 	if err := InitIgnoreList(); err != nil {
 		return false, fmt.Errorf("refreshing the ignore list after moving the mounts under %s: %w", path, err)
 	}
+	// Keep in sync with RemoveVolumePathFromIgnoreList: volumes are the last len(volumes) entries.
+	for _, v := range volumes {
+		AddToIgnoreList(IgnoreListEntry{Path: v, PrefixMatchOnly: true})
+	}
 	return true, nil
 }
 

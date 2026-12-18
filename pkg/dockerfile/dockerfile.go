@@ -472,7 +472,14 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			stagesDependencies[baseImageIndex]++
 		}
 		for _, c := range stage.Commands {
+			unset := false
 			switch cmd := c.(type) {
+			case *instructions.EnvCommand:
+				unset = cmd.Unset
+			case *instructions.LabelCommand:
+				unset = cmd.Unset
+			case *instructions.VolumeCommand:
+				unset = cmd.Unset
 			case *instructions.CopyCommand:
 				if copyFromIndex, err := strconv.Atoi(cmd.From); err == nil && copyFromIndex >= i {
 					return nil, nil, fmt.Errorf("%s refers to invalid stage: %d", cmd, copyFromIndex)
@@ -493,6 +500,9 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 						}
 					}
 				}
+			}
+			if unset && !config.FF.DockerfileUnset {
+				return nil, nil, fmt.Errorf("%s --unset requires FF_KANIKO_DOCKERFILE_UNSET=true", c.Name())
 			}
 		}
 		kanikoStages[i] = config.KanikoStage{

@@ -31,6 +31,17 @@ type LabelCommand struct {
 }
 
 func (r *LabelCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
+	if r.cmd.Unset {
+		replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
+		for _, kvp := range r.cmd.Labels {
+			key, err := util.ResolveEnvironmentReplacement(kvp.Key, replacementEnvs, false)
+			if err != nil {
+				return err
+			}
+			delete(config.Labels, key)
+		}
+		return nil
+	}
 	return updateLabels(r.cmd.Labels, config, buildArgs)
 }
 

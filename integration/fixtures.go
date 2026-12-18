@@ -110,7 +110,7 @@ func compressBytes(in []byte, name string, args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-var tarFixtureNames = []string{"file.tar", "file.tar.gz", "file.bz2", "file.tar.xz", "file.tar.zst", "sys.tar.gz", "plain.gz", "junk.gz", "mz1562.tar.gz", "mz1562_symlink.tar"}
+var tarFixtureNames = []string{"file.tar", "file.tar.gz", "file.bz2", "file.tar.xz", "file.tar.zst", "sys.tar.gz", "plain.gz", "junk.gz", "mz1562.tar.gz", "mz1562_symlink.tar", "mz1702.tar"}
 
 func tarFixtureDir(config *integrationTestConfig) string {
 	return filepath.Join(config.dir, "context", "tars")
@@ -200,6 +200,14 @@ func generateTarFixtures(config *integrationTestConfig) error {
 		return err
 	}
 
+	mz1702, err := buildTar([]tarEntry{
+		{name: "real/", typeflag: tar.TypeDir, mode: 0o755},
+		{name: "data", typeflag: tar.TypeSymlink, mode: 0o777, content: "/real"},
+	})
+	if err != nil {
+		return err
+	}
+
 	gzippedGz, err := gzipBytes(gzipped)
 	if err != nil {
 		return err
@@ -240,6 +248,7 @@ func generateTarFixtures(config *integrationTestConfig) error {
 		"junk.gz":            []byte("\x1f\x8bnot a gzip stream\n"),
 		"mz1562.tar.gz":      mz1562Gz,
 		"mz1562_symlink.tar": mz1562Symlink,
+		"mz1702.tar":         mz1702,
 	}
 	for name, data := range fixtures {
 		err = os.WriteFile(filepath.Join(dir, name), data, 0o644)

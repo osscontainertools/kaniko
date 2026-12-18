@@ -1776,3 +1776,14 @@ func Test_setFileTimes(t *testing.T) {
 		})
 	}
 }
+
+func Test_RemoveVolumePathFromIgnoreList(t *testing.T) {
+	original := ignorelist
+	t.Cleanup(func() { ignorelist, volumes = original, []string{} })
+	ignorelist, volumes = []IgnoreListEntry{{"/data", true}}, []string{}
+	AddVolumePathToIgnoreList("/data/")
+	AddVolumePathToIgnoreList("/cache")
+	RemoveVolumePathFromIgnoreList("/data")
+	RemoveVolumePathFromIgnoreList("/cache")
+	testutil.CheckDeepEqual(t, []IgnoreListEntry{{"/data", true}}, ignorelist)
+}

@@ -1611,12 +1611,12 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 					}
 				}
 			case *instructions.EnvCommand:
-				keys, err := util.UpdateConfigEnv(cmd.Env, &cfg.Config, ba.ReplacementEnvs(cfg.Config.Env))
+				keys, err := util.UpdateConfigEnv(cmd.Env, &cfg.Config, ba.ReplacementEnvs(cfg.Config.Env), cmd.Unset)
 				if err != nil {
 					return nil, nil, nil, nil, err
 				}
 				// Match EnvCommand: later ENV values override arguments of the same name.
-				if config.FF.EnvOverrideArg {
+				if cmd.Unset || config.FF.EnvOverrideArg {
 					for _, key := range keys {
 						ba.RemoveArg(key)
 					}

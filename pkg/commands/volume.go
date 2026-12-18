@@ -17,6 +17,9 @@ limitations under the License.
 package commands
 
 import (
+	"maps"
+	"path/filepath"
+
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/osscontainertools/kaniko/pkg/assert"
@@ -38,6 +41,15 @@ func (v *VolumeCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.
 	resolvedVolumes, err := util.ResolveEnvironmentReplacementList(volumes, replacementEnvs, true)
 	if err != nil {
 		return err
+	}
+	if v.cmd.Unset {
+		for _, volume := range resolvedVolumes {
+			maps.DeleteFunc(config.Volumes, func(existing string, _ struct{}) bool {
+				return filepath.Clean(existing) == filepath.Clean(volume)
+			})
+			util.RemoveVolumePathFromIgnoreList(volume)
+		}
+		return nil
 	}
 	prevVolumeCount := len(config.Volumes)
 	existingVolumes := config.Volumes

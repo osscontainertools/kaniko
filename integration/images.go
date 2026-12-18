@@ -200,6 +200,7 @@ var envsMap = map[string][]string{
 	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
 	"Dockerfile_test_issue_mz1565_volume": {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_cg574":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_mz1702":        {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz1133_2":      {"FF_KANIKO_COPY_AS_ROOT=0"},
 	"Dockerfile_test_issue_mz881":         {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 }
@@ -229,6 +230,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_CROSS_REPO_MOUNT=1",
 	"FF_KANIKO_DEFER_CACHE_PUSH=1",
 	"FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES=1",
+	"FF_KANIKO_DOCKERFILE_UNSET=1",
 	"FF_KANIKO_ENV_OVERRIDE_ARG=1",
 	"FF_KANIKO_EXPAND_HEREDOC=1",
 	"FF_KANIKO_EXTRACT_FIFOS=1",
@@ -1561,6 +1563,9 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 		return []string{"-v", ctx + ":/ctx dir:ro"}
 	},
 	"Dockerfile_test_mounted_symlink_kaniko": func(ctx string) []string {
+		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/lib.so:ro"}
+	},
+	"Dockerfile_test_issue_mz1702": func(ctx string) []string {
 		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/lib.so:ro"}
 	},
 	// both names of one pair are pinned, so the mount moves rather than the link

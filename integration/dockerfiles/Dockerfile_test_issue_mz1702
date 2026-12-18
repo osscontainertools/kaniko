@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1-labs
+# mz1702: ENV, LABEL and VOLUME --unset
+# The harness mounts a file at /data/lib.so and the tar turns /data into a symlink, which rebuilds the ignore list.
+# VOLUME --unset must still find its volumes in the rebuilt list.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+ENV KEEP=1 DROP=2 OTHER=3
+LABEL keep=1 drop=2
+VOLUME /v00/ /v01 /v02 /v03 /v04 /v05 /v06 /v07 /v08 /v09 /v10 /v11 /v12 /v13 /v14 /v15 /v16 /v17 /v18 /v19 /v20 /v21 /v22 /v23 /v24 /v25 /v26 /v27 /v28 /v29 /v30 /v31 /v32 /v33 /v34 /v35 /v36 /v37 /v38 /v39 /v40 /v41 /v42 /v43 /v44 /v45 /v46 /v47 /v48 /v49 /v50 /v51 /v52 /v53 /v54 /v55 /v56 /v57 /v58 /v59 /v60 /v61 /v62 /v63
+ARG BUILD_ONLY=arg
+ARG OTHER=arg
+ENV NAME=OTHER
+ENV --unset DROP BUILD_ONLY ${NAME}
+LABEL --unset drop missing
+ADD context/tars/mz1702.tar /
+VOLUME --unset /v00 /missing
+# The values go into a file name because the diff ignores env and file content.
+RUN mkdir /v00 && touch "/v00/keep=${KEEP},drop=${DROP},other=${OTHER},build_only=${BUILD_ONLY}"
