@@ -120,8 +120,11 @@ func Parse(b []byte) ([]instructions.Stage, []instructions.ArgCommand, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := validateLabelUnset(p.AST.Children); err != nil {
-		return nil, nil, err
+	if !config.FF.LabelUnset {
+		err = validateLabelUnset(p.AST.Children)
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 	lintOptionStr, _, _, _ := parser.ParseDirective("check", b)
 	lintConfig, err := linter.ParseLintOptions(lintOptionStr)
@@ -144,9 +147,6 @@ func Parse(b []byte) ([]instructions.Stage, []instructions.ArgCommand, error) {
 }
 
 func validateLabelUnset(nodes []*parser.Node) error {
-	if config.FF.LabelUnset {
-		return nil
-	}
 	for _, node := range nodes {
 		if !strings.EqualFold(node.Value, "LABEL") {
 			continue
@@ -300,8 +300,11 @@ func ParseCommands(cmdArray []string) ([]instructions.Command, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validateLabelUnset(ast.AST.Children); err != nil {
-		return nil, err
+	if !config.FF.LabelUnset {
+		err = validateLabelUnset(ast.AST.Children)
+		if err != nil {
+			return nil, err
+		}
 	}
 	for _, child := range ast.AST.Children {
 		cmd, err := instructions.ParseCommand(child)
