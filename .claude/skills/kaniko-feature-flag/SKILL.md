@@ -19,6 +19,7 @@ Check each candidate name with `git log -S FF_KANIKO_<NAME>` and discard any tha
 
 - Default `false`: `Becomes default in` the next minor, `v1.<MINOR+1>.0`.
 - Default `true`: `Will be deprecated in` the minor that `docs/releases.md` gives for the patch the flag ships in.
+- Compatibility: the flag follows the Dockerfile specification where kaniko historically does not, and turning it on by default would make users rewrite their Dockerfiles. It defaults to `false` and never graduates. End its entry with `Currently no plans to activate.` and add it to the compatibility profile at the top of `docs/feature-flags.md`.
 
 ## 3. `docs/feature-flags.md` entry
 
