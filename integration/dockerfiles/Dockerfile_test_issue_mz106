@@ -2,5 +2,6 @@
 # Breaks on v1.29.3 without FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS.
 # The full snapshot resolves every changed path and also adds the target of each symlink.
 # The layer should only hold the symlink itself.
-FROM busybox:1.37
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
 RUN ln -s /bin/busybox /mylink

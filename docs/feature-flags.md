@@ -724,6 +724,7 @@ Becomes default in `v1.30.0`.
 
 When a `RUN` creates or changes a symlink, kaniko also stores the file it points to in the layer, even if that file did not change.
 Set this flag to `true` to store only the files the step changed. Defaults to `false`.
+It has no effect with `--use-new-run`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS`
