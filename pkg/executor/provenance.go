@@ -34,28 +34,22 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/version"
 )
 
-// Dependencies come from the plan, so a stage skipped on a cache hit still lists its base.
-func provenanceStatement(image v1.Image, opts *config.KanikoOptions, stages []config.KanikoStage, externalImageDigests map[string]string, started, finished time.Time) (provenance.Statement, error) {
-	digest, err := image.Digest()
-	if err != nil {
-		return provenance.Statement{}, err
-	}
-	pushPlatform := opts.CustomPlatform
+// pushPlatform is the platform of the stage that is pushed.
+func pushPlatform(opts *config.KanikoOptions, stages []config.KanikoStage) string {
+	platform := opts.CustomPlatform
 	for _, s := range stages {
 		if s.Push {
-			pushPlatform = s.Platform
+			platform = s.Platform
 		}
 	}
-	subject := []provenance.ResourceDescriptor{}
-	for _, destination := range opts.Destinations {
-		purl, err := provenance.PURL(destination, pushPlatform)
-		if err != nil {
-			return provenance.Statement{}, err
-		}
-		subject = append(subject, provenance.ResourceDescriptor{Name: purl, Digest: provenance.Digest(digest.String())})
-	}
-	if len(subject) == 0 {
-		subject = append(subject, provenance.ResourceDescriptor{Digest: provenance.Digest(digest.String())})
+	return platform
+}
+
+// Dependencies come from the plan, so a stage skipped on a cache hit still lists its base.
+func provenanceStatement(image v1.Image, opts *config.KanikoOptions, stages []config.KanikoStage, externalImageDigests map[string]string, started, finished time.Time) (provenance.Statement, error) {
+	subject, err := provenance.Subjects(image, opts.Destinations, pushPlatform(opts, stages))
+	if err != nil {
+		return provenance.Statement{}, err
 	}
 
 	type platformImage struct{ image, platform string }

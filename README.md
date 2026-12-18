@@ -638,7 +638,7 @@ It is the analogue of a `docker-bake.hcl`, expressed in kaniko's commands rather
 
 ### Additional Flags
 
-Every executor flag is described in [docs/cli.md](docs/cli.md).
+Every executor flag is described in [docs/cli.md](docs/cli.md). `--provenance` is covered in [docs/provenance.md](docs/provenance.md); `--sbom` attaches a Syft-generated SBOM and is only available in the `executor:alpine-ci` image, see [docs/sbom.md](docs/sbom.md).
 
 ### Feature Flags
 

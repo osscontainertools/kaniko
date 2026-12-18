@@ -32,6 +32,7 @@ target "kaniko" {
   matrix = {
     item = [
       { tag = "executor-image", target = "kaniko-executor" },
+      { tag = "executor-image-alpine-ci", target = "kaniko-alpine-ci" },
       { tag = "warmer-image", target = "kaniko-warmer" },
       { tag = "alpine-image", target = "kaniko-alpine" },
     ]

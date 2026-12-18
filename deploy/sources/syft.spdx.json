@@ -1,0 +1,100 @@
+{
+  "spdxVersion": "SPDX-2.3",
+  "dataLicense": "CC0-1.0",
+  "SPDXID": "SPDXRef-DOCUMENT",
+  "name": "syft",
+  "documentNamespace": "https://github.com/osscontainertools/kaniko/deploy/sources/syft.spdx.json",
+  "creationInfo": {
+    "created": "2026-12-13T00:00:00Z",
+    "creators": ["Organization: OSS Container Tools"]
+  },
+  "packages": [
+    {
+      "SPDXID": "SPDXRef-syft-amd64",
+      "name": "syft",
+      "versionInfo": "1.57.2",
+      "downloadLocation": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz",
+      "checksums": [{"algorithm": "SHA256", "checksumValue": "ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b"}],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [{
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:github/anchore/syft@v1.57.2?arch=amd64&checksum=sha256:ad92bd3ec1b94a3df01d4d0aec199afa9c42b72e86da436ff5f837914d32706b&download_url=https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_amd64.tar.gz"
+      }]
+    },
+    {
+      "SPDXID": "SPDXRef-syft-arm64",
+      "name": "syft",
+      "versionInfo": "1.57.2",
+      "downloadLocation": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz",
+      "checksums": [{"algorithm": "SHA256", "checksumValue": "8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6"}],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [{
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:github/anchore/syft@v1.57.2?arch=arm64&checksum=sha256:8efe605309c98798e1ee0cffdcf8c05ca26819b4cd44c0b03650f1e963e9bdb6&download_url=https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_arm64.tar.gz"
+      }]
+    },
+    {
+      "SPDXID": "SPDXRef-syft-ppc64le",
+      "name": "syft",
+      "versionInfo": "1.57.2",
+      "downloadLocation": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_ppc64le.tar.gz",
+      "checksums": [{"algorithm": "SHA256", "checksumValue": "9475031e14788f78006c63660a657671470cae841d1f221ad84d7f69c20366aa"}],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [{
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:github/anchore/syft@v1.57.2?arch=ppc64le&checksum=sha256:9475031e14788f78006c63660a657671470cae841d1f221ad84d7f69c20366aa&download_url=https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_ppc64le.tar.gz"
+      }]
+    },
+    {
+      "SPDXID": "SPDXRef-syft-riscv64",
+      "name": "syft",
+      "versionInfo": "1.57.2",
+      "downloadLocation": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_riscv64.tar.gz",
+      "checksums": [{"algorithm": "SHA256", "checksumValue": "b1c5ac17db3779f91d01a0583a78c031fa971bdbb5ea3fb1665f78722debff56"}],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [{
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:github/anchore/syft@v1.57.2?arch=riscv64&checksum=sha256:b1c5ac17db3779f91d01a0583a78c031fa971bdbb5ea3fb1665f78722debff56&download_url=https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_riscv64.tar.gz"
+      }]
+    },
+    {
+      "SPDXID": "SPDXRef-syft-s390x",
+      "name": "syft",
+      "versionInfo": "1.57.2",
+      "downloadLocation": "https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_s390x.tar.gz",
+      "checksums": [{"algorithm": "SHA256", "checksumValue": "87267ac3bcdd7c4545a5715c811cd9a96d76a06a9788b8508a17f5cf1545c280"}],
+      "licenseConcluded": "Apache-2.0",
+      "licenseDeclared": "Apache-2.0",
+      "copyrightText": "NOASSERTION",
+      "filesAnalyzed": false,
+      "externalRefs": [{
+        "referenceCategory": "PACKAGE-MANAGER",
+        "referenceType": "purl",
+        "referenceLocator": "pkg:github/anchore/syft@v1.57.2?arch=s390x&checksum=sha256:87267ac3bcdd7c4545a5715c811cd9a96d76a06a9788b8508a17f5cf1545c280&download_url=https://github.com/anchore/syft/releases/download/v1.57.2/syft_1.57.2_linux_s390x.tar.gz"
+      }]
+    }
+  ],
+  "relationships": [
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-syft-amd64"},
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-syft-arm64"},
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-syft-ppc64le"},
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-syft-riscv64"},
+    {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-syft-s390x"}
+  ]
+}

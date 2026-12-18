@@ -2429,12 +2429,23 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			if len(annotations) > 0 {
 				pushImage = mutate.Annotations(sourceImage, annotations).(v1.Image)
 			}
-			if opts.Provenance {
-				statement, err := provenanceStatement(pushImage, opts, kanikoStages, externalImageDigests, started, created)
-				if err != nil {
-					return nil, fmt.Errorf("creating provenance: %w", err)
+			if opts.Provenance || opts.SBOM {
+				statements := make([]provenance.Statement, 0, 2)
+				if opts.Provenance {
+					statement, err := provenanceStatement(pushImage, opts, kanikoStages, externalImageDigests, started, created)
+					if err != nil {
+						return nil, fmt.Errorf("creating provenance: %w", err)
+					}
+					statements = append(statements, statement)
 				}
-				attestation, err := provenance.Attestation(statement)
+				if opts.SBOM {
+					statement, err := sbomStatement(pushImage, opts, kanikoStages)
+					if err != nil {
+						return nil, fmt.Errorf("creating SBOM statement: %w", err)
+					}
+					statements = append(statements, statement)
+				}
+				attestation, err := provenance.Attestation(statements...)
 				if err != nil {
 					return nil, fmt.Errorf("creating attestation: %w", err)
 				}

@@ -62,6 +62,9 @@ type KanikoOptions struct {
 	Annotations                  keyValueArg
 	PredefinedAnnotations        bool
 	Provenance                   bool
+	SBOM                         bool
+	SBOMFormat                   string
+	SBOMFile                     string
 	ContextSource                buildenv.Source
 	CI                           buildenv.CI
 	Git                          KanikoGitOptions
