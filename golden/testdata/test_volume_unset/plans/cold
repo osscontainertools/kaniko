@@ -1,0 +1,15 @@
+FROM a.example.com/busybox:latest
+  FETCH a.example.com/busybox:latest
+  UNPACK a.example.com/busybox:latest
+VOLUME /keep /drop
+  CACHE MISS: 96dd62e20daf478ce1d1bc51438291ba8f1eb99d280f353c7f9e8078e7895bf1
+VOLUME --unset /drop
+  CACHE MISS: 522ddc4911ed4694dadcce27edd0e664d1e175c2353c74c95197d7c3547169f9
+RUN echo ok > /ok
+  CACHE MISS: 098020bbcceb2ac41cba1a7dc3597169175f357af8f6a1133d7d0e5a3c25d391
+  UPLOAD example.com/cache:098020bbcceb2ac41cba1a7dc3597169175f357af8f6a1133d7d0e5a3c25d391
+PUSH [example.com/img:latest]
+  UPLOAD sha256:3726e854f7e14d58c1dc2b1156c3759b194984a1e8484ee0f3e637bc0212cad8
+  UPLOAD VOLUME /keep /drop
+  UPLOAD VOLUME --unset /drop
+  MOUNT RUN echo ok > /ok FROM example.com/cache
