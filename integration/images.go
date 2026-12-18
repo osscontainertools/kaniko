@@ -294,6 +294,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_UNPACK_XZ=1",
 	"FF_KANIKO_UNPACK_ZSTD=1",
 	"FF_KANIKO_UNTAR_SKIP_ROOT=1",
+	"FF_KANIKO_USER_DEFAULT_ROOT_GROUP=1",
 	"FF_KANIKO_VERIFY_LAYER_DIGEST=1",
 	"FF_KANIKO_WARMER_BUILD_ARGS=1",
 	"FF_KANIKO_WARMER_EXECUTOR_PARITY=1",
@@ -564,9 +565,6 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_mz921":   {"--ignore-path=dest/linkS", "--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_multistage":    {"--extra-ignore-files=new", "--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_cross_compile": {"--platform=linux/" + crossCompileArch},
-	// We don't handle user nobody=-1 nogroup=-1 correctly
-	// if group is not set, buildkit defaults to 0
-	"TestRun/test_Dockerfile_test_user_nonexisting": {"--extra-ignore-file-permissions"},
 	// buildkit leaves files copied over identical ones out of the layer, we write them again.
 	"TestRun/test_Dockerfile_test_issue_mz1121": {"--extra-ignore-files=root/.pyenv/lib/python,root/.pyenv/lib/os.py", "--extra-ignore-layer-length-mismatch"},
 	// `COPY --from` touches the atime of copied files, so two builds differ in it.

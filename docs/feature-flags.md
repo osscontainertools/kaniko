@@ -60,6 +60,7 @@ FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
 FF_KANIKO_UNPACK_XZ=true
+FF_KANIKO_USER_DEFAULT_ROOT_GROUP=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
 FF_KANIKO_WARMER_EXECUTOR_PARITY=true
 FF_KANIKO_WARMER_FAIL_ON_ERROR=true
@@ -758,6 +759,13 @@ When `ADD` extracts a local tar archive into a directory, kaniko applies the arc
 Set this flag to `true` to skip the root `.` entry when untarring.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_USER_DEFAULT_ROOT_GROUP`
+
+When `USER` sets a numeric UID with no entry in `/etc/passwd` and no explicit group, `RUN` runs with that UID as its GID instead of the root group (`0`).
+Set this flag to `true` to run with GID `0` when the user has no primary group.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_VERIFY_LAYER_DIGEST`
 

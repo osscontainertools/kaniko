@@ -22,6 +22,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/sirupsen/logrus"
 )
 
@@ -54,7 +55,20 @@ func SyscallCredentials(userStr string) (*syscall.Credential, error) {
 		groups = append(groups, uint32(i))
 	}
 
-	if !strings.Contains(userStr, ":") {
+	if config.FF.UserDefaultRootGroup {
+		_, groupStr, _ := strings.Cut(userStr, ":")
+		if groupStr == "" {
+			if u.Gid == "" {
+				gid = 0
+			} else {
+				parsedGID, err := getGID(u.Gid)
+				if err != nil {
+					return nil, fmt.Errorf("parsing primary gid %q: %w", u.Gid, err)
+				}
+				gid = parsedGID
+			}
+		}
+	} else if !strings.Contains(userStr, ":") {
 		if u.Gid != "" {
 			gid, _ = getGID(u.Gid)
 		}
