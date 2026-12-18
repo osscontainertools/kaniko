@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1-labs
 # LABEL --unset removes inherited labels while leaving other labels intact.
 # COPY keeps the base stage separate so the labels come from an image config.
 ARG IMAGE_REPO
