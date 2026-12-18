@@ -454,6 +454,44 @@ func Test_filesToSave(t *testing.T) {
 	}
 }
 
+func Test_filesToSave_ignoredLinkTarget(t *testing.T) {
+	tmpDir := t.TempDir()
+	original := config.RootDir
+	config.RootDir = tmpDir
+	defer func() {
+		config.RootDir = original
+	}()
+	mount := filepath.Join(tmpDir, "run/secrets")
+	util.AddVolumePathToIgnoreList(mount)
+	defer util.RemoveVolumePathFromIgnoreList(mount)
+
+	if err := os.MkdirAll(mount, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(mount, "token"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmpDir, "a"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(mount, "token"), filepath.Join(tmpDir, "l")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("a", filepath.Join(tmpDir, "la")); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := filesToSave([]string{"l", "la"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(got)
+	want := []string{"a", "l", "la"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("filesToSave() = %v, want %v", got, want)
+	}
+}
+
 func TestDeduplicatePaths(t *testing.T) {
 	tests := []struct {
 		name  string
