@@ -1,34 +1,20 @@
 ---
 name: kaniko-golden-test
-description: Write, update, and run kaniko golden build-plan tests under golden/. Use when changing build planning, stage dependency ordering, cache-key computation, --dryrun output, bake target planning, or warmer planning.
+description: Add or update a kaniko golden test.
 ---
 
-# Writing and updating kaniko golden tests
+# Adding or updating a kaniko golden test
 
-Golden tests snapshot the `--dryrun` build plan. Read the Golden Tests sections of `DEVELOPMENT.md` and `docs/testplan.md` for when to add one. Changes to image contents need an integration test instead (`kaniko-integration-test`).
+Golden tests cover how kaniko plans a build, not what the image contains. Check the Golden Tests section of `docs/testplan.md` to see whether the change touches the plan. If it only changes the image, stop here and write an integration test instead (`kaniko-integration-test`).
 
-## 1. Pick the suite
+## 1. Write the case
 
-`golden/golden_test.go` registers test packages in one of four maps:
+Read "Extend the framework, not the test list" in `docs/testplan.md`. A golden case is data: a Dockerfile plus the args, env and cache state it runs with, as `types.GoldenTest` in `golden/types` describes. When a scenario cannot be expressed that way, add a field to `types.GoldenTest` and handle it in `golden/golden_test.go`. Do not write a new `Test` function.
 
-- `allTests` (`TestRun`): executor plans.
-- `bakeTests` (`TestBake`, `TestBakePrint`): `kaniko-bake.hcl` plans and print output.
-- `warmerTests` (`TestWarmer`): warmer plans.
-- `warmerBakeTests` (`TestWarmerBake`): warmer with a bakefile.
+Copy the layout of an existing package such as `golden/testdata/test_issue_mz1658` into `golden/testdata/test_issue_mz<num>/`, and register it in the map in `golden/golden_test.go` for the suite it runs in: `allTests` for the executor, `bakeTests` for bake, `warmerTests` and `warmerBakeTests` for the warmer. Base images under `<host>.example.com` are served by `fakeRegistry`, so the test needs no network.
 
-## 2. Scaffold
+## 2. Run
 
-Copy the layout of an existing package such as `golden/testdata/test_issue_mz1658` into `golden/testdata/test_issue_mz<num>/`: a `Dockerfile`, a `test.go` exporting `Tests`, and `plans/`. The fields available on a test case are in `golden/types`.
+Run and update the case as the Golden Tests section of `DEVELOPMENT.md` describes, with `TESTS=test_issue_mz<num>`.
 
-Use `<host>.example.com/...` for base images: `fakeRegistry` in `golden/golden_test.go` serves those in memory. Register the package in the matching map.
-
-## 3. Run
-
-```bash
-TESTS=test_issue_mz<num> make golden           # run
-UPDATE=1 TESTS=test_issue_mz<num> make golden  # write plans
-```
-
-`TESTS` only filters `TestRun`. For the other suites, run `go test` directly with `-run '^TestWarmer$/^test_issue_mz<num>$'` and pass `--update` to write plans, with `KANIKO_DIR=/kaniko` set as in `scripts/golden.sh`.
-
-Read every changed plan before committing, then run `make golden`.
+Read every plan that changed. A plan you did not expect to change is a regression in another case, and reviewers judge the change by these diffs. Then run `make golden` without `TESTS`.

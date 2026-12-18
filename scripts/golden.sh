@@ -31,7 +31,7 @@ FLAGS=(
 EXTRA_FLAGS=()
 
 if [[ -n ${TESTS:-} ]]; then
-  EXTRA_FLAGS+=("-run TestRun/${TESTS}")
+  EXTRA_FLAGS+=("-run /${TESTS}")
 fi
 if [[ -n ${UPDATE:-} ]]; then
   EXTRA_FLAGS+=("--update")
