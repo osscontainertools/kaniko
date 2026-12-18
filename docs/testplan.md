@@ -20,6 +20,11 @@ not the runtime.
 When an optimization changes how kaniko plans a build, golden tests make the
 change explicit and reviewable.
 
+Integration tests check the output, golden tests check how kaniko gets there.
+Use a golden test when the change cannot be seen in the image, for example a
+skipped stage, a cache hit or a changed cache key. When it can be seen in the
+image, write an integration test.
+
 ## Integration Tests
 
 The integration tests are the primary quality gate. They answer the fundamental
@@ -40,3 +45,15 @@ The test matrix covers three comparisons:
 Every bug fix must be accompanied by a new integration test Dockerfile that
 reproduces the regression. This is the only way to prove the fix is correct and
 to prevent the bug from coming back.
+
+## Extend the framework, not the test list
+
+Most features and fixes are tested by a Dockerfile that exercises them, run
+through the existing comparisons. No new test code is needed. When a scenario
+does not fit, extend the framework so every Dockerfile can use it, for example
+with a new per-Dockerfile option or a new comparison. Do not write a test for a
+single feature.
+
+If a feature needs an ad hoc test, such as a unit test or a dedicated
+integration test, that points to a gap in the testing strategy. The fix for that
+gap is in the framework.
