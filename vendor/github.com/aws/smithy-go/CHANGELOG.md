@@ -1,3 +1,9 @@
+# Release (2026-12-17)
+
+## General Highlights
+* **Bug Fix**: WriteTo on a closed request body now returns a nil error instead of io.EOF.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # Release (2026-12-16)
 
 ## General Highlights
