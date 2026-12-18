@@ -46,7 +46,6 @@ import (
 	testbakegroups "github.com/osscontainertools/kaniko/golden/testdata/test_bake_groups"
 	testbakematrix "github.com/osscontainertools/kaniko/golden/testdata/test_bake_matrix"
 	testbakevariables "github.com/osscontainertools/kaniko/golden/testdata/test_bake_variables"
-	testfromreset "github.com/osscontainertools/kaniko/golden/testdata/test_from_reset"
 	testissuemz1126 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1126"
 	testissuemz1128 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1128"
 	testissuemz1133 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1133"
@@ -59,6 +58,7 @@ import (
 	testissuemz1420 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1420"
 	testissuemz1427 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1427"
 	testissuemz1658 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1658"
+	testissuemz1746 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1746"
 	testissuemz195 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz195"
 	testissuemz333 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz333"
 	testissuemz334 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz334"
@@ -180,7 +180,6 @@ func renderCommand(env map[string]string, args []string) string {
 }
 
 var allTests = map[string][]types.GoldenTests{
-	"test_from_reset":   {testfromreset.Tests},
 	"test_issue_mz195":  {testissuemz195.Tests},
 	"test_issue_mz333":  {testissuemz333.Tests},
 	"test_issue_mz334":  {testissuemz334.Tests},
@@ -201,6 +200,7 @@ var allTests = map[string][]types.GoldenTests{
 	"test_issue_mz1372": testissuemz1372.Tests,
 	"test_issue_mz1427": {testissuemz1427.Tests},
 	"test_issue_mz1658": {testissuemz1658.Tests},
+	"test_issue_mz1746": {testissuemz1746.Tests},
 	"test_unittests":    testunittests.Tests,
 }
 var update bool

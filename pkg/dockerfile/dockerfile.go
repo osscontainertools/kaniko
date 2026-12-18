@@ -445,11 +445,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			platform = platforms.Format(platforms.Normalize(parsed))
 		}
 
-		var reset []string
-		if config.FF.FromReset {
-			reset = stage.Reset
-		}
-		resetOnBuild := slices.Contains(reset, command.Onbuild)
+		resetOnBuild := slices.Contains(stage.Reset, command.Onbuild)
 		var onBuild []string
 		var baseConfig v1.Config
 		var baseImageDigest string
@@ -536,7 +532,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			MetaArgs:               metaArgs,
 			Index:                  i,
 			Platform:               platform,
-			Reset:                  reset,
+			Reset:                  stage.Reset,
 		}
 	}
 	for i, s := range kanikoStages {

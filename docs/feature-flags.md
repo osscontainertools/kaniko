@@ -345,7 +345,7 @@ Supports `--reset` in `FROM` instructions to clear inherited base image configur
 Set this flag to `true` on the warmer and the executor to enable `FROM --reset`.
 The warmer also needs `FF_KANIKO_WARMER_EXECUTOR_PARITY`.
 Defaults to `false`.
-Becomes default in `v1.30.0`.
+Becomes default once `--reset` is part of the stable Dockerfile syntax.
 
 ## Flag `FF_KANIKO_GLOB_CHAR_PATHS`
 

@@ -1,0 +1,36 @@
+FROM registry.example.com/busybox:latest AS base
+  STREAM registry.example.com/busybox:latest
+ENV FOO=bar
+  CACHE MISS: 77ba554f6517886e3b89001157344b2738f3bba3358b70ed17827adda5d15fb5
+ARG FOO=arg
+  CACHE MISS: 64d60b310027452f0f886d82fb4396223346c8ec7b20a8fd0955f105e87c3632
+ONBUILD RUN echo onbuild > /onbuild
+  CACHE MISS: 26f7710cbbdff306c87c949b2db6dc4ece36cab0f99c39597364522ab3289844
+RUN echo base > /base
+  CACHE HIT: 287ef1a150e9b2546e11dd3be09b8f184d3f71b3915f6c40a2c9e9245854b986
+SAVE STAGE /kaniko/stages/0
+
+FROM base AS plain
+  UNPACK /kaniko/stages/0
+RUN echo onbuild > /onbuild
+  CACHE HIT: c6e06def8c229a3fa40fcb7060dc0f908d8b19335c3f2d915f7a1cb9ed7512b6
+RUN echo child > /child
+  CACHE HIT: 23fc54831c76a70af21b830bcd7526fe6116479755931a32c7798c3b69b3a8dd
+SAVE FILES [/child] /kaniko/deps/1
+CLEAN
+
+FROM --reset=env,onbuild base AS final
+  UNPACK /kaniko/stages/0
+RUN echo child > /child
+  CACHE HIT: d9a038106693bc82a4765c855ca1f937ac91843985d59c4d79363f6a384c9c62
+COPY --from=plain /child /plain
+RUN echo final > /final
+PUSH [example.com/img:latest]
+  UPLOAD sha256:3726e854f7e14d58c1dc2b1156c3759b194984a1e8484ee0f3e637bc0212cad8
+  UPLOAD ENV FOO=bar
+  UPLOAD ARG FOO=arg
+  UPLOAD ONBUILD RUN echo onbuild > /onbuild
+  MOUNT RUN echo base > /base FROM example.com/cache
+  MOUNT RUN echo child > /child FROM example.com/cache
+  UPLOAD COPY --from=plain /child /plain
+  UPLOAD RUN echo final > /final

@@ -14,18 +14,19 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-package testfromreset
+package testissuemz1746
 
 import "github.com/osscontainertools/kaniko/golden/types"
 
 var seeded = []string{
-	"7220f6f92bde8a6058e353533d43c05f3e6f3740a248955eca4af223ce4d843b",
-	"ff06ff094b4760d0b8a0196c4e0bad1c302dba0722ad00d9cf890b334148dc67",
-	"9f12d873fcd265779ee751d99fc1f7a8ef35bbc6d054bd43be7f51bec47dde62",
+	"287ef1a150e9b2546e11dd3be09b8f184d3f71b3915f6c40a2c9e9245854b986",
+	"c6e06def8c229a3fa40fcb7060dc0f908d8b19335c3f2d915f7a1cb9ed7512b6",
+	"23fc54831c76a70af21b830bcd7526fe6116479755931a32c7798c3b69b3a8dd",
+	"d9a038106693bc82a4765c855ca1f937ac91843985d59c4d79363f6a384c9c62",
 }
 
 var Tests = types.GoldenTests{
-	Name:       "test_from_reset",
+	Name:       "test_issue_mz1746",
 	Dockerfile: "Dockerfile",
 	Tests: []types.GoldenTest{
 		{

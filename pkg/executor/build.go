@@ -213,11 +213,7 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 	if extractMediaTypeVendor(outMediaType) != types.OCIVendorPrefix && opts.Compression == config.ZStd {
 		logrus.Warn("ignoring --compression=zstd, the Docker schema2 output format has no zstd layer media type, use --image-format=oci for zstd layers")
 	}
-	var reset []string
-	if config.FF.FromReset {
-		reset = stage.Reset
-	}
-	imageConfig, err := initializeConfig(sourceImage, &_opts, reset)
+	imageConfig, err := initializeConfig(sourceImage, &_opts, stage.Reset)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +287,6 @@ func resetConfig(cfg *v1.Config, keys []string) {
 		switch key {
 		case command.Cmd:
 			cfg.Cmd = nil
-			cfg.ArgsEscaped = false
 		case command.Entrypoint:
 			cfg.Entrypoint = nil
 		case command.Env:
@@ -318,6 +313,23 @@ func resetConfig(cfg *v1.Config, keys []string) {
 			assert.Unreachable("unknown FROM --reset key %q", key)
 		}
 	}
+	if len(keys) > 0 && len(cfg.Cmd) == 0 && len(cfg.Entrypoint) == 0 {
+		cfg.ArgsEscaped = false
+	}
+}
+
+// resetArgs drops the build args inherited from a local base stage that share a name with its env,
+// as FROM --reset=env unsets each of those variables.
+func resetArgs(stage config.KanikoStage, args *dockerfile.BuildArgs, env []string) *dockerfile.BuildArgs {
+	if !stage.BaseImageStoredLocally || !slices.Contains(stage.Reset, command.Env) {
+		return args
+	}
+	args = args.Clone()
+	for _, kv := range env {
+		key, _, _ := strings.Cut(kv, "=")
+		args.RemoveArg(key)
+	}
+	return args
 }
 
 func initConfig(img partial.WithConfigFile, opts *config.KanikoOptions, reset []string) (*v1.ConfigFile, error) {
@@ -326,9 +338,7 @@ func initConfig(img partial.WithConfigFile, opts *config.KanikoOptions, reset []
 		return nil, err
 	}
 
-	if len(reset) > 0 {
-		resetConfig(&imageConfig.Config, reset)
-	}
+	resetConfig(&imageConfig.Config, reset)
 	if imageConfig.Config.Env == nil {
 		imageConfig.Config.Env = slices.Clone(constants.ScratchEnvVars)
 	}
@@ -1569,15 +1579,16 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				assert.Assert("executor.build.base-env-match", slices.Equal(baseConfig.Config.Env, s.BaseEnv), "stage %d base env %v equals the planned base env %v", s.Index, baseConfig.Config.Env, s.BaseEnv)
 			}
 		}
-		var reset []string
-		if config.FF.FromReset {
-			reset = s.Reset
-		}
-		cfg, err := initializeConfig(image, opts, reset)
+		baseConfig, err := image.ConfigFile()
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
-		if len(reset) > 0 {
+		ba = resetArgs(s, ba, baseConfig.Config.Env)
+		cfg, err := initializeConfig(image, opts, s.Reset)
+		if err != nil {
+			return nil, nil, nil, nil, err
+		}
+		if len(s.Reset) > 0 {
 			image, err = mutate.Config(image, cfg.Config)
 			if err != nil {
 				return nil, nil, nil, nil, err
@@ -1744,7 +1755,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 	for _, s := range stages {
 		needsRootFS := len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0 || (s.Index == 0 && opts.InitialFSUnpacked)
 		resetFlag := ""
-		if config.FF.FromReset && len(s.Reset) > 0 {
+		if len(s.Reset) > 0 {
 			resetFlag = "--reset=" + strings.Join(s.Reset, ",") + " "
 		}
 		if s.Name != "" {
@@ -2029,7 +2040,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			}
 			args := baseArgs
 			if stage.BaseImageStoredLocally {
-				args = stageArgs[stage.BaseImageIndex]
+				args = resetArgs(stage, stageArgs[stage.BaseImageIndex], stageConfigs[stage.BaseImageIndex].Env)
 			}
 			assert.Assert("executor.build.stage-order", args != nil, "stages must be processed in order: base stage %d not yet in stageArgs", stage.BaseImageIndex)
 
@@ -2049,16 +2060,14 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			} else {
 				compositeKey = NewCompositeCache(sb.baseImageDigest)
 			}
-			if config.FF.FromReset && len(stage.Reset) > 0 && compositeKey != nil {
+			if len(stage.Reset) > 0 && compositeKey != nil {
 				compositeKey.AddKey("--reset=" + strings.Join(stage.Reset, ","))
 			}
 
 			cfg := sb.cf.Config
 			if stage.BaseImageStoredLocally {
 				cfg = stageConfigs[stage.BaseImageIndex]
-				if config.FF.FromReset && len(stage.Reset) > 0 {
-					resetConfig(&cfg, stage.Reset)
-				}
+				resetConfig(&cfg, stage.Reset)
 			}
 			finalCacheKey, ci, resultCfg, err := sb.optimize(compositeKey, cfg, sb.args, opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, false)
 			if err != nil {
@@ -2121,7 +2130,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	squash:
 		for i, s := range kanikoStages {
 			if buildTargets[s.Index] || stagesDependencies[s.Index] > 0 || copyDependencies[s.Index] > 0 {
-				if s.BaseImageStoredLocally && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && !(config.FF.FromReset && len(s.Reset) > 0) {
+				if s.BaseImageStoredLocally && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && len(s.Reset) == 0 {
 					sb := kanikoStages[position[s.BaseImageIndex]]
 					for _, c := range sb.Commands {
 						_, isOnbuild := c.(*instructions.OnbuildCommand)
@@ -2301,7 +2310,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		args := baseArgs
 		if stage.BaseImageStoredLocally {
 			remoteBaseImage[stage.Index] = remoteBaseImage[stage.BaseImageIndex]
-			args = stageArgs[stage.BaseImageIndex]
+			baseConfig, err := baseImage.ConfigFile()
+			if err != nil {
+				return nil, err
+			}
+			args = resetArgs(stage, stageArgs[stage.BaseImageIndex], baseConfig.Config.Env)
 		}
 		assert.Assert("executor.build.stage-order", args != nil, "stages must be processed in order: base stage %d not yet in stageArgs", stage.BaseImageIndex)
 		// args is a pointer but is cloned inside newStageBuilder, so sharing it is safe.
@@ -2335,7 +2348,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 				compositeKey = NewCompositeCache(sb.baseImageDigest)
 			}
 		}
-		if config.FF.FromReset && len(stage.Reset) > 0 {
+		if len(stage.Reset) > 0 {
 			compositeKey.AddKey("--reset=" + strings.Join(stage.Reset, ","))
 		}
 

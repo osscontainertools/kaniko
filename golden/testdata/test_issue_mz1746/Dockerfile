@@ -1,10 +1,15 @@
 FROM registry.example.com/busybox:latest AS base
 ENV FOO=bar
+ARG FOO=arg
 ONBUILD RUN echo onbuild > /onbuild
 RUN echo base > /base
 
-FROM --reset=onbuild,env base AS reset-child
+FROM base AS plain
 RUN echo child > /child
 
-FROM reset-child AS final
+FROM --reset=onbuild,env base AS reset
+RUN echo child > /child
+
+FROM reset AS final
+COPY --from=plain /child /plain
 RUN echo final > /final
