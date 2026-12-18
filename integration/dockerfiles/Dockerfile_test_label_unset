@@ -1,0 +1,11 @@
+# LABEL --unset removes inherited labels while leaving other labels intact.
+# COPY keeps the base stage separate so the labels come from an image config.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS base
+LABEL remove=one expanded=two keep=three restore=old
+
+FROM base
+ARG key=expanded
+LABEL --unset remove $key missing restore
+LABEL restore=new blank=""
+COPY --from=base /bin/busybox /copied-busybox

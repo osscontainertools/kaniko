@@ -31,6 +31,22 @@ type LabelCommand struct {
 }
 
 func (r *LabelCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
+	if r.cmd.Unset {
+		replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
+		keys := make([]string, 0, len(r.cmd.Labels))
+		for _, kvp := range r.cmd.Labels {
+			key, err := util.ResolveEnvironmentReplacement(kvp.Key, replacementEnvs, false)
+			if err != nil {
+				return err
+			}
+			keys = append(keys, key)
+		}
+		for _, key := range keys {
+			logrus.Infof("Removing label %s", key)
+			delete(config.Labels, key)
+		}
+		return nil
+	}
 	return updateLabels(r.cmd.Labels, config, buildArgs)
 }
 

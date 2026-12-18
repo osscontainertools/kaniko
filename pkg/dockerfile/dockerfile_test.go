@@ -76,6 +76,31 @@ func Test_ParseStages_ArgValueWithQuotes(t *testing.T) {
 	}
 }
 
+func TestParseLabelUnset(t *testing.T) {
+	stages, _, err := Parse([]byte("FROM scratch\nLABEL --unset first second\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd, ok := stages[0].Commands[0].(*instructions.LabelCommand)
+	if !ok || !cmd.Unset || len(cmd.Labels) != 2 || cmd.Labels[0].Key != "first" || cmd.Labels[1].Key != "second" {
+		t.Fatalf("unexpected command: %#v", stages[0].Commands[0])
+	}
+	for _, line := range []string{"LABEL --unset", "LABEL --unset key=value", "ENV --unset key", "VOLUME --unset /data"} {
+		t.Run(line, func(t *testing.T) {
+			if _, _, err := Parse([]byte("FROM scratch\n" + line + "\n")); err == nil {
+				t.Fatalf("expected %q to be rejected", line)
+			}
+		})
+	}
+	cmds, err := ParseCommands([]string{"LABEL --unset first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cmd, ok := cmds[0].(*instructions.LabelCommand); !ok || !cmd.Unset {
+		t.Fatalf("unexpected ONBUILD command: %#v", cmds[0])
+	}
+}
+
 func Test_stripEnclosingQuotes(t *testing.T) {
 	type testCase struct {
 		name     string

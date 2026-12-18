@@ -73,9 +73,21 @@ const (
 	dockerfilesPath = "dockerfiles"
 )
 
-// can be removed once buildkit releases this fix
-// https://github.com/moby/buildkit/issues/6712
 var imageChecks = map[string]func(*testing.T, string){
+	"Dockerfile_test_label_unset": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		img, err := getImage(kanikoImage)
+		if err != nil {
+			t.Fatalf("getImage %s: %v", kanikoImage, err)
+		}
+		cfg, err := img.ConfigFile()
+		if err != nil {
+			t.Fatalf("config of %s: %v", kanikoImage, err)
+		}
+		testutil.CheckDeepEqual(t, map[string]string{"keep": "three", "restore": "new", "blank": ""}, cfg.Config.Labels)
+	},
+	// can be removed once buildkit releases this fix
+	// https://github.com/moby/buildkit/issues/6712
 	"Dockerfile_test_issue_mz334": func(t *testing.T, kanikoImage string) {
 		t.Helper()
 		// inspect reads the daemon, the build only pushed to the registry
@@ -864,6 +876,9 @@ func TestKanikoOnly(t *testing.T) {
 				kanikoImage := GetKanikoImage(config.imageRepo, dockerfile)
 				diffoci(t, base, kanikoImage, "--semantic")
 				testutil.CheckDeepEqual(t, manifestMediaTypes(t, base), manifestMediaTypes(t, kanikoImage))
+			}
+			if check, ok := imageChecks[dockerfile]; ok {
+				check(t, GetKanikoImage(config.imageRepo, dockerfile))
 			}
 			checkAnnotations(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
 			checkProvenance(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))

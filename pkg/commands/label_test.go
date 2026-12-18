@@ -17,6 +17,7 @@ limitations under the License.
 package commands
 
 import (
+	"reflect"
 	"testing"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -70,4 +71,46 @@ func TestUpdateLabels(t *testing.T) {
 	}
 	err := updateLabels(labels, cfg, buildArgs)
 	testutil.CheckErrorAndDeepEqual(t, false, err, expectedLabels, cfg.Labels)
+}
+
+func TestLabelUnset(t *testing.T) {
+	tests := []struct {
+		name     string
+		labels   map[string]string
+		keys     []string
+		expected map[string]string
+	}{
+		{
+			name:     "multiple inherited labels and missing key",
+			labels:   map[string]string{"remove": "one", "expanded": "two", "keep": ""},
+			keys:     []string{"remove", "$key", "missing"},
+			expected: map[string]string{"keep": ""},
+		},
+		{
+			name:     "all labels",
+			labels:   map[string]string{"remove": "one"},
+			keys:     []string{"remove"},
+			expected: map[string]string{},
+		},
+		{
+			name: "nil labels",
+			keys: []string{"missing"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &v1.Config{Labels: tt.labels, Env: []string{"key=expanded"}}
+			cmd := &instructions.LabelCommand{Unset: true}
+			for _, key := range tt.keys {
+				cmd.Labels = append(cmd.Labels, instructions.KeyValuePair{Key: key})
+			}
+			err := (&LabelCommand{cmd: cmd}).ExecuteCommand(cfg, dockerfile.NewBuildArgs(nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(cfg.Labels, tt.expected) {
+				t.Errorf("labels = %v, want %v", cfg.Labels, tt.expected)
+			}
+		})
+	}
 }

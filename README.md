@@ -27,6 +27,10 @@ kaniko is meant to be run as an image: `ghcr.io/osscontainertools/kaniko:latest`
 running the kaniko executor binary in another image, as it might not work as you
 expect - see [Known Issues](#known-issues).
 
+Dockerfiles may use `LABEL --unset key1 [key2 ...]` to remove labels inherited
+from the base image or set by earlier instructions. Missing keys are ignored.
+Other Dockerfile builders may not support this syntax.
+
 <!-- START doctoc generated TOC please keep comment here to allow auto update -->
 <!-- DON'T EDIT THIS SECTION, INSTEAD RE-RUN doctoc TO UPDATE -->
 

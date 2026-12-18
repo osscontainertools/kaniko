@@ -322,7 +322,8 @@ func parseMaintainer(req parseRequest) (*MaintainerCommand, error) {
 }
 
 func parseLabel(req parseRequest) (*LabelCommand, error) {
-	flUnset := addUnsetFlag(req)
+	// Kaniko supports LABEL --unset independently of BuildKit's dfunset tag.
+	flUnset := req.flags.AddBool("unset", false)
 	if err := req.flags.Parse(); err != nil {
 		return nil, err
 	}

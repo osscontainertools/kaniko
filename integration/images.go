@@ -1123,6 +1123,8 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_reproducible_mounted_base": {},
 	}
 	d.TestKanikoOnlyDockerfiles = map[string]struct{}{
+		// Docker's default builder does not support LABEL --unset.
+		"Dockerfile_test_label_unset":    {},
 		"Dockerfile_test_issue_2567":     {},
 		"Dockerfile_test_issue_cg326_2":  {},
 		"Dockerfile_test_issue_cg326_3":  {},
