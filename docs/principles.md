@@ -22,6 +22,10 @@ Reading the filesystem kaniko builds must not change it. kaniko, the snapshotter
 
 Everything kaniko writes for itself, the build context, saved stages and staging files included, lives under `config.KanikoDir`, `/kaniko` by default. Nothing goes to `/tmp` or anywhere else on the root filesystem, because everything outside the kaniko directory ends up in the image.
 
+### Resolved paths stay out of the kaniko directory
+
+The build controls the filesystem kaniko runs on, so any path in it can be a symlink into the kaniko directory. After resolving a path, with `securejoin` or `filepath.EvalSymlinks`, check that the result does not land in the kaniko directory before reading or writing it. `util.CheckSource` does this for copy sources.
+
 ### kaniko is a single binary
 
 kaniko does not call out to other binaries for its own work. Compression, scanning and everything else kaniko does happens inside the kaniko binary. The only processes it starts are the ones a `RUN` instruction asks for. kaniko works inside the filesystem it builds, and a `RUN` step can replace any binary on it. Every call to an external binary trusts a file the build may have taken over.
