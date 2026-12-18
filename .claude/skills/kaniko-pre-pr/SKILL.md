@@ -5,7 +5,7 @@ description: Check a kaniko change before opening a pull request.
 
 # Checking a kaniko change before a pull request
 
-This walks through "Creating a PR" in `DEVELOPMENT.md` on the branch diff, `git diff main...HEAD`.
+This walks through "Creating a PR" in `DEVELOPMENT.md` on the branch diff against the PR target, `git fetch upstream && git diff upstream/main...HEAD`. A stale local `main` would hide commits the PR contains.
 
 ## 1. Review the diff
 

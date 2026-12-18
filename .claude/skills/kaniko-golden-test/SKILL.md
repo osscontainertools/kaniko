@@ -15,6 +15,6 @@ Copy the layout of an existing package such as `golden/testdata/test_issue_mz165
 
 ## 2. Run
 
-Run and update the case as the Golden Tests section of `DEVELOPMENT.md` describes, with `TESTS=test_issue_mz<num>`.
+Run and update the case as the Golden Tests section of `DEVELOPMENT.md` describes, with `TESTS='^test_issue_mz<num>$'`. Without the anchors, `test_issue_mz123` also matches `test_issue_mz1233`, and `UPDATE=1` rewrites its plans too.
 
 Read every plan that changed. A plan you did not expect to change is a regression in another case, and reviewers judge the change by these diffs. Then run `make golden` without `TESTS`.

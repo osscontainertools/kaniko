@@ -30,6 +30,6 @@ Insert it in alphabetical order and follow the template. These are user-facing d
 
 <What kaniko does with the flag off, as the user sees it.>
 Set this flag to `true` to <what changes>.
-Defaults to `false`.
-Becomes default in `v1.<MINOR+1>.0`.
+Defaults to `<false|true>`.
+<The graduation line from step 2.>
 ```
