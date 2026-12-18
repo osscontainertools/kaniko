@@ -2561,20 +2561,22 @@ func filesToSave(deps []string, mountDeps []string) ([]string, error) {
 				return nil, fmt.Errorf("could not find relative path to %s: %w", config.RootDir, err)
 			}
 			srcFiles = append(srcFiles, link)
-			for p := f; config.FF.CopyFollowSymlink; {
-				target, err := os.Readlink(p)
-				if err != nil {
-					break
+			if config.FF.CopyFollowSymlink {
+				for p := f; ; {
+					target, err := os.Readlink(p)
+					if err != nil {
+						break
+					}
+					if !filepath.IsAbs(target) {
+						target = filepath.Join(filepath.Dir(p), target)
+					}
+					p = target
+					rel, err := filepath.Rel(config.RootDir, p)
+					if err != nil {
+						return nil, fmt.Errorf("could not find relative path to %s: %w", config.RootDir, err)
+					}
+					srcFiles = append(srcFiles, rel)
 				}
-				if !filepath.IsAbs(target) {
-					target = filepath.Join(filepath.Dir(p), target)
-				}
-				p = target
-				rel, err := filepath.Rel(config.RootDir, p)
-				if err != nil {
-					return nil, fmt.Errorf("could not find relative path to %s: %w", config.RootDir, err)
-				}
-				srcFiles = append(srcFiles, rel)
 			}
 		}
 		f, err := filepath.Rel(config.RootDir, f)
