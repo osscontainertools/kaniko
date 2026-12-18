@@ -120,6 +120,9 @@ func Parse(b []byte) ([]instructions.Stage, []instructions.ArgCommand, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := validateLabelUnset(p.AST.Children); err != nil {
+		return nil, nil, err
+	}
 	lintOptionStr, _, _, _ := parser.ParseDirective("check", b)
 	lintConfig, err := linter.ParseLintOptions(lintOptionStr)
 	if err != nil {
@@ -138,6 +141,24 @@ func Parse(b []byte) ([]instructions.Stage, []instructions.ArgCommand, error) {
 	}
 
 	return stages, metaArgs, nil
+}
+
+func validateLabelUnset(nodes []*parser.Node) error {
+	if config.FF.LabelUnset {
+		return nil
+	}
+	for _, node := range nodes {
+		if !strings.EqualFold(node.Value, "LABEL") {
+			continue
+		}
+		for _, flag := range node.Flags {
+			name, _, _ := strings.Cut(flag, "=")
+			if name == "--unset" {
+				return parser.WithLocation(fmt.Errorf("LABEL --unset requires FF_KANIKO_LABEL_UNSET=true"), node.Location())
+			}
+		}
+	}
+	return nil
 }
 
 // expandNestedArgs tries to resolve nested ARG value against the previously defined ARGs
@@ -277,6 +298,9 @@ func ParseCommands(cmdArray []string) ([]instructions.Command, error) {
 	cmdString := strings.Join(cmdArray, "\n")
 	ast, err := parser.Parse(strings.NewReader(cmdString))
 	if err != nil {
+		return nil, err
+	}
+	if err := validateLabelUnset(ast.AST.Children); err != nil {
 		return nil, err
 	}
 	for _, child := range ast.AST.Children {

@@ -32,6 +32,7 @@ FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_IGNORE_CACHE_DIR=true
 FF_KANIKO_INHERIT_COMPRESSION=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
+FF_KANIKO_LABEL_UNSET=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
@@ -396,6 +397,13 @@ Becomes default in `v1.30.0`.
 
 `ADD` takes any local compressed file for a tar archive, so a gzip file whose content is not a tar fails with `unpacking local tar: unexpected EOF`.
 Set this flag to `true` to add such a file as it is.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_LABEL_UNSET`
+
+By default, `LABEL --unset` is not supported.
+Set this flag to `true` to remove specified labels from the image config.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

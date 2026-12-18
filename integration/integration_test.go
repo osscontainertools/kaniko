@@ -85,6 +85,16 @@ var imageChecks = map[string]func(*testing.T, string){
 			t.Fatalf("config of %s: %v", kanikoImage, err)
 		}
 		testutil.CheckDeepEqual(t, map[string]string{"keep": "three", "restore": "new", "blank": ""}, cfg.Config.Labels)
+		t.Run("disabled", func(t *testing.T) {
+			flags := []string{"run", "--rm", "--net=host", "-v", config.dir + ":/workspace:ro"}
+			flags = addKanikoEnvFlags(flags, t.Name())
+			flags = append(flags, "-e", "FF_KANIKO_LABEL_UNSET=0", ExecutorImage,
+				"-f", "/workspace/dockerfiles/Dockerfile_test_label_unset", "-c", "/workspace", "--no-push")
+			out, err := exec.Command("docker", flags...).CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "LABEL --unset requires FF_KANIKO_LABEL_UNSET=true") {
+				t.Fatalf("disabled LABEL --unset: error %v, output:\n%s", err, out)
+			}
+		})
 	},
 	// can be removed once buildkit releases this fix
 	// https://github.com/moby/buildkit/issues/6712

@@ -23,6 +23,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/testutil"
 )
 
@@ -77,6 +78,34 @@ func Test_ParseStages_ArgValueWithQuotes(t *testing.T) {
 }
 
 func TestParseLabelUnset(t *testing.T) {
+	t.Cleanup(config.InitFeatureFlags)
+	t.Setenv("FF_KANIKO_LABEL_UNSET", "0")
+	if err := os.Unsetenv("FF_KANIKO_LABEL_UNSET"); err != nil {
+		t.Fatal(err)
+	}
+	config.InitFeatureFlags()
+	if config.FF.LabelUnset {
+		t.Fatal("LABEL --unset must be disabled by default")
+	}
+	for _, line := range []string{"LABEL --unset first", "LABEL --unset=false first=value"} {
+		if _, _, err := Parse([]byte("FROM scratch\n" + line + "\n")); err == nil {
+			t.Errorf("expected %q to be rejected when disabled", line)
+		}
+		if _, err := ParseCommands([]string{line}); err == nil {
+			t.Errorf("expected ONBUILD %q to be rejected when disabled", line)
+		}
+	}
+	if _, _, err := Parse([]byte("FROM scratch\nLABEL first=value\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv("FF_KANIKO_LABEL_UNSET", "0")
+	config.InitFeatureFlags()
+	if _, _, err := Parse([]byte("FROM scratch\nLABEL --unset first\n")); err == nil {
+		t.Error("expected LABEL --unset to be rejected when explicitly disabled")
+	}
+	t.Setenv("FF_KANIKO_LABEL_UNSET", "1")
+	config.InitFeatureFlags()
 	stages, _, err := Parse([]byte("FROM scratch\nLABEL --unset first second\n"))
 	if err != nil {
 		t.Fatal(err)
