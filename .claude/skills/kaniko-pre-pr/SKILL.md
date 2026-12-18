@@ -1,33 +1,23 @@
 ---
 name: kaniko-pre-pr
-description: Check a kaniko branch against the project's principles, coding guidelines, test policy and contribution conventions, and run the CI checks locally, before opening or reviewing a pull request.
+description: Check a kaniko change before opening a pull request.
 ---
 
-# kaniko pre-PR checklist
+# Checking a kaniko change before a pull request
 
-Review the branch diff (`git diff main...HEAD`), then run the checks.
+This walks through "Creating a PR" in `DEVELOPMENT.md` on the branch diff, `git diff main...HEAD`.
 
 ## 1. Review the diff
 
-Read each doc and apply it to the new and modified lines:
+Check the new and changed lines against the standards in `CONTRIBUTING.md` and the docs it links. Reviewers apply the same docs, so whatever they would flag is cheaper to fix now.
 
-- `docs/principles.md`
-- `docs/coding-guidelines.md`
-- `docs/releases.md` for whether the change needs a feature flag (`kaniko-feature-flag`)
-- the testing section of `DEVELOPMENT.md` and `docs/testplan.md` for which test the change needs (`kaniko-integration-test`, `kaniko-golden-test`)
+- Feature flag: `docs/releases.md` decides whether the change needs one (`kaniko-feature-flag`).
+- Tests: "What to add when contributing" in `DEVELOPMENT.md` decides which test the change needs (`kaniko-integration-test`, `kaniko-golden-test`).
 
-## 2. Run the CI checks
+## 2. Run the checks
 
-```bash
-make test
-make golden
-go vet ./pkg/... ./cmd/...   # slim build, no tags
-```
-
-`make test` includes the license headers and lint. If `.github/workflows/` changed, also run `gh actions-lock --no-fix`.
-
-Never run `out/executor` directly on the host.
+Run the checks listed in "Creating a PR" in `DEVELOPMENT.md`. CI runs the same ones on every PR, so a failure here is a failure there.
 
 ## 3. Commits and PR
 
-Follow `CONTRIBUTING.md` for commit subjects and bodies, and fill in `.github/pull_request_template.md`.
+Write the commit messages as `CONTRIBUTING.md` describes, and fill in `.github/pull_request_template.md`.
