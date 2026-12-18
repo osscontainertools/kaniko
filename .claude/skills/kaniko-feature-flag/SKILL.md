@@ -1,6 +1,6 @@
 ---
 name: kaniko-feature-flag
-description: Introduce a new kaniko feature flag: suggest its name, pick its graduation window, and write its docs/feature-flags.md entry. Use when a change needs a new FF_KANIKO_* or FF_KANIKO_DEPRECATE_* flag.
+description: Introduce a new kaniko feature flag.
 ---
 
 # Introducing a new kaniko feature flag
