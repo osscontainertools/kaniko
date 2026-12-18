@@ -46,6 +46,7 @@ import (
 	testbakegroups "github.com/osscontainertools/kaniko/golden/testdata/test_bake_groups"
 	testbakematrix "github.com/osscontainertools/kaniko/golden/testdata/test_bake_matrix"
 	testbakevariables "github.com/osscontainertools/kaniko/golden/testdata/test_bake_variables"
+	testfromreset "github.com/osscontainertools/kaniko/golden/testdata/test_from_reset"
 	testissuemz1126 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1126"
 	testissuemz1128 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1128"
 	testissuemz1133 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1133"
@@ -179,6 +180,7 @@ func renderCommand(env map[string]string, args []string) string {
 }
 
 var allTests = map[string][]types.GoldenTests{
+	"test_from_reset":   {testfromreset.Tests},
 	"test_issue_mz195":  {testissuemz195.Tests},
 	"test_issue_mz333":  {testissuemz333.Tests},
 	"test_issue_mz334":  {testissuemz334.Tests},
@@ -214,6 +216,7 @@ var previewEnv = map[string]string{
 	"FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY": "1",
 	"FF_KANIKO_FROM_LEX_ONCE":                "1",
 	"FF_KANIKO_FROM_PREDEFINED_ARGS":         "1",
+	"FF_KANIKO_FROM_RESET":                   "1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH":           "1",
 	"FF_KANIKO_NATIVE_INIT":                  "1",
 	"FF_KANIKO_RUN_HEREDOC_SCRIPT":           "1",

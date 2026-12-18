@@ -239,6 +239,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_FROM_LEX_ONCE=1",
 	"FF_KANIKO_FROM_PLATFORM=1",
 	"FF_KANIKO_FROM_PREDEFINED_ARGS=1",
+	"FF_KANIKO_FROM_RESET=1",
 	"FF_KANIKO_GLOB_CHAR_PATHS=1",
 	"FF_KANIKO_GLOBAL_BUILD_ARGS=1",
 	"FF_KANIKO_HASH_DIR_FRAMING=1",
@@ -323,6 +324,7 @@ var WarmerEnv = []string{
 	"FF_KANIKO_CACHE_IMAGE_INDEX=1",
 	"FF_KANIKO_FROM_PLATFORM=1",
 	"FF_KANIKO_FROM_PREDEFINED_ARGS=1",
+	"FF_KANIKO_FROM_RESET=1",
 	"FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT=1",
 	"FF_KANIKO_WARMER_EXECUTOR_PARITY=1",
 	"FF_KANIKO_WARMER_FAIL_ON_ERROR=1",
@@ -807,6 +809,12 @@ var outputChecks = map[string]func(string, []byte) error{
 }
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_from_reset_cache": func(_ string, out []byte) error {
+		if !strings.Contains(string(out), "Found cached layer") {
+			return fmt.Errorf("output must contain Found cached layer")
+		}
+		return nil
+	},
 	"Dockerfile_test_cache_shared_base": func(_ string, out []byte) error {
 		if !strings.Contains(string(out), "Eliminating stage") {
 			return fmt.Errorf("output must contain Eliminating stage")
@@ -1083,6 +1091,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_cache_perm":         {},
 		"Dockerfile_test_cache_copy":         {},
 		"Dockerfile_test_cache_shared_base":  {},
+		"Dockerfile_test_from_reset_cache":   {},
 		"Dockerfile_test_issue_3429":         {},
 		"Dockerfile_test_issue_workdir":      {},
 		"Dockerfile_test_issue_add":          {},

@@ -64,6 +64,7 @@ type FeatureFlags struct {
 	FromLexOnce                    bool
 	FromPlatform                   bool
 	FromPredefinedArgs             bool
+	FromReset                      bool
 	GlobCharPaths                  bool
 	GlobalBuildArgs                bool
 	HashDirFraming                 bool
@@ -199,6 +200,7 @@ func InitFeatureFlags() {
 		FromLexOnce:                    featureFlag("FF_KANIKO_FROM_LEX_ONCE", false),
 		FromPlatform:                   featureFlag("FF_KANIKO_FROM_PLATFORM", false),
 		FromPredefinedArgs:             featureFlag("FF_KANIKO_FROM_PREDEFINED_ARGS", false),
+		FromReset:                      featureFlag("FF_KANIKO_FROM_RESET", false),
 		GlobCharPaths:                  featureFlag("FF_KANIKO_GLOB_CHAR_PATHS", false),
 		GlobalBuildArgs:                featureFlag("FF_KANIKO_GLOBAL_BUILD_ARGS", false),
 		HashDirFraming:                 featureFlag("FF_KANIKO_HASH_DIR_FRAMING", true),

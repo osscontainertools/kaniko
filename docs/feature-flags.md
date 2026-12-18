@@ -29,6 +29,7 @@ FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_LEX_ONCE=true
 FF_KANIKO_FROM_PLATFORM=true
 FF_KANIKO_FROM_PREDEFINED_ARGS=true
+FF_KANIKO_FROM_RESET=true
 FF_KANIKO_GLOB_CHAR_PATHS=true
 FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_IGNORE_CACHE_DIR=true
@@ -335,6 +336,14 @@ Becomes default in `v1.30.0`.
 
 The predefined platform args such as `TARGETARCH` resolve to empty in `FROM` and in global `ARG` defaults.
 Set this flag to `true` to resolve them from `--customPlatform` and the host.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_FROM_RESET`
+
+Supports `--reset` in `FROM` instructions to clear inherited base image configuration fields (`cmd`, `entrypoint`, `env`, `expose`, `healthcheck`, `label`, `onbuild`, `shell`, `stopsignal`, `user`, `volume`, `workdir`, or `all`).
+Set this flag to `true` on the warmer and the executor to enable `FROM --reset`.
+The warmer also needs `FF_KANIKO_WARMER_EXECUTOR_PARITY`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

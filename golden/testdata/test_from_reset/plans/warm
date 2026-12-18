@@ -1,0 +1,23 @@
+FROM registry.example.com/busybox:latest AS base
+  STREAM registry.example.com/busybox:latest
+ENV FOO=bar
+  CACHE MISS: 77ba554f6517886e3b89001157344b2738f3bba3358b70ed17827adda5d15fb5
+ONBUILD RUN echo onbuild > /onbuild
+  CACHE MISS: 64fcd42c7b750666018b0005d75c5cf79a720ae40044997034701147c4eff97d
+RUN echo base > /base
+  CACHE HIT: 7220f6f92bde8a6058e353533d43c05f3e6f3740a248955eca4af223ce4d843b
+SAVE STAGE /kaniko/stages/0
+
+FROM --reset=env,onbuild base AS final
+  UNPACK /kaniko/stages/0
+RUN echo child > /child
+  CACHE HIT: ff06ff094b4760d0b8a0196c4e0bad1c302dba0722ad00d9cf890b334148dc67
+RUN echo final > /final
+  CACHE HIT: 9f12d873fcd265779ee751d99fc1f7a8ef35bbc6d054bd43be7f51bec47dde62
+PUSH [example.com/img:latest]
+  UPLOAD sha256:3726e854f7e14d58c1dc2b1156c3759b194984a1e8484ee0f3e637bc0212cad8
+  UPLOAD ENV FOO=bar
+  UPLOAD ONBUILD RUN echo onbuild > /onbuild
+  MOUNT RUN echo base > /base FROM example.com/cache
+  MOUNT RUN echo child > /child FROM example.com/cache
+  MOUNT RUN echo final > /final FROM example.com/cache

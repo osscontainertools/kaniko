@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1-labs
+# Cached multi-stage build with FROM --reset preserves cache hits and lookahead parity.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS base
+RUN echo base > /base
+ENV BASE_VAR=from_base
+WORKDIR /app
+USER 1000:1000
+ONBUILD RUN touch /onbuild-triggered
+
+FROM --reset=onbuild,env,workdir,user base AS reset-stage
+RUN test ! -e /onbuild-triggered && \
+    test -z "$BASE_VAR" && \
+    test "$(pwd)" = "/" && \
+    test "$(id -u)" = "0" && \
+    echo reset > /tmp/reset
+
+FROM reset-stage
+RUN echo final > /tmp/final

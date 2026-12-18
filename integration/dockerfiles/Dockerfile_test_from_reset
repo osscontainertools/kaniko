@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1-labs
+# FROM --reset=all clears every inherited config field from a local stage.
+# FROM --reset=onbuild,env clears inherited ONBUILD triggers and ENV from a remote base image.
+ARG IMAGE_REPO
+FROM --reset=onbuild,env ${IMAGE_REPO}onbuild-base:latest AS remote-clean
+RUN test ! -e /tmp/onbuild && \
+    test -z "$dir" && \
+    test "$(pwd)" = "/" && \
+    echo remote-ok > /remote-ok
+
+FROM ${IMAGE_REPO}busybox AS base
+ENV BASE_VAR=from_base PATH=/custom/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+LABEL base.label=from_base
+EXPOSE 8080/tcp
+VOLUME /data
+WORKDIR /app
+USER 1000:1000
+SHELL ["/bin/sh", "-e", "-c"]
+STOPSIGNAL SIGUSR1
+HEALTHCHECK --interval=30s CMD ["true"]
+ENTRYPOINT ["/bin/echo", "ep"]
+CMD ["default-cmd"]
+ONBUILD RUN touch /onbuild-triggered
+
+FROM --reset=all base
+RUN false; test ! -e /onbuild-triggered && \
+    test -z "$BASE_VAR" && \
+    test "$PATH" = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" && \
+    test "$(pwd)" = "/" && \
+    test "$(id -u)" = "0" && \
+    test "$(id -g)" = "0" && \
+    mkdir -p /data && echo ok > /data/inside-former-volume
+COPY --from=remote-clean /remote-ok /remote-ok

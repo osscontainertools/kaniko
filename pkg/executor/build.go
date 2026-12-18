@@ -46,6 +46,7 @@ import (
 	ggcrremote "github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/moby/buildkit/frontend/dockerfile/command"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/addcache"
@@ -212,7 +213,11 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 	if extractMediaTypeVendor(outMediaType) != types.OCIVendorPrefix && opts.Compression == config.ZStd {
 		logrus.Warn("ignoring --compression=zstd, the Docker schema2 output format has no zstd layer media type, use --image-format=oci for zstd layers")
 	}
-	imageConfig, err := initializeConfig(sourceImage, &_opts)
+	var reset []string
+	if config.FF.FromReset {
+		reset = stage.Reset
+	}
+	imageConfig, err := initializeConfig(sourceImage, &_opts, reset)
 	if err != nil {
 		return nil, err
 	}
@@ -281,14 +286,51 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 	return s, nil
 }
 
-func initConfig(img partial.WithConfigFile, opts *config.KanikoOptions) (*v1.ConfigFile, error) {
+func resetConfig(cfg *v1.Config, keys []string) {
+	for _, key := range keys {
+		switch key {
+		case command.Cmd:
+			cfg.Cmd = nil
+			cfg.ArgsEscaped = false
+		case command.Entrypoint:
+			cfg.Entrypoint = nil
+		case command.Env:
+			cfg.Env = slices.Clone(constants.ScratchEnvVars)
+		case command.Expose:
+			cfg.ExposedPorts = nil
+		case command.Healthcheck:
+			cfg.Healthcheck = nil
+		case command.Label:
+			cfg.Labels = nil
+		case command.Onbuild:
+			cfg.OnBuild = nil
+		case command.Shell:
+			cfg.Shell = nil
+		case command.StopSignal:
+			cfg.StopSignal = ""
+		case command.User:
+			cfg.User = ""
+		case command.Volume:
+			cfg.Volumes = nil
+		case command.Workdir:
+			cfg.WorkingDir = ""
+		default:
+			assert.Unreachable("unknown FROM --reset key %q", key)
+		}
+	}
+}
+
+func initConfig(img partial.WithConfigFile, opts *config.KanikoOptions, reset []string) (*v1.ConfigFile, error) {
 	imageConfig, err := img.ConfigFile()
 	if err != nil {
 		return nil, err
 	}
 
+	if len(reset) > 0 {
+		resetConfig(&imageConfig.Config, reset)
+	}
 	if imageConfig.Config.Env == nil {
-		imageConfig.Config.Env = constants.ScratchEnvVars
+		imageConfig.Config.Env = slices.Clone(constants.ScratchEnvVars)
 	}
 	// Blank out the Onbuild command list for this image
 	imageConfig.Config.OnBuild = nil
@@ -1527,9 +1569,19 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				assert.Assert("executor.build.base-env-match", slices.Equal(baseConfig.Config.Env, s.BaseEnv), "stage %d base env %v equals the planned base env %v", s.Index, baseConfig.Config.Env, s.BaseEnv)
 			}
 		}
-		cfg, err := initializeConfig(image, opts)
+		var reset []string
+		if config.FF.FromReset {
+			reset = s.Reset
+		}
+		cfg, err := initializeConfig(image, opts, reset)
 		if err != nil {
 			return nil, nil, nil, nil, err
+		}
+		if len(reset) > 0 {
+			image, err = mutate.Config(image, cfg.Config)
+			if err != nil {
+				return nil, nil, nil, nil, err
+			}
 		}
 
 		cmds := s.Commands
@@ -1691,10 +1743,14 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 	}
 	for _, s := range stages {
 		needsRootFS := len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0 || (s.Index == 0 && opts.InitialFSUnpacked)
+		resetFlag := ""
+		if config.FF.FromReset && len(s.Reset) > 0 {
+			resetFlag = "--reset=" + strings.Join(s.Reset, ",") + " "
+		}
 		if s.Name != "" {
-			printf("FROM %s AS %s\n", s.BaseName, s.Name)
+			printf("FROM %s%s AS %s\n", resetFlag, s.BaseName, s.Name)
 		} else {
-			printf("FROM %s\n", s.BaseName)
+			printf("FROM %s%s\n", resetFlag, s.BaseName)
 		}
 		var layers []pushedLayer
 		var mediaType types.MediaType
@@ -1993,10 +2049,16 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			} else {
 				compositeKey = NewCompositeCache(sb.baseImageDigest)
 			}
+			if config.FF.FromReset && len(stage.Reset) > 0 && compositeKey != nil {
+				compositeKey.AddKey("--reset=" + strings.Join(stage.Reset, ","))
+			}
 
 			cfg := sb.cf.Config
 			if stage.BaseImageStoredLocally {
 				cfg = stageConfigs[stage.BaseImageIndex]
+				if config.FF.FromReset && len(stage.Reset) > 0 {
+					resetConfig(&cfg, stage.Reset)
+				}
 			}
 			finalCacheKey, ci, resultCfg, err := sb.optimize(compositeKey, cfg, sb.args, opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, false)
 			if err != nil {
@@ -2059,7 +2121,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	squash:
 		for i, s := range kanikoStages {
 			if buildTargets[s.Index] || stagesDependencies[s.Index] > 0 || copyDependencies[s.Index] > 0 {
-				if s.BaseImageStoredLocally && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 {
+				if s.BaseImageStoredLocally && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && !(config.FF.FromReset && len(s.Reset) > 0) {
 					sb := kanikoStages[position[s.BaseImageIndex]]
 					for _, c := range sb.Commands {
 						_, isOnbuild := c.(*instructions.OnbuildCommand)
@@ -2272,6 +2334,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			} else {
 				compositeKey = NewCompositeCache(sb.baseImageDigest)
 			}
+		}
+		if config.FF.FromReset && len(stage.Reset) > 0 {
+			compositeKey.AddKey("--reset=" + strings.Join(stage.Reset, ","))
 		}
 
 		// Apply optimizations to the instructions.
