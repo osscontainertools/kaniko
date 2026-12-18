@@ -54,6 +54,6 @@ does not fit, extend the framework so every Dockerfile can use it, for example
 with a new per-Dockerfile option or a new comparison. Do not write a test for a
 single feature.
 
-A test written for one feature, whether a unit test or a dedicated integration
-test, is ad hoc. It checks only what its author thought of. Needing one points
-to a gap in the strategy, and the fix for that gap is in the framework.
+If a feature needs an ad hoc test, such as a unit test or a dedicated
+integration test, that points to a gap in the testing strategy. The fix for that
+gap is in the framework.
