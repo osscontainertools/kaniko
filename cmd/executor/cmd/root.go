@@ -41,6 +41,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/executor"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/logging"
+	"github.com/osscontainertools/kaniko/pkg/sbom"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -106,25 +107,34 @@ func ValidateFlags(opts *config.KanikoOptions) {
 func setupBuild() error {
 	ValidateFlags(opts)
 
-	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=
-	// paths pointing into the original kaniko dir are still valid when copied.
-	if err := resolveSecrets(); err != nil {
-		return fmt.Errorf("error resolving secrets: %w", err)
-	}
-
 	// Command line flag takes precedence over the KANIKO_DIR environment variable.
 	dir := config.KanikoDir
 	if opts.KanikoDir != "" {
 		dir = opts.KanikoDir
 	}
-
-	if dir != config.KanikoExeDir {
-		err := moveKanikoDir(config.KanikoExeDir, dir)
-		if err != nil {
-			return err
-		}
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("resolving kaniko directory: %w", err)
 	}
 
+	// Secrets must be copied before moving the directory, but their final paths
+	// must reflect the flag as well as the environment variable.
+	if err := resolveSecrets(dir); err != nil {
+		return fmt.Errorf("error resolving secrets: %w", err)
+	}
+
+	if dir != config.KanikoExeDir {
+		if err := moveKanikoDir(config.KanikoExeDir, dir); err != nil {
+			return err
+		}
+	} else {
+		if err := os.Setenv("KANIKO_DIR", dir); err != nil {
+			return fmt.Errorf("setting KANIKO_DIR: %w", err)
+		}
+		config.SetKanikoDir(dir)
+	}
+
+	util.SetKanikoDirIgnore(dir)
 	opts.BuildArgs = dockerfile.ResolveEnvironmentBuildArgs(opts.BuildArgs)
 	// Update ignored paths
 	if opts.IgnoreVarRun {
@@ -159,14 +169,33 @@ func validateOutputFlags(opts *config.KanikoOptions) error {
 	if opts.TarPath != "" && opts.Compression == config.ZStd {
 		return errors.New("--compression=zstd cannot be used with --tar-path, the Docker schema2 tarball has no zstd layer media type, use --oci-layout-path for zstd layers")
 	}
-	if opts.IndexFile != "" && !opts.Provenance {
-		return errors.New("--index-file requires --provenance, a build without it creates no index")
+	if opts.IndexFile != "" && !opts.Provenance && !opts.SBOM {
+		return errors.New("--index-file requires --provenance or --sbom, a build without them creates no index")
 	}
-	if opts.Provenance && opts.TarPath != "" && opts.IndexFile == "" {
-		return errors.New("--tar-path with --provenance requires --index-file, a Docker tarball cannot hold the attestation")
+	attest := opts.Provenance || opts.SBOM
+	if attest && opts.TarPath != "" && opts.IndexFile == "" {
+		return errors.New("--tar-path with --provenance or --sbom requires --index-file, a Docker tarball cannot hold the attestation")
 	}
-	if opts.Provenance && opts.NoPush && opts.OCILayoutPath == "" && (opts.TarPath != "" || opts.IndexFile != "") {
-		return errors.New("--provenance with --no-push stores the attestation only in --oci-layout-path, a Docker tarball cannot hold it and --index-file would point at a manifest stored nowhere")
+	if attest && opts.NoPush && opts.OCILayoutPath == "" && (opts.TarPath != "" || opts.IndexFile != "") {
+		return errors.New("--provenance or --sbom with --no-push stores the attestation only in --oci-layout-path, a Docker tarball cannot hold it and --index-file would point at a manifest stored nowhere")
+	}
+	if !opts.SBOM {
+		if opts.SBOMFormat != "" {
+			return errors.New("--sbom-format requires --sbom")
+		}
+		if opts.SBOMFile != "" {
+			return errors.New("--sbom-file requires --sbom")
+		}
+		return nil
+	}
+	if _, err := sbom.ParseFormat(opts.SBOMFormat); err != nil {
+		return err
+	}
+	if opts.Dryrun {
+		return nil
+	}
+	if !sbom.Available() {
+		return sbom.ErrUnavailable
 	}
 	return nil
 }
@@ -406,6 +435,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 				}
 			}
 			topts.SrcContext, topts.DockerfilePath, topts.ContextSource, topts.CI = in.srcContext, in.dockerfile, in.source, in.ci
+			topts.InputContext, topts.InputPolicyPath = in.inputContext, in.inputPolicyPath
 		}
 		if target.ID != "" {
 			logrus.Infof("Building target %q [stage: %q]", target.ID, target.Stage)
@@ -507,6 +537,9 @@ func AddSharedBuildFlags(cmd *cobra.Command, opts *config.KanikoOptions) {
 	cmd.Flags().VarP(&opts.Annotations, "annotation", "", "Set metadata annotations for the image in key=value format. Set it repeatedly for multiple annotations.")
 	cmd.Flags().BoolVarP(&opts.PredefinedAnnotations, "predefined-annotations", "", false, "Set the OCI pre-defined annotations kaniko can determine.")
 	cmd.Flags().BoolVarP(&opts.Provenance, "provenance", "", false, "Attach a SLSA provenance attestation and push an OCI index.")
+	cmd.Flags().BoolVarP(&opts.SBOM, "sbom", "", false, "Attach an SBOM attestation and push an OCI index, only supported in the executor:alpine-ci image.")
+	cmd.Flags().StringVarP(&opts.SBOMFormat, "sbom-format", "", "", "SBOM format, spdx-json or cyclonedx-json. Defaults to spdx-json.")
+	cmd.Flags().StringVarP(&opts.SBOMFile, "sbom-file", "", "", "Specify a file to save the generated SBOM to.")
 	cmd.Flags().BoolVarP(&opts.PreserveContext, "preserve-context", "", config.EnvBool("KANIKO_PRESERVE_CONTEXT"), "Preserve build context across build stages by taking a snapshot of the full filesystem before build and restore it after we switch stages. Restores in the end too if passed together with 'cleanup'")
 	cmd.Flags().BoolVarP(&opts.Materialize, "materialize", "", false, "Guarantee that the final state of the file system corresponds to what was specified as the build target, even if we have 100% cache hitrate and wouldn't need to unpack any layers")
 	opts.Secrets = make(config.SecretOptions)
@@ -561,6 +594,10 @@ func moveKanikoDir(src, target string) error {
 	if err != nil {
 		return err
 	}
+	if err := os.Setenv("KANIKO_DIR", target); err != nil {
+		return fmt.Errorf("setting KANIKO_DIR: %w", err)
+	}
+	config.SetKanikoDir(target)
 
 	// Update any env var pointing to the old Kaniko path
 	for _, e := range os.Environ() {
@@ -646,8 +683,23 @@ func validateCompressionLevel(compression config.Compression, level int) error {
 }
 
 // resolveDockerfilePath resolves the Dockerfile path to an absolute path
+func effectiveSourceContext(srcContext, bucket string) string {
+	if srcContext != "" && !strings.Contains(srcContext, "://") {
+		return srcContext
+	}
+	if bucket == "" {
+		return srcContext
+	}
+	if !strings.Contains(bucket, "://") {
+		// If no prefix is provided, use Google Cloud Storage for backwards compatibility.
+		return constants.GCSBuildContextPrefix + bucket
+	}
+	return bucket
+}
+
 func resolveDockerfilePath(opts *config.KanikoOptions) error {
 	if util.IsURL(opts.DockerfilePath) {
+		opts.InputPolicyPath = ""
 		return nil
 	}
 	if util.FilepathExists(opts.DockerfilePath) {
@@ -656,6 +708,11 @@ func resolveDockerfilePath(opts *config.KanikoOptions) error {
 			return fmt.Errorf("getting absolute path for dockerfile: %w", err)
 		}
 		opts.DockerfilePath = abs
+		if config.FF.InputPolicy {
+			opts.InputPolicyPath = abs + ".rego"
+		} else {
+			opts.InputPolicyPath = ""
+		}
 		return copyDockerfile(opts)
 	}
 	// Otherwise, check if the path relative to the build context exists
@@ -665,12 +722,17 @@ func resolveDockerfilePath(opts *config.KanikoOptions) error {
 			return fmt.Errorf("getting absolute path for src context/dockerfile path: %w", err)
 		}
 		opts.DockerfilePath = abs
+		if config.FF.InputPolicy {
+			opts.InputPolicyPath = abs + ".rego"
+		} else {
+			opts.InputPolicyPath = ""
+		}
 		return copyDockerfile(opts)
 	}
 	return errors.New("please provide a valid path to a Dockerfile within the build context with --dockerfile")
 }
 
-func resolveSecrets() error {
+func resolveSecrets(dir string) error {
 	for k, s := range opts.Secrets {
 		if s.Type == "env" {
 			_, ok := os.LookupEnv(s.Src)
@@ -684,7 +746,7 @@ func resolveSecrets() error {
 			// mz661: copy into KanikoExeDir so moveKanikoDir carries the file to
 			// KanikoSecretsDir automatically. s.Src is set to the post-move path.
 			destPathBefore := filepath.Join(config.KanikoSecretsBeforeDir, k)
-			destPathAfter := filepath.Join(config.KanikoSecretsDir, k)
+			destPathAfter := filepath.Join(dir, "secrets", k)
 			err := os.MkdirAll(config.KanikoSecretsBeforeDir, 0o700)
 			if err != nil {
 				return err
@@ -720,20 +782,19 @@ func copyDockerfile(opts *config.KanikoOptions) error {
 // resolveSourceContext unpacks the source context if it is a tar in a bucket or in kaniko container
 // it resets srcContext to be the path to the unpacked build context within the image
 func resolveSourceContext(opts *config.KanikoOptions) error {
-	if opts.SrcContext == "" && opts.Bucket == "" {
+	effectiveContext := effectiveSourceContext(opts.SrcContext, opts.Bucket)
+	if config.FF.InputPolicy {
+		opts.InputContext = effectiveContext
+	} else {
+		opts.InputContext = ""
+	}
+	if effectiveContext == "" {
 		return errors.New("please specify a path to the build context with the --context flag or a bucket with the --bucket flag")
 	}
-	if opts.SrcContext != "" && !strings.Contains(opts.SrcContext, "://") {
+	if !strings.Contains(effectiveContext, "://") {
 		return nil
 	}
-	if opts.Bucket != "" {
-		if !strings.Contains(opts.Bucket, "://") {
-			// if no prefix use Google Cloud Storage as default for backwards compatibility
-			opts.SrcContext = constants.GCSBuildContextPrefix + opts.Bucket
-		} else {
-			opts.SrcContext = opts.Bucket
-		}
-	}
+	opts.SrcContext = effectiveContext
 	contextExecutor, err := buildcontext.GetBuildContext(opts.SrcContext, buildcontext.BuildOptions{
 		GitBranch:            opts.Git.Branch,
 		GitSingleBranch:      opts.Git.SingleBranch,

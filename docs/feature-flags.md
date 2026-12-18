@@ -387,6 +387,12 @@ Set this flag to `true` to compress the layers of a stage with zstd when its bas
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_INPUT_POLICY`
+
+Kaniko evaluates Rego input policies for build contexts, base images, and remote `ADD` sources. This feature is only available in the `executor:alpine-ci` image, which bundles `conftest`. See [docs/rego.md](rego.md) for policy discovery, enforcement timing, input schema, and examples.
+
+Defaults to `false`.
+
 ## Flag `FF_KANIKO_ISOLATE_CACHE_PUSH`
 
 With `--cache`, kaniko writes the build's output files for every pushed cache layer, not only for the final image.

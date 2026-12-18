@@ -21,6 +21,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/osscontainertools/kaniko/pkg/bake"
@@ -29,6 +30,83 @@ import (
 // Each image ships its fixture at /ctx, a mount would hide it.
 var bakeExecutorImages = map[string]string{
 	"test_bake_unmounted_context": ExecutorImageBakeContext,
+}
+
+func TestBakeInputPolicy(t *testing.T) {
+	for _, tt := range []struct {
+		name         string
+		firstPolicy  string
+		secondPolicy string
+		wantMessage  string
+		wantTarget   string
+	}{
+		{
+			name:         "first policy",
+			firstPolicy:  "package docker\ndeny contains \"first policy denied\" if { input.local }\n",
+			secondPolicy: "package docker\n",
+			wantMessage:  "first policy denied",
+			wantTarget:   "first",
+		},
+		{
+			name:         "second policy after filesystem cleanup",
+			firstPolicy:  "package docker\n",
+			secondPolicy: "package docker\ndeny contains \"second policy denied\" if { input.local }\n",
+			wantMessage:  "second policy denied",
+			wantTarget:   "second",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			files := map[string]string{
+				"kaniko-bake.hcl": `group "default" { targets = ["first", "second"] }
+target "first" {
+  context = "/policy-src"
+  dockerfile = "Dockerfile.first"
+}
+target "second" {
+  context = "/policy-src"
+  dockerfile = "Dockerfile.second"
+}
+`,
+				"Dockerfile.first":       "FROM scratch AS first\n",
+				"Dockerfile.first.rego":  tt.firstPolicy,
+				"Dockerfile.second":      "FROM scratch AS second\n",
+				"Dockerfile.second.rego": tt.secondPolicy,
+			}
+			for name, content := range files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			flags := []string{"run", "--rm", "-v", dir + ":/fixtures:ro", "-e", "KANIKO_PRE_CLEANUP=0", "-e", "KANIKO_PRESERVE_CONTEXT=0"}
+			flags = addKanikoEnvFlags(flags, t.Name())
+			flags = append(flags, "-e", "FF_KANIKO_INPUT_POLICY=1", "--entrypoint", "/bin/sh", ExecutorImageAlpineCI, "-c",
+				"cp -R /fixtures /policy-src && exec /kaniko/executor bake /policy-src/kaniko-bake.hcl --no-push")
+			out, err := RunCommandWithoutTest(exec.Command("docker", flags...))
+			if err == nil || !strings.Contains(string(out), tt.wantMessage) || !strings.Contains(string(out), `Building target "`+tt.wantTarget+`"`) {
+				t.Fatalf("bake error = %v, want %q at target %q:\n%s", err, tt.wantMessage, tt.wantTarget, out)
+			}
+		})
+	}
+}
+
+func TestInputPolicyInvalidRego(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"Dockerfile":      "FROM scratch\n",
+		"Dockerfile.rego": "package docker\ninvalid syntax {\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	flags := []string{"run", "--rm", "-v", dir + ":/ctx:ro"}
+	flags = addKanikoEnvFlags(flags, t.Name())
+	flags = append(flags, "-e", "FF_KANIKO_INPUT_POLICY=1", ExecutorImageAlpineCI, "--context=/ctx", "--dockerfile=/ctx/Dockerfile", "--no-push")
+	out, err := RunCommandWithoutTest(exec.Command("docker", flags...))
+	if err == nil || !strings.Contains(string(out), "rego_parse_error") {
+		t.Fatalf("build error = %v, want rego_parse_error:\n%s", err, out)
+	}
 }
 
 var bakeSelectedTargets = map[string][]string{

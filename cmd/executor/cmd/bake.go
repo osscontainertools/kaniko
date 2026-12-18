@@ -17,6 +17,7 @@ limitations under the License.
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -68,6 +69,7 @@ func ValidateBakeBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget
 			{"--image-name-with-digest-file", opts.ImageNameDigestFile},
 			{"--image-name-tag-with-digest-file", opts.ImageNameTagDigestFile},
 			{"--index-file", opts.IndexFile},
+			{"--sbom-file", opts.SBOMFile},
 			{"--tar-path", opts.TarPath},
 			{"--oci-layout-path", opts.OCILayoutPath},
 		} {
@@ -153,7 +155,7 @@ than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 				if err := resolveContext(&topts); err != nil {
 					return err
 				}
-				c = resolvedContext{inputs: targetInputs{srcContext: topts.SrcContext, source: topts.ContextSource, ci: topts.CI}, dockerfileBase: topts.SrcContext}
+				c = resolvedContext{inputs: targetInputs{srcContext: topts.SrcContext, source: topts.ContextSource, ci: topts.CI, inputContext: topts.InputContext, inputPolicyPath: topts.InputPolicyPath}, dockerfileBase: topts.SrcContext}
 				local := srcContext != "" && !strings.Contains(srcContext, "://")
 				switch {
 				case store && local:
@@ -196,10 +198,21 @@ than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 			}
 			in := c.inputs
 			in.dockerfile = topts.DockerfilePath
+			in.inputPolicyPath = topts.InputPolicyPath
+			in.inputContext = c.inputs.inputContext
 			if store && !util.IsURL(in.dockerfile) {
 				in.dockerfile = filepath.Join(config.KanikoBuildContextsDir, fmt.Sprintf("Dockerfile-%d", i))
 				if err := os.Rename(config.DockerfilePath, in.dockerfile); err != nil {
 					return fmt.Errorf("storing dockerfile of target %q: %w", target.ID, err)
+				}
+				if in.inputPolicyPath != "" {
+					storedPolicy := in.dockerfile + ".rego"
+					if err := util.CopyFileInternal(in.inputPolicyPath, storedPolicy, util.FileContext{}); err != nil {
+						if !errors.Is(err, os.ErrNotExist) {
+							return fmt.Errorf("storing input policy of target %q: %w", target.ID, err)
+						}
+					}
+					in.inputPolicyPath = storedPolicy
 				}
 				ignore := config.DockerfilePath + ".dockerignore"
 				if util.FilepathExists(ignore) {
@@ -217,9 +230,11 @@ than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 }
 
 type targetInputs struct {
-	stored     string
-	srcContext string
-	dockerfile string
-	source     buildenv.Source
-	ci         buildenv.CI
+	stored          string
+	srcContext      string
+	dockerfile      string
+	source          buildenv.Source
+	ci              buildenv.CI
+	inputContext    string
+	inputPolicyPath string
 }

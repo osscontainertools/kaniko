@@ -33,6 +33,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/policy"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
@@ -168,7 +169,20 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				}
 			}
 			if !cached {
-				err = util.DownloadFileToDest(src, download, owner, chmod.Apply(0o600), checksum, dirPerm...)
+				var redirectCheck util.RedirectCheck
+				if inputPolicy := a.fileContext.InputPolicy; inputPolicy != nil {
+					redirectCheck = func(rawurl string) error {
+						input, err := policy.NewHTTPInput(rawurl, "", checksum.String(), "")
+						if err != nil {
+							return fmt.Errorf("parsing redirected ADD URL for policy: %w", err)
+						}
+						if err := inputPolicy.Evaluate(policy.Input{HTTP: &input}); err != nil {
+							return fmt.Errorf("validating redirected ADD URL for policy: %w", err)
+						}
+						return nil
+					}
+				}
+				err = util.DownloadFileToDestWithRedirectCheck(src, download, owner, chmod.Apply(0o600), checksum, redirectCheck, dirPerm...)
 				if err != nil {
 					return fmt.Errorf("downloading remote source file: %w", err)
 				}
@@ -320,6 +334,38 @@ func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, che
 		return err
 	}
 	return os.Chtimes(dest, fi.ModTime(), fi.ModTime())
+}
+
+// ValidateAddPolicy checks all remote ADD inputs before any Dockerfile command executes.
+func ValidateAddPolicy(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {
+	inputPolicy := fileContext.InputPolicy
+	if inputPolicy == nil {
+		return nil
+	}
+	srcs, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, replacementEnvs, true)
+	if err != nil {
+		return fmt.Errorf("resolving ADD sources for policy: %w", err)
+	}
+	checksum := ""
+	if cmd.Checksum != "" {
+		checksum, err = util.ResolveEnvironmentReplacement(cmd.Checksum, replacementEnvs, false)
+		if err != nil {
+			return fmt.Errorf("resolving ADD checksum for policy: %w", err)
+		}
+	}
+	for _, src := range srcs {
+		if !util.IsSrcRemoteFileURL(src) {
+			continue
+		}
+		input, err := policy.NewHTTPInput(src, "", checksum, "")
+		if err != nil {
+			return fmt.Errorf("parsing ADD URL for policy: %w", err)
+		}
+		if err := inputPolicy.Evaluate(policy.Input{HTTP: &input}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func RequireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {

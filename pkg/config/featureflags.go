@@ -71,6 +71,7 @@ type FeatureFlags struct {
 	ImageStages                    bool
 	InferCrossStageCacheKey        bool
 	InheritCompression             bool
+	InputPolicy                    bool
 	IsolateCachePush               bool
 	LayerHints                     bool
 	LiteralPathPrefix              bool
@@ -206,6 +207,7 @@ func InitFeatureFlags() {
 		ImageStages:                    featureFlag("FF_KANIKO_IMAGE_STAGES", true),
 		InferCrossStageCacheKey:        featureFlag("FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY", true),
 		InheritCompression:             featureFlag("FF_KANIKO_INHERIT_COMPRESSION", false),
+		InputPolicy:                    featureFlag("FF_KANIKO_INPUT_POLICY", false),
 		IsolateCachePush:               featureFlag("FF_KANIKO_ISOLATE_CACHE_PUSH", false),
 		LayerHints:                     featureFlag("FF_KANIKO_LAYER_HINTS", true),
 		LiteralPathPrefix:              featureFlag("FF_KANIKO_LITERAL_PATH_PREFIX", false),

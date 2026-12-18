@@ -44,6 +44,7 @@ import (
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/config"
+	"github.com/osscontainertools/kaniko/pkg/policy"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	otiai10Cpy "github.com/otiai10/copy"
 	"github.com/sirupsen/logrus"
@@ -100,6 +101,7 @@ type FileContext struct {
 	Root          string
 	ExcludedFiles []string
 	AllowedPath   string
+	InputPolicy   *policy.Policy
 	matcher       *patternmatcher.PatternMatcher
 }
 
@@ -150,6 +152,13 @@ func AddToDefaultIgnoreList(entry IgnoreListEntry) {
 		Path:            filepath.Clean(entry.Path),
 		PrefixMatchOnly: entry.PrefixMatchOnly,
 	})
+}
+
+// SetKanikoDirIgnore updates the Kaniko directory entry in both ignore lists.
+func SetKanikoDirIgnore(dir string) {
+	entry := IgnoreListEntry{Path: filepath.Clean(dir)}
+	defaultIgnoreList[0] = entry
+	ignorelist[0] = entry
 }
 
 func IncludeWhiteout() FSOpt {
@@ -954,7 +963,32 @@ func RemoveVolumePathFromIgnoreList(path string) {
 //     - destination will have permissions of 0600 by default if not specified with chmod
 //     - If remote file has HTTP Last-Modified header, we set the mtime of the file to that timestamp
 func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, checksum digest.Digest, dirChmod ...fs.FileMode) error {
-	resp, err := http.Get(rawurl) //nolint:noctx
+	return DownloadFileToDestWithRedirectCheck(rawurl, dest, owner, chmod, checksum, nil, dirChmod...)
+}
+
+// RedirectCheck validates a redirect target URL before it is followed.
+type RedirectCheck func(string) error
+
+// DownloadFileToDestWithRedirectCheck downloads rawurl and applies redirectCheck to every redirect target.
+func DownloadFileToDestWithRedirectCheck(rawurl, dest string, owner *Owner, chmod fs.FileMode, checksum digest.Digest, redirectCheck RedirectCheck, dirChmod ...fs.FileMode) error {
+	client := *http.DefaultClient
+	if redirectCheck != nil {
+		checkRedirect := client.CheckRedirect
+		client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if err := redirectCheck(req.URL.String()); err != nil {
+				return err
+			}
+			if checkRedirect != nil {
+				return checkRedirect(req, via)
+			}
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			return nil
+		}
+	}
+
+	resp, err := client.Get(rawurl) //nolint:noctx
 	if err != nil {
 		return err
 	}

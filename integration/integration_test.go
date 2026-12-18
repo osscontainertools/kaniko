@@ -793,6 +793,121 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestInputPolicy(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		dockerfile  string
+		buildArg    string
+		wantErr     string
+		wantRequest bool
+		useHTTP     bool
+		redirect    bool
+	}{
+		{
+			name:        "allow HTTP ADD",
+			dockerfile:  "Dockerfile_test_input_policy_allow",
+			wantRequest: true,
+			useHTTP:     true,
+		},
+		{
+			name:       "deny HTTP ADD before download",
+			dockerfile: "Dockerfile_test_input_policy_deny",
+			wantErr:    "input denied by policy",
+			useHTTP:    true,
+		},
+		{
+			name:        "deny redirected HTTP ADD before following",
+			dockerfile:  "Dockerfile_test_input_policy_allow",
+			wantErr:     "input denied by policy",
+			wantRequest: true,
+			useHTTP:     true,
+			redirect:    true,
+		},
+		{
+			name:       "deny local context",
+			dockerfile: "Dockerfile_test_input_policy_context_deny",
+			wantErr:    "local input denied by policy",
+		},
+		{
+			name:       "allow approved base image",
+			dockerfile: "Dockerfile_test_input_policy_image_allow",
+			buildArg:   "BASE_IMAGE=" + config.alpineBaseImage,
+		},
+		{
+			name:       "deny unapproved base image",
+			dockerfile: "Dockerfile_test_input_policy_image_deny",
+			buildArg:   "BASE_IMAGE=" + config.alpineBaseImage,
+			wantErr:    "input denied by policy",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var requests atomic.Int32
+			var payloadRequests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if tt.redirect && r.URL.Path == "/redirect" {
+					host := strings.Replace(r.Host, "127.0.0.1", "localhost", 1)
+					http.Redirect(w, r, "http://"+host+"/payload", http.StatusFound)
+					return
+				}
+				payloadRequests.Add(1)
+				_, _ = io.WriteString(w, "policy integration payload\n")
+			}))
+			defer server.Close()
+
+			executorImage := ExecutorImage
+			if img, ok := executorImages[tt.dockerfile]; ok {
+				executorImage = img
+			}
+			dockerRunFlags := []string{
+				"run", "--rm", "--net=host",
+				"-v", config.dir + ":/workspace:ro",
+			}
+			dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
+			dockerRunFlags = append(dockerRunFlags,
+				"-e", "FF_KANIKO_INPUT_POLICY=1",
+				executorImage,
+				"-f", filepath.Join(buildContextPath, dockerfilesPath, tt.dockerfile),
+				"-c", filepath.Join(buildContextPath, dockerfilesPath),
+				"--no-push",
+			)
+			if tt.useHTTP {
+				urlPath := "/payload"
+				if tt.redirect {
+					urlPath = "/redirect"
+				}
+				dockerRunFlags = append(dockerRunFlags, "--build-arg=INPUT_URL="+server.URL+urlPath)
+			}
+			if tt.buildArg != "" {
+				dockerRunFlags = append(dockerRunFlags, "--build-arg="+tt.buildArg)
+			}
+
+			out, err := RunCommandWithoutTest(exec.Command("docker", dockerRunFlags...))
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Kaniko build failed: %v\n%s", err, out)
+				}
+			} else {
+				if err == nil {
+					t.Fatalf("Kaniko build succeeded, want error containing %q", tt.wantErr)
+				}
+				if !strings.Contains(string(out), tt.wantErr) {
+					t.Fatalf("Kaniko build error does not contain %q:\n%s", tt.wantErr, out)
+				}
+			}
+			if got := requests.Load() > 0; got != tt.wantRequest {
+				t.Fatalf("HTTP server received request = %t, want %t", got, tt.wantRequest)
+			}
+			if tt.redirect && payloadRequests.Load() != 0 {
+				t.Fatal("redirect target received a request despite policy denial")
+			}
+		})
+	}
+}
+
 func TestCacheFromTo(t *testing.T) {
 	t.Parallel()
 	const dockerfile = "Dockerfile_test_cache_from_to"
@@ -867,6 +982,7 @@ func TestKanikoOnly(t *testing.T) {
 			}
 			checkAnnotations(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
 			checkProvenance(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
+			checkSBOM(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
 			checkIndexFile(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
 			checkHistory(t, dockerfile, GetKanikoImage(config.imageRepo, dockerfile))
 		})
@@ -2575,8 +2691,12 @@ func TestProvenanceMatchesBuildKit(t *testing.T) {
 
 			images := func(image string) []provenance.ResourceDescriptor {
 				_, statement := readAttestation(t, image)
+				predicate, err := statement.ProvenancePredicate()
+				if err != nil {
+					t.Fatal(err)
+				}
 				var out []provenance.ResourceDescriptor
-				for _, dep := range statement.Predicate.BuildDefinition.ResolvedDependencies {
+				for _, dep := range predicate.BuildDefinition.ResolvedDependencies {
 					if strings.HasPrefix(dep.URI, "pkg:docker/") {
 						out = append(out, dep)
 					}
@@ -2881,6 +3001,179 @@ func checkIndexFile(t *testing.T, dockerfile, image string) {
 	testutil.CheckDeepEqual(t, string(desc.Manifest), string(raw))
 }
 
+// sbomExpectation describes the SBOM attestation a Dockerfile must produce.
+type sbomExpectation struct {
+	PredicateType  string
+	Format         string
+	Reproducible   bool
+	File           string
+	WithProvenance bool
+}
+
+var expectedSBOMs = map[string]sbomExpectation{
+	"Dockerfile_test_sbom":                {PredicateType: provenance.PredicateTypeSPDX, Format: "spdx-json", File: "sbom.json"},
+	"Dockerfile_test_sbom_cyclonedx":      {PredicateType: provenance.PredicateTypeCycloneDX, Format: "cyclonedx-json"},
+	"Dockerfile_test_sbom_reproducible":   {PredicateType: provenance.PredicateTypeSPDX, Format: "spdx-json", Reproducible: true},
+	"Dockerfile_test_sbom_and_provenance": {PredicateType: provenance.PredicateTypeSPDX, Format: "spdx-json", WithProvenance: true},
+}
+
+func checkSBOM(t *testing.T, dockerfile, image string) {
+	t.Helper()
+	want, ok := expectedSBOMs[dockerfile]
+	if !ok {
+		return
+	}
+	img, statement, raw := readSBOM(t, image, want.PredicateType)
+	if len(statement.Subject) != 1 || statement.Subject[0].Digest["sha256"] != strings.TrimPrefix(img.Digest.String(), "sha256:") {
+		t.Fatalf("SBOM statement of %s does not name the image digest %s: %+v", image, img.Digest, statement.Subject)
+	}
+
+	var document map[string]any
+	if err := json.Unmarshal(raw, &document); err != nil {
+		t.Fatalf("SBOM of %s is not JSON: %v", image, err)
+	}
+	switch want.Format {
+	case "spdx-json":
+		if document["spdxVersion"] != "SPDX-2.3" || document["SPDXID"] != "SPDXRef-DOCUMENT" {
+			t.Fatalf("SBOM of %s is not an SPDX 2.3 document: %v %v", image, document["spdxVersion"], document["SPDXID"])
+		}
+		creation, _ := document["creationInfo"].(map[string]any)
+		if creation == nil {
+			t.Fatalf("SBOM of %s has no creationInfo", image)
+		}
+		if want.Reproducible {
+			namespace, _ := document["documentNamespace"].(string)
+			if creation["created"] != "1970-01-01T00:00:00Z" || !strings.Contains(namespace, strings.ReplaceAll(img.Digest.String(), ":", "/")) {
+				t.Errorf("reproducible SPDX SBOM of %s is not normalized: created %v, namespace %q", image, creation["created"], namespace)
+			}
+		}
+	case "cyclonedx-json":
+		if document["bomFormat"] != "CycloneDX" {
+			t.Fatalf("SBOM of %s is not a CycloneDX document: %v", image, document["bomFormat"])
+		}
+		if serial, _ := document["serialNumber"].(string); !strings.HasPrefix(serial, "urn:uuid:") {
+			t.Errorf("CycloneDX SBOM of %s has serial number %q", image, serial)
+		}
+	}
+	// Syft only catalogues files it can attribute to a package, so the test
+	// image overwrites /etc/motd, which belongs to alpine-baselayout. The
+	// checksum proves the scanner read the final layer's content instead of
+	// only the base image.
+	const sbomSentinel = "kaniko-sbom\n"
+	sentinelSum := sha256.Sum256([]byte(sbomSentinel))
+	sentinelHash := fmt.Sprintf("%x", sentinelSum)
+	switch want.Format {
+	case "spdx-json":
+		var document struct {
+			Files []struct {
+				FileName  string `json:"fileName"`
+				Comment   string `json:"comment"`
+				Checksums []struct {
+					Algorithm     string `json:"algorithm"`
+					ChecksumValue string `json:"checksumValue"`
+				} `json:"checksums"`
+			} `json:"files"`
+		}
+		if err := json.Unmarshal(raw, &document); err != nil {
+			t.Fatalf("parsing SPDX SBOM of %s: %v", image, err)
+		}
+		imgRef, err := getImage(image)
+		if err != nil {
+			t.Fatal(err)
+		}
+		layers, err := imgRef.Layers()
+		if err != nil || len(layers) == 0 {
+			t.Fatalf("reading layers of %s: %v", image, err)
+		}
+		finalLayer, err := layers[len(layers)-1].DiffID()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found bool
+		for _, file := range document.Files {
+			if file.FileName != "etc/motd" {
+				continue
+			}
+			found = true
+			var checksum string
+			for _, sum := range file.Checksums {
+				if sum.Algorithm == "SHA256" {
+					checksum = sum.ChecksumValue
+				}
+			}
+			if checksum != sentinelHash {
+				t.Errorf("SBOM of %s lists etc/motd with checksum %q, want %q", image, checksum, sentinelHash)
+			}
+			if !strings.Contains(file.Comment, finalLayer.String()) {
+				t.Errorf("SBOM of %s attributes etc/motd to %q, want the final layer %s", image, file.Comment, finalLayer)
+			}
+		}
+		if !found {
+			t.Errorf("SBOM of %s does not list the file written by the final layer", image)
+		}
+	case "cyclonedx-json":
+		var document struct {
+			Components []struct {
+				Type   string `json:"type"`
+				Name   string `json:"name"`
+				Hashes []struct {
+					Alg     string `json:"alg"`
+					Content string `json:"content"`
+				} `json:"hashes"`
+			} `json:"components"`
+		}
+		if err := json.Unmarshal(raw, &document); err != nil {
+			t.Fatalf("parsing CycloneDX SBOM of %s: %v", image, err)
+		}
+		var found bool
+		for _, component := range document.Components {
+			if component.Type != "file" || component.Name != "/etc/motd" {
+				continue
+			}
+			found = true
+			var checksum string
+			for _, sum := range component.Hashes {
+				if sum.Alg == "SHA-256" {
+					checksum = sum.Content
+				}
+			}
+			if checksum != sentinelHash {
+				t.Errorf("SBOM of %s lists /etc/motd with checksum %q, want %q", image, checksum, sentinelHash)
+			}
+		}
+		if !found {
+			t.Errorf("SBOM of %s does not list the file written by the final layer", image)
+		}
+	}
+	// The image is scanned from a temporary OCI layout so files keep the layer
+	// they come from, as buildx does.
+	if !strings.Contains(string(raw), "layerID") {
+		t.Errorf("SBOM of %s has no layer attribution", image)
+	}
+
+	if want.WithProvenance {
+		_, statements, _ := readAttestations(t, image)
+		if len(statements) != 2 || statements[0].PredicateType != provenance.PredicateType || statements[1].PredicateType != want.PredicateType {
+			t.Errorf("attestation of %s does not hold a provenance and an SBOM statement: %+v", image, statements)
+		}
+	}
+
+	if want.File != "" {
+		file, err := os.ReadFile(filepath.Join(indexFileDir(dockerfile), want.File))
+		if err != nil {
+			t.Fatalf("reading --sbom-file: %v", err)
+		}
+		var saved, attached any
+		if err := json.Unmarshal(file, &saved); err != nil {
+			t.Fatalf("--sbom-file is not JSON: %v", err)
+		}
+		if err := json.Unmarshal(raw, &attached); err != nil {
+			t.Fatal(err)
+		}
+		testutil.CheckDeepEqual(t, attached, saved)
+	}
+}
+
 func checkProvenance(t *testing.T, dockerfile, image string) {
 	t.Helper()
 	want, ok := expectedAttestations[dockerfile]
@@ -2888,12 +3181,16 @@ func checkProvenance(t *testing.T, dockerfile, image string) {
 		return
 	}
 	img, statement := readAttestation(t, image)
+	predicate, err := statement.ProvenancePredicate()
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	got := attestation{
 		ImageMediaType: img.MediaType,
-		BuilderID:      statement.Predicate.RunDetails.Builder.ID,
-		Dependencies:   statement.Predicate.BuildDefinition.ResolvedDependencies,
-		Timestamps:     statement.Predicate.RunDetails.Metadata != nil && statement.Predicate.RunDetails.Metadata.StartedOn != nil,
+		BuilderID:      predicate.RunDetails.Builder.ID,
+		Dependencies:   predicate.BuildDefinition.ResolvedDependencies,
+		Timestamps:     predicate.RunDetails.Metadata != nil && predicate.RunDetails.Metadata.StartedOn != nil,
 	}
 	for _, subject := range statement.Subject {
 		got.Subjects = append(got.Subjects, "sha256:"+subject.Digest["sha256"])
@@ -2917,7 +3214,10 @@ func checkProvenance(t *testing.T, dockerfile, image string) {
 	testutil.CheckDeepEqual(t, want, got)
 }
 
-func readAttestation(t *testing.T, image string) (v1.Descriptor, provenance.Statement) {
+// readAttestations returns every in-toto statement in the single attestation
+// manifest linked to the image. Predicates stay raw so SBOM documents survive
+// unchanged.
+func readAttestations(t *testing.T, image string) (v1.Descriptor, []provenance.Statement, [][]byte) {
 	t.Helper()
 	ref, err := name.ParseReference(image, name.WeakValidation)
 	if err != nil {
@@ -2950,23 +3250,60 @@ func readAttestation(t *testing.T, image string) (v1.Descriptor, provenance.Stat
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(layers) != 1 {
-		t.Fatalf("attestation holds %d layers, want one statement", len(layers))
+	var statements []provenance.Statement
+	var predicates [][]byte
+	for _, layer := range layers {
+		rc, err := layer.Uncompressed()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var statement provenance.Statement
+		if err := json.Unmarshal(data, &statement); err != nil {
+			t.Fatal(err)
+		}
+		if statement.Type != "https://in-toto.io/Statement/v1" {
+			t.Fatalf("attestation of %s has a %s statement, want in-toto v1", image, statement.Type)
+		}
+		var envelope struct {
+			Predicate json.RawMessage `json:"predicate"`
+		}
+		if err := json.Unmarshal(data, &envelope); err != nil {
+			t.Fatal(err)
+		}
+		statements = append(statements, statement)
+		predicates = append(predicates, envelope.Predicate)
 	}
-	rc, err := layers[0].Uncompressed()
-	if err != nil {
-		t.Fatal(err)
+	return img, statements, predicates
+}
+
+func readAttestation(t *testing.T, image string) (v1.Descriptor, provenance.Statement) {
+	t.Helper()
+	img, statements, _ := readAttestations(t, image)
+	if len(statements) != 1 {
+		t.Fatalf("attestation of %s holds %d statements, want one", image, len(statements))
 	}
-	defer rc.Close()
-	var statement provenance.Statement
-	err = json.NewDecoder(rc).Decode(&statement)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if statement.Type != "https://in-toto.io/Statement/v1" || statement.PredicateType != "https://slsa.dev/provenance/v1" {
-		t.Fatalf("attestation of %s is a %s with a %s predicate, want an in-toto v1 statement with a SLSA v1 predicate", image, statement.Type, statement.PredicateType)
+	statement := statements[0]
+	if statement.PredicateType != provenance.PredicateType {
+		t.Fatalf("attestation of %s has a %s predicate, want a SLSA v1 predicate", image, statement.PredicateType)
 	}
 	return img, statement
+}
+
+func readSBOM(t *testing.T, image, predicateType string) (v1.Descriptor, provenance.Statement, []byte) {
+	t.Helper()
+	img, statements, predicates := readAttestations(t, image)
+	for i, statement := range statements {
+		if statement.PredicateType == predicateType {
+			return img, statement, predicates[i]
+		}
+	}
+	t.Fatalf("attestation of %s has no %s predicate", image, predicateType)
+	return v1.Descriptor{}, provenance.Statement{}, nil
 }
 
 func compareAnnotations(t *testing.T, level string, want, got map[string]string) {

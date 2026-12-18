@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/osscontainertools/kaniko/pkg/constants"
+	"github.com/osscontainertools/kaniko/pkg/policy"
 	"github.com/sirupsen/logrus"
 )
 
@@ -46,59 +47,74 @@ var KanikoDir = func() string {
 }()
 
 // DockerfilePath is the path the Dockerfile is copied to
-var DockerfilePath = KanikoDir + "/Dockerfile"
+var DockerfilePath string
 
 // BuildContextDir is the directory a build context will be unpacked into,
 // for example, a tarball from a GCS bucket will be unpacked here
-var BuildContextDir = KanikoDir + "/buildcontext/"
+var BuildContextDir string
 
-var KanikoBuildContextsDir = KanikoDir + "/buildcontexts/"
+var KanikoBuildContextsDir string
 
 // KanikoIntermediateStagesDir is where we will store intermediate stages
 // as tarballs in case they are needed later on
-var KanikoIntermediateStagesDir = KanikoDir + "/stages/"
+var KanikoIntermediateStagesDir string
 
 // KanikoBaseStagesDir holds base images downloaded once,
 // reused across stages and keyed by image digest.
-var KanikoBaseStagesDir = KanikoDir + "/bases/"
+var KanikoBaseStagesDir string
 
 // KanikoInsterStageDir is where we will store inter-stage dependencies
 // Contents are stored as-is.
-var KanikoInterStageDepsDir = func() string {
-	return KanikoDir + "/deps/"
-}()
+var KanikoInterStageDepsDir string
 
 // KanikoLayersDir is where we will store layers as tarballs
-var KanikoLayersDir = func() string {
-	return KanikoDir + "/layers/"
-}()
+var KanikoLayersDir string
 
 // KanikoCacheDir is where we will store cache mount directories, ie.
 // RUN --mount=type=cache,target=/var/lib/apt/lists/
 // Contents are stored as-is.
-var KanikoCacheDir = KanikoDir + "/caches/"
+var KanikoCacheDir string
 
 // KanikoSwapDir is a temporary directory used to swap out cache
 // and target directories
-var KanikoSwapDir = KanikoDir + "/swap/"
+var KanikoSwapDir string
 
 // DockerConfigDir is a where registry credentials are stored
-var DockerConfigDir = KanikoDir + "/.docker/"
+var DockerConfigDir string
 
 // KanikoSecretsDir is a where user defined secrets are stored
 // KanikoSecretsBeforeDir is where secrets are staged before moveKanikoDir runs
 var (
 	KanikoSecretsBeforeDir = KanikoExeDir + "/secrets/"
-	KanikoSecretsDir       = KanikoDir + "/secrets/"
+	KanikoSecretsDir       string
 )
 
-var TiniExec = KanikoDir + "/tini"
+var TiniExec string
 
 var MountInfoPath string
 
 func init() {
 	RootDir = constants.RootDir
 	MountInfoPath = constants.MountInfoPath
+	SetKanikoDir(KanikoDir)
+}
+
+// SetKanikoDir updates the working directory and all paths derived from it.
+func SetKanikoDir(dir string) {
+	KanikoDir = dir
+	policy.BinaryDir = func() string { return dir }
+	DockerfilePath = dir + "/Dockerfile"
+	BuildContextDir = dir + "/buildcontext/"
+	KanikoBuildContextsDir = dir + "/buildcontexts/"
+	KanikoIntermediateStagesDir = dir + "/stages/"
+	KanikoBaseStagesDir = dir + "/bases/"
+	KanikoInterStageDepsDir = dir + "/deps/"
+	KanikoLayersDir = dir + "/layers/"
+	KanikoCacheDir = dir + "/caches/"
+	KanikoSwapDir = dir + "/swap/"
+	DockerConfigDir = dir + "/.docker/"
+	KanikoSecretsDir = dir + "/secrets/"
+	TiniExec = dir + "/tini"
 }
 
 // Same as os.RemoveAll, but asserts that we don't delete / or /kaniko.

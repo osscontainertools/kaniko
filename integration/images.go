@@ -56,6 +56,7 @@ const (
 	ExecutorImageTainted     = "executor-image-tainted"
 	ExecutorImageBakeContext = "executor-image-bake-context"
 	ExecutorImageWarmed      = "executor-image-warmed"
+	ExecutorImageAlpineCI    = "executor-image-alpine-ci"
 	AlpineImage              = "alpine-image"
 )
 
@@ -359,10 +360,19 @@ var additionalDockerFlagsMap = map[string][]string{
 
 // Override which kaniko executor image to use for a specific test
 var executorImages = map[string]string{
-	"Dockerfile_test_issue_mz444":  ExecutorImageMoved,
-	"Dockerfile_test_issue_mz455":  ExecutorImageTainted,
-	"Dockerfile_test_issue_mz595":  AlpineImage,
-	"Dockerfile_test_issue_mz1462": ExecutorImageWarmed,
+	"Dockerfile_test_issue_mz444":               ExecutorImageMoved,
+	"Dockerfile_test_issue_mz455":               ExecutorImageTainted,
+	"Dockerfile_test_issue_mz595":               AlpineImage,
+	"Dockerfile_test_issue_mz1462":              ExecutorImageWarmed,
+	"Dockerfile_test_sbom":                      ExecutorImageAlpineCI,
+	"Dockerfile_test_sbom_cyclonedx":            ExecutorImageAlpineCI,
+	"Dockerfile_test_sbom_reproducible":         ExecutorImageAlpineCI,
+	"Dockerfile_test_sbom_and_provenance":       ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_allow":        ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_deny":         ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_context_deny": ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_image_allow":  ExecutorImageAlpineCI,
+	"Dockerfile_test_input_policy_image_deny":   ExecutorImageAlpineCI,
 }
 
 // Arguments to build Dockerfiles with when building with kaniko
@@ -456,6 +466,11 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1230_tar":            {"--provenance", "--tar-path=/index/image.tar", "--index-file=/index/index.json"},
 	"Dockerfile_test_issue_mz1230_reproducible":   {"--provenance", "--predefined-annotations", "--reproducible"},
 	"Dockerfile_test_issue_mz1230_oci":            {"--provenance", "--image-format=oci", "--predefined-annotations", "--annotation=org.opencontainers.image.revision=override"},
+	"Dockerfile_test_sbom":                        {"--sbom", "--sbom-file=/index/sbom.json", "--index-file=/index/index.json", "--predefined-annotations"},
+	"Dockerfile_test_sbom_cyclonedx":              {"--sbom", "--sbom-format=cyclonedx-json", "--index-file=/index/index.json"},
+	"Dockerfile_test_sbom_reproducible":           {"--sbom", "--reproducible", "--index-file=/index/index.json"},
+	"Dockerfile_test_sbom_and_provenance":         {"--sbom", "--provenance", "--index-file=/index/index.json"},
+	"Dockerfile_test_sbom_unsupported":            {"--sbom"},
 	"Dockerfile_test_require_digest":              {"--require-digest"},
 	"Dockerfile_test_require_digest_fail":         {"--require-digest"},
 	"Dockerfile_test_issue_mz1375":                {"--require-add-checksum"},
@@ -488,6 +503,7 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz881":    1,
 	"Dockerfile_test_issue_mz1133_2": 1,
 
+	"Dockerfile_test_sbom_unsupported":            1,
 	"Dockerfile_test_issue_mz1230_no_index":       1,
 	"Dockerfile_test_issue_mz1230_no_push_tar":    1,
 	"Dockerfile_test_issue_mz1230_tar_no_index":   1,
@@ -521,9 +537,10 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1160_4":              "in the kaniko directory",
 	"Dockerfile_test_issue_mz881":                 "x509: certificate signed by unknown authority",
 	"Dockerfile_test_issue_mz1133_2":              "--link needs a numeric USER or --chown",
+	"Dockerfile_test_sbom_unsupported":            "--sbom is only supported in the executor:alpine-ci image",
 	"Dockerfile_test_issue_mz1230_no_index":       "--index-file requires --provenance",
-	"Dockerfile_test_issue_mz1230_no_push_tar":    "--provenance with --no-push stores the attestation only in --oci-layout-path",
-	"Dockerfile_test_issue_mz1230_tar_no_index":   "--tar-path with --provenance requires --index-file",
+	"Dockerfile_test_issue_mz1230_no_push_tar":    "--provenance or --sbom with --no-push stores the attestation only in --oci-layout-path",
+	"Dockerfile_test_issue_mz1230_tar_no_index":   "--tar-path with --provenance or --sbom requires --index-file",
 	"Dockerfile_test_require_digest_fail":         "--require-digest:",
 	"Dockerfile_test_issue_mz1378":                "variables are not supported in --from",
 	"Dockerfile_test_issue_mz1375_fail":           "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
@@ -1044,7 +1061,7 @@ func FindDockerFiles(dir, dockerfilesPattern string) ([]string, error) {
 	for _, dockerfile := range allDockerfiles {
 		// Remove the leading directory from the path
 		dockerfile = dockerfile[len("dockerfiles/"):]
-		if !strings.HasSuffix(dockerfile, ".dockerignore") {
+		if !strings.HasSuffix(dockerfile, ".dockerignore") && !strings.HasSuffix(dockerfile, ".rego") {
 			dockerfiles = append(dockerfiles, dockerfile)
 		}
 	}
@@ -1076,7 +1093,14 @@ type DockerFileBuilder struct {
 // it will assume are all as yet unbuilt.
 func NewDockerFileBuilder() *DockerFileBuilder {
 	d := DockerFileBuilder{}
-	d.DockerfilesToIgnore = map[string]struct{}{}
+	// Input policy fixtures need the setup and assertions in TestInputPolicy.
+	d.DockerfilesToIgnore = map[string]struct{}{
+		"Dockerfile_test_input_policy_allow":        {},
+		"Dockerfile_test_input_policy_deny":         {},
+		"Dockerfile_test_input_policy_context_deny": {},
+		"Dockerfile_test_input_policy_image_allow":  {},
+		"Dockerfile_test_input_policy_image_deny":   {},
+	}
 	d.TestCacheDockerfiles = map[string]struct{}{
 		"Dockerfile_test_cache":              {},
 		"Dockerfile_test_cache_install":      {},
@@ -1160,6 +1184,11 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz1230_reproducible":  {},
 		"Dockerfile_test_issue_mz1230_oci":           {},
 		"Dockerfile_test_issue_mz1230_tar":           {},
+		// SBOM attestations are generated by the executor, docker has no equivalent.
+		"Dockerfile_test_sbom":                {},
+		"Dockerfile_test_sbom_cyclonedx":      {},
+		"Dockerfile_test_sbom_reproducible":   {},
+		"Dockerfile_test_sbom_and_provenance": {},
 		// docker would take the tampered fetches
 		"Dockerfile_test_digest_retry": {},
 	}
@@ -1619,6 +1648,18 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 	"Dockerfile_test_issue_mz1230_tar": func(_ string) []string {
 		return indexFileMount("Dockerfile_test_issue_mz1230_tar")
 	},
+	"Dockerfile_test_sbom": func(_ string) []string {
+		return indexFileMount("Dockerfile_test_sbom")
+	},
+	"Dockerfile_test_sbom_cyclonedx": func(_ string) []string {
+		return indexFileMount("Dockerfile_test_sbom_cyclonedx")
+	},
+	"Dockerfile_test_sbom_reproducible": func(_ string) []string {
+		return indexFileMount("Dockerfile_test_sbom_reproducible")
+	},
+	"Dockerfile_test_sbom_and_provenance": func(_ string) []string {
+		return indexFileMount("Dockerfile_test_sbom_and_provenance")
+	},
 }
 
 var historyDockerfiles = map[string]string{
@@ -1629,8 +1670,12 @@ var historyDockerfiles = map[string]string{
 }
 
 var indexFileDockerfiles = map[string]struct{}{
-	"Dockerfile_test_issue_mz1230":     {},
-	"Dockerfile_test_issue_mz1230_tar": {},
+	"Dockerfile_test_issue_mz1230":        {},
+	"Dockerfile_test_issue_mz1230_tar":    {},
+	"Dockerfile_test_sbom":                {},
+	"Dockerfile_test_sbom_cyclonedx":      {},
+	"Dockerfile_test_sbom_reproducible":   {},
+	"Dockerfile_test_sbom_and_provenance": {},
 }
 
 func indexFileDir(dockerfile string) string {
