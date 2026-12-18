@@ -1,10 +1,34 @@
 ---
 name: kaniko-feature-flag
-description: Suggest names for a new kaniko feature flag. Use when a change needs a new FF_KANIKO_* or FF_KANIKO_DEPRECATE_* flag and it has no name yet.
+description: Introduce a new kaniko feature flag: suggest its name, pick its graduation window, and write its docs/feature-flags.md entry. Use when a change needs a new FF_KANIKO_* or FF_KANIKO_DEPRECATE_* flag.
 ---
 
-# Suggesting a new kaniko feature flag
+# Introducing a new kaniko feature flag
 
-1. Read `docs/releases.md` for the prefix to use, and the flag names in `docs/feature-flags.md` for the naming style.
-2. Check each candidate name with `git log -S FF_KANIKO_<NAME>` and discard any that was ever used.
-3. Suggest five names that passed, one line each with the name and a short argument for it, and let the user pick one.
+Read `docs/releases.md` first.
+
+## 1. Name
+
+Check each candidate name with `git log -S FF_KANIKO_<NAME>` and discard any that was ever used. Then suggest five that passed, one line each with the name and a short argument for it, and let the user pick one. Follow the naming style of the flags in `docs/feature-flags.md`.
+
+## 2. Graduation window
+
+`VERSION_*` in `Makefile` is the last release. The flag ships in the next patch release after it.
+
+- Default `false`: `Becomes default in` the next minor, `v1.<MINOR+1>.0`.
+- Default `true`: `Will be deprecated in` the minor that `docs/releases.md` gives for the patch the flag ships in.
+
+## 3. `docs/feature-flags.md` entry
+
+Insert it in alphabetical order, in the shape of its neighbours:
+
+```markdown
+## Flag `FF_KANIKO_<NAME>`
+
+<What kaniko does with the flag off, as the user sees it.>
+Set this flag to `true` to <what changes>.
+Defaults to `false`.
+Becomes default in `v1.<MINOR+1>.0`.
+```
+
+Describe behaviour a user can observe, not the implementation. Compare against the Dockerfile spec or docker, never another builder.
