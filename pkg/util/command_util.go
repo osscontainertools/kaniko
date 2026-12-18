@@ -319,21 +319,24 @@ func IsSrcRemoteFileURL(rawurl string) bool {
 	return err == nil && u.Scheme != "" && u.Host != ""
 }
 
-func UpdateConfigEnv(envVars []instructions.KeyValuePair, config *v1.Config, replacementEnvs []string) error {
+// UpdateConfigEnv returns the expanded keys, the names a later ARG lookup must no longer see.
+func UpdateConfigEnv(envVars []instructions.KeyValuePair, config *v1.Config, replacementEnvs []string) ([]string, error) {
 	newEnvs := make([]instructions.KeyValuePair, len(envVars))
+	keys := make([]string, len(envVars))
 	for index, pair := range envVars {
 		expandedKey, err := ResolveEnvironmentReplacement(pair.Key, replacementEnvs, false)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		expandedValue, err := ResolveEnvironmentReplacement(pair.Value, replacementEnvs, false)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		newEnvs[index] = instructions.KeyValuePair{
 			Key:   expandedKey,
 			Value: expandedValue,
 		}
+		keys[index] = expandedKey
 	}
 
 	// First, convert config.Env array to []instruction.KeyValuePair
@@ -367,7 +370,7 @@ Loop:
 		envArray = append(envArray, entry)
 	}
 	config.Env = envArray
-	return nil
+	return keys, nil
 }
 
 func GetActiveUserGroup(configUser string, chownStr string, replacementEnvs []string) (*Owner, error) {
