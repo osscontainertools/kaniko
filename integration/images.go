@@ -212,6 +212,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_ADD_RESOLVE_ONCE=1",
 	"FF_KANIKO_ADD_UNPACK=1",
 	"FF_KANIKO_ALIGN_HISTORY=1",
+	"FF_KANIKO_ARG_LITERAL_NAME=1",
 	"FF_KANIKO_CACHE_ADD_SOURCES=1",
 	"FF_KANIKO_CACHE_COPY_FROM=1",
 	"FF_KANIKO_CACHE_HASH_BLAKE3=1",
@@ -632,9 +633,6 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_copy_same_file_many_times": {"--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_user_run":                  {"--extra-ignore-layer-length-mismatch"},
 	"TestK8s/test_k8s_with_context_issue-1020":               {"--extra-ignore-layer-length-mismatch"},
-	// We expand variables in an ARG name, buildkit does not. `ARG ${src}=...` declares file3 for us
-	// only, so buildkit copies the whole context into /baz.
-	"TestRun/test_Dockerfile_test_scratch": {"--extra-ignore-layer-length-mismatch"},
 	// The base image's WorkingDir is relative. We resolve WORKDIR sub to /relwd/sub, buildkit to /sub.
 	"TestRun/test_Dockerfile_test_issue_mz725": {"--extra-ignore-layer-length-mismatch"},
 }

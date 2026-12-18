@@ -1,0 +1,10 @@
+# mz1642: ARG ${AN}=file expands ${AN} in the name and declares an=file.
+# Breaks on v1.29.3. The name must stay literal while the default value still expands.
+# The values go into a file name because the diff ignores env and file content.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+ENV AN=an
+ARG ${AN}=file
+ARG VAL=$AN
+ENV SEEN=$an
+RUN touch "/seen-${SEEN}-val-${VAL}"
