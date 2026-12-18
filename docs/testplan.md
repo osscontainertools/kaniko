@@ -40,3 +40,15 @@ The test matrix covers three comparisons:
 Every bug fix must be accompanied by a new integration test Dockerfile that
 reproduces the regression. This is the only way to prove the fix is correct and
 to prevent the bug from coming back.
+
+## Extend the framework, not the test list
+
+Most features and fixes are tested by a Dockerfile that exercises them, run
+through the existing comparisons. No new test code is needed. When a scenario
+does not fit, extend the framework so every Dockerfile can use it, for example
+with a new per-Dockerfile option or a new comparison. Do not write a test for a
+single feature.
+
+A test written for one feature, whether a unit test or a dedicated integration
+test, is ad hoc. It checks only what its author thought of. Needing one points
+to a gap in the strategy, and the fix for that gap is in the framework.
