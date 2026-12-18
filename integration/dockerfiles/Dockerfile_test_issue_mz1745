@@ -1,0 +1,10 @@
+# mz1745: ENV ${NAME}=new removes the build argument named ${NAME} instead of FOO,
+# so $FOO still gives the argument's value. Breaks on v1.29.3.
+# The value goes into a file name because the diff ignores env and file content.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+ARG NAME=FOO
+ARG FOO=old
+ENV ${NAME}=new
+ENV SEEN=$FOO
+RUN touch "/seen-$SEEN"

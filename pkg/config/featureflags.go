@@ -55,6 +55,7 @@ type FeatureFlags struct {
 	DeferCachePush                 bool
 	DeprecateLayerlessCacheEntries bool
 	DisableHTTP2                   bool
+	EnvOverrideArg                 bool
 	ExpandHeredoc                  bool
 	ExtractFifos                   bool
 	FastSecureJoin                 bool
@@ -188,6 +189,7 @@ func InitFeatureFlags() {
 		DeferCachePush:                 featureFlag("FF_KANIKO_DEFER_CACHE_PUSH", false),
 		DeprecateLayerlessCacheEntries: featureFlag("FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES", true),
 		DisableHTTP2:                   featureFlag("FF_KANIKO_DISABLE_HTTP2", false),
+		EnvOverrideArg:                 featureFlag("FF_KANIKO_ENV_OVERRIDE_ARG", false),
 		ExpandHeredoc:                  featureFlag("FF_KANIKO_EXPAND_HEREDOC", true),
 		ExtractFifos:                   featureFlag("FF_KANIKO_EXTRACT_FIFOS", false),
 		FastSecureJoin:                 featureFlag("FF_KANIKO_FAST_SECUREJOIN", false),

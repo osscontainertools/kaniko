@@ -21,6 +21,7 @@ FF_KANIKO_COPY_LINK=true
 FF_KANIKO_COPY_PARENTS=true
 FF_KANIKO_COPY_SUBDIR_MODE=true
 FF_KANIKO_DEFER_CACHE_PUSH=true
+FF_KANIKO_ENV_OVERRIDE_ARG=true
 FF_KANIKO_EXTRACT_FIFOS=true
 FF_KANIKO_FAST_SECUREJOIN=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
@@ -270,6 +271,13 @@ Will be deprecated in `v1.30.0`.
 We noticed that there is a significant performance gap when using http/2.0 together with gitlab registry. Set this flag to `true` to enforce http/1.1 protocol, the same behaviour as if setting `GODEBUG="http2client=0"`.
 Defaults to `false`.
 Currently no plans to activate.
+
+## Flag `FF_KANIKO_ENV_OVERRIDE_ARG`
+
+An `ENV` whose name comes from a variable, ie. `ENV ${NAME}=value`, does not override the build argument of the resulting name, so later instructions still see the argument's value.
+Set this flag to `true` to override the build argument the name resolves to.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_EXPAND_HEREDOC`
 
