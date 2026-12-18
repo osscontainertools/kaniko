@@ -255,6 +255,7 @@ When you have changes you would like to propose to kaniko, you will need to:
 
 1. Ensure the commit message(s) follow the style described in [CONTRIBUTING.md](CONTRIBUTING.md#commit-messages)
 1. If your change introduces new behavior, wrap it in a feature flag. See [docs/releases.md](docs/releases.md) for when this is required
+1. Run the checks CI runs on every PR: `make test`, `make golden` and `go vet ./pkg/... ./cmd/...`, which vets the slim build without build tags. If you changed `.github/workflows/`, also run `gh actions-lock --no-fix`
 1. [Create a pull request](https://help.github.com/articles/creating-a-pull-request-from-a-fork/)
 
 ### Reviews
