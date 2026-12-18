@@ -9,7 +9,9 @@ A flag lives in four places that must stay in sync: `pkg/config/featureflags.go`
 
 ## 1. Decide
 
-Read `docs/releases.md`. Take the current version from `VERSION_*` in `Makefile`. Before picking a name, check it was never used: `git log -S FF_KANIKO_<NAME>`.
+Read `docs/releases.md`. Take the current version from `VERSION_*` in `Makefile`.
+
+Suggest five candidate names and let the user pick one. Drop any that was ever used before: `git log -S FF_KANIKO_<NAME>`.
 
 ## 2. Code
 
