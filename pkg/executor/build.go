@@ -1064,12 +1064,23 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				assert.Assert("executor.build.without-fs", snapshotted == 0, "build: MetadataOnly command %q snapshotted %d file(s)", command.String(), snapshotted)
 			}
 
-			var appended v1.Layer
+			var appended, snapshot v1.Layer
 			reread := !config.FF.SkipUnreadLayerCache || s.saveStage && !s.final || s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != "") || config.FF.ReuseSnapshotLayer && opts.Cache && command.ShouldCacheOutput() && len(opts.CacheTo) > 0
 			if config.FF.ReuseSnapshotLayer {
-				s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
+				imageMediaType, err := s.image.MediaType()
 				if err != nil {
-					return false, fmt.Errorf("failed to save snapshot to image: %w", err)
+					return false, err
+				}
+				snapshot, err = saveSnapshotToLayer(tarPath, imageMediaType, opts, reread)
+				if err != nil {
+					return false, fmt.Errorf("failed to save snapshot to layer: %w", err)
+				}
+				// saveLayerToImage may substitute an existing image layer with the same DiffID, the cache keeps the snapshot
+				if snapshot != nil {
+					s.image, appended, err = saveLayerToImage(s.image, snapshot, command.String(), opts)
+					if err != nil {
+						return false, fmt.Errorf("failed to save snapshot to image: %w", err)
+					}
 				}
 			}
 			if opts.Cache {
@@ -1085,13 +1096,12 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 						if err != nil {
 							return false, fmt.Errorf("storing layer: %w", err)
 						}
-						img, err := cacheLayerImage(opts, stored, appended, command.String())
+						img, err := cacheLayerImage(opts, stored, snapshot, command.String())
 						if err != nil {
 							return false, err
 						}
 						memo.images[ck] = img
 					}
-					snapshot := appended
 					cacheGroup.Go(func() error {
 						return pushCache(opts, ck, tarPath, snapshot, command.String(), s.span)
 					})
