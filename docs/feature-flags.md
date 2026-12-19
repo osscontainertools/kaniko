@@ -58,6 +58,7 @@ FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SHARED_LAYER_CACHE=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
+FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
@@ -726,6 +727,13 @@ Will be deprecated in `v1.30.0`.
 After each `RUN`, kaniko formats every file's metadata as text and hashes it to find what changed.
 Set this flag to `true` to compare the metadata directly.
 Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS`
+
+When a `RUN` creates or changes a symlink, kaniko also stores the file it points to in the layer, even if that file did not change.
+Set this flag to `true` to store only the files the step changed. Defaults to `false`.
+It has no effect with `--use-new-run`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS`
