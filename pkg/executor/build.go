@@ -1064,13 +1064,14 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				assert.Assert("executor.build.without-fs", snapshotted == 0, "build: MetadataOnly command %q snapshotted %d file(s)", command.String(), snapshotted)
 			}
 
+			imageMediaType, err := s.image.MediaType()
+			if err != nil {
+				return false, err
+			}
 			var appended, snapshot v1.Layer
-			reread := !config.FF.SkipUnreadLayerCache || s.saveStage && !s.final || s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != "") || config.FF.ReuseSnapshotLayer && opts.Cache && command.ShouldCacheOutput() && len(opts.CacheTo) > 0
+			// the compression check matches cacheLayerImage
+			reread := !config.FF.SkipUnreadLayerCache || s.saveStage && !s.final || s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != "") || config.FF.ReuseSnapshotLayer && opts.Cache && command.ShouldCacheOutput() && len(opts.CacheTo) > 0 && (opts.Compression != config.ZStd || extractMediaTypeVendor(imageMediaType) == types.OCIVendorPrefix)
 			if config.FF.ReuseSnapshotLayer {
-				imageMediaType, err := s.image.MediaType()
-				if err != nil {
-					return false, err
-				}
 				snapshot, err = saveSnapshotToLayer(tarPath, imageMediaType, opts, reread)
 				if err != nil {
 					return false, fmt.Errorf("failed to save snapshot to layer: %w", err)
