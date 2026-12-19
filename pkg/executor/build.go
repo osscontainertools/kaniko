@@ -2574,30 +2574,25 @@ func filesToSave(deps []string, mountDeps []string) ([]string, error) {
 		}
 		srcFiles = append(srcFiles, link)
 		if config.FF.CopyFollowSymlink {
-			// resolve one component at a time, as COPY --from does, so `..` applies after a directory link
-			cur, rest := config.RootDir, rel
-			for hops := 0; rest != "" && hops < 255; {
-				var c string
-				c, rest, _ = strings.Cut(strings.TrimLeft(rest, "/"), "/")
-				next := filepath.Join(cur, c)
-				if util.CheckIgnoreList(next) {
+			seen := map[string]bool{}
+			for p := f; !seen[p]; {
+				seen[p] = true
+				target, err := os.Readlink(p)
+				if err != nil {
 					break
 				}
-				target, err := os.Readlink(next)
-				if err != nil {
-					cur = next
-					continue
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(filepath.Dir(p), target)
 				}
-				hops++
-				r, err := filepath.Rel(config.RootDir, next)
+				p = target
+				if util.CheckIgnoreList(p) {
+					break
+				}
+				rel, err := filepath.Rel(config.RootDir, p)
 				if err != nil {
 					return nil, fmt.Errorf("could not find relative path to %s: %w", config.RootDir, err)
 				}
-				srcFiles = append(srcFiles, r)
-				if filepath.IsAbs(target) {
-					cur = "/"
-				}
-				rest = target + "/" + rest
+				srcFiles = append(srcFiles, rel)
 			}
 		}
 	}
