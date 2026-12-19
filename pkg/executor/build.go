@@ -1066,9 +1066,11 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 			var appended v1.Layer
 			reread := !config.FF.SkipUnreadLayerCache || s.saveStage && !s.final || s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != "") || config.FF.ReuseSnapshotLayer && opts.Cache && command.ShouldCacheOutput() && len(opts.CacheTo) > 0
-			s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
-			if err != nil {
-				return false, fmt.Errorf("failed to save snapshot to image: %w", err)
+			if config.FF.ReuseSnapshotLayer {
+				s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
+				if err != nil {
+					return false, fmt.Errorf("failed to save snapshot to image: %w", err)
+				}
 			}
 			if opts.Cache {
 				logrus.Debugf("Build: composite key for command %v %v", command.String(), compositeKey)
@@ -1106,6 +1108,12 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 							return pushPointer(opts, inferredCacheKey, rawKey, s.span)
 						})
 					}
+				}
+			}
+			if !config.FF.ReuseSnapshotLayer {
+				s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
+				if err != nil {
+					return false, fmt.Errorf("failed to save snapshot to image: %w", err)
 				}
 			}
 			if appended != nil && timing.TracingEnabled() {
