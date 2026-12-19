@@ -1323,7 +1323,6 @@ func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *c
 	return layer, err
 }
 
-// gzipSnapshot compresses the snapshot next to it on disk, hashing both streams in the same pass
 func gzipSnapshot(tarPath string, mediaType types.MediaType, level int) (v1.Layer, error) {
 	in, err := os.Open(tarPath)
 	if err != nil {
