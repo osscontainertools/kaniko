@@ -110,7 +110,8 @@ type stageBuilder struct {
 	stageNames      map[int]string
 	plannedUnpack   *bool
 	layerActions    map[int]layerAction
-	rereadsLayers   bool
+	push            bool
+	saveStage       bool
 }
 
 type layerAction int
@@ -265,7 +266,8 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 		baseImageDigest: digest.String(),
 		platformKey:     platformKey,
 		args:            args.Clone(),
-		rereadsLayers:   stage.SaveStage || stage.Push && (!opts.NoPush || opts.TarPath != "" || opts.OCILayoutPath != ""),
+		push:            stage.Push,
+		saveStage:       stage.SaveStage,
 	}
 
 	addCacheDir := ""
@@ -1101,7 +1103,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				}
 			}
 			var appended v1.Layer
-			s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, s.rereadsLayers)
+			reread := s.saveStage || s.push && (!opts.NoPush || opts.TarPath != "" || opts.OCILayoutPath != "")
+			s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
 			if err != nil {
 				return false, fmt.Errorf("failed to save snapshot to image: %w", err)
 			}
