@@ -52,13 +52,14 @@ import (
 )
 
 var (
-	mu       sync.Mutex
-	provider *sdktrace.TracerProvider
-	rootSpan trace.Span
-	deferred *deferredProcessor
-	opts     *config.KanikoOptions
-	exported chan struct{}
-	filePath string
+	mu         sync.Mutex
+	provider   *sdktrace.TracerProvider
+	rootSpan   trace.Span
+	deferred   *deferredProcessor
+	exportDone bool
+	opts       *config.KanikoOptions
+	exported   chan struct{}
+	filePath   string
 )
 
 const shutdownFlushTimeout = 5 * time.Second
@@ -94,20 +95,12 @@ func Init(ctx context.Context, o *config.KanikoOptions) {
 	if endpoint == "" {
 		return
 	}
-	var resolvedFile string
 	path, isFile, err := parseFileEndpoint(endpoint)
 	if isFile {
 		if err != nil {
 			logrus.Warnf("tracing disabled: %v", err)
 			return
 		}
-		// Resolve relative paths now, before runBuildTargets chdirs to "/".
-		abs, err := filepath.Abs(path)
-		if err != nil {
-			logrus.Warnf("tracing disabled: resolving %s: %v", path, err)
-			return
-		}
-		resolvedFile = abs
 	} else if strings.HasPrefix(endpoint, "http://") {
 		logrus.Warnf("%s uses plaintext http: spans (including Dockerfile content) are sent unencrypted", EndpointEnv)
 	}
@@ -123,7 +116,7 @@ func Init(ctx context.Context, o *config.KanikoOptions) {
 	sctx, span := tracer.Start(ctx, "build")
 
 	mu.Lock()
-	provider, rootSpan, deferred, opts, filePath = tp, span, dp, o, resolvedFile
+	provider, rootSpan, deferred, exportDone, opts, filePath = tp, span, dp, false, o, path
 	mu.Unlock()
 
 	timing.SetTracer(sctx, tracer)
@@ -141,11 +134,11 @@ func Export(ctx context.Context) {
 
 func exportLocked(ctx context.Context) {
 	endpoint := os.Getenv(EndpointEnv)
-	dp := deferred
-	if dp == nil {
+	if deferred == nil || exportDone {
 		return
 	}
-	deferred = nil
+	exportDone = true
+	dp := deferred
 	// Read the Dockerfile once: reused for build_id and the content attribute.
 	content, cerr := os.ReadFile(opts.DockerfilePath)
 	if cerr != nil {
@@ -175,17 +168,11 @@ func exportLocked(ctx context.Context) {
 
 	o := *opts
 	if filePath != "" {
-		exp, err := newFileExporter(ctx, filePath)
-		if err != nil {
-			logrus.Warnf("tracing disabled: failed to create file exporter: %v", err)
-			dp.drop()
-			return
-		}
 		res, err := buildResource(ctx, &o, content)
 		if err != nil {
 			logrus.Debugf("tracing: partial resource, continuing: %v", err)
 		}
-		dp.attach(&fileSpanProcessor{exporter: exp}, res)
+		dp.setResource(res)
 		return
 	}
 
@@ -243,6 +230,25 @@ func (p *deferredProcessor) attach(next sdktrace.SpanProcessor, res *resource.Re
 		next.OnEnd(withResource{s, res})
 	}
 	p.held = nil
+}
+
+func (p *deferredProcessor) setResource(res *resource.Resource) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.res = res
+}
+
+func (p *deferredProcessor) drain() []sdktrace.ReadOnlySpan {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]sdktrace.ReadOnlySpan, 0, len(p.held))
+	for _, s := range p.held {
+		if s.SpanContext().IsSampled() {
+			out = append(out, withResource{s, p.res})
+		}
+	}
+	p.held, p.dropped = nil, true
+	return out
 }
 
 func (p *deferredProcessor) drop() {
@@ -445,14 +451,18 @@ func Shutdown(err error) {
 	timing.SetTracer(context.Background(), nil)
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownFlushTimeout)
 	defer cancel()
-	if sderr := provider.Shutdown(ctx); sderr != nil {
-		if filePath != "" {
-			logrus.Warnf("tracing: %v", sderr)
-		} else {
-			logrus.Debugf("tracing: shutdown flush failed: %v", sderr)
+	if filePath != "" {
+		werr := writeFileTrace(ctx, filePath, deferred.drain())
+		if werr != nil {
+			logrus.Warnf("tracing: %v", werr)
 		}
 	}
+	if sderr := provider.Shutdown(ctx); sderr != nil {
+		logrus.Debugf("tracing: shutdown flush failed: %v", sderr)
+	}
 	provider = nil
+	deferred = nil
+	exportDone = false
 	exported = nil
 	opts = nil
 	filePath = ""

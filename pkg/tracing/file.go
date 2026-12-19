@@ -28,7 +28,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 
 	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
@@ -50,114 +49,72 @@ func parseFileEndpoint(raw string) (path string, isFile bool, err error) {
 		return "", true, fmt.Errorf("%s=%q has host %q; local file endpoints must omit the host (e.g. file:///path/to/trace.json)", EndpointEnv, raw, u.Host)
 	}
 	p := u.Path
-	if p == "" && u.Opaque != "" {
+	if p == "" {
 		p = u.Opaque
 	}
-	if p == "" || strings.HasSuffix(p, "/") {
-		return "", true, fmt.Errorf("%s=%q must point to a file path, not a directory", EndpointEnv, raw)
-	}
 	cleaned := filepath.Clean(p)
-	if cleaned == "/" || cleaned == "." {
+	if p == "" || strings.HasSuffix(p, "/") || cleaned == "/" || cleaned == "." {
 		return "", true, fmt.Errorf("%s=%q must point to a file path, not a directory", EndpointEnv, raw)
 	}
-	return cleaned, true, nil
+	// Resolve relative paths now, before runBuildTargets chdirs to "/".
+	abs, err := filepath.Abs(cleaned)
+	if err != nil {
+		return "", true, fmt.Errorf("resolving %s: %w", cleaned, err)
+	}
+	return abs, true, nil
 }
 
-// Reuses otlptracehttp's OTLP/JSON encoder with a local RoundTripper so
+func writeFileTrace(ctx context.Context, path string, spans []sdktrace.ReadOnlySpan) error {
+	if len(spans) == 0 {
+		return nil
+	}
+	data, err := encodeOTLPJSON(ctx, spans)
+	if err != nil {
+		return fmt.Errorf("encoding trace for %s: %w", path, err)
+	}
+	return writeTraceFile(ctx, path, append(data, '\n'))
+}
+
+// Reuses otlptracehttp's OTLP/JSON encoder with an in-memory RoundTripper so
 // trace/span IDs are hex-encoded per the OTLP/JSON spec without network I/O.
-func newFileExporter(ctx context.Context, path string) (sdktrace.SpanExporter, error) {
-	return otlptracehttp.New(ctx,
+func encodeOTLPJSON(ctx context.Context, spans []sdktrace.ReadOnlySpan) ([]byte, error) {
+	var payload []byte
+	transport := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.Body != nil {
+			defer req.Body.Close()
+		}
+		var err error
+		payload, err = io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+	})
+	exp, err := otlptracehttp.New(ctx,
 		otlptracehttp.WithEndpointURL("https://localhost/v1/traces"),
 		otlptracehttp.WithEncoding(otlptracehttp.EncodingJSON),
 		otlptracehttp.WithCompression(otlptracehttp.NoCompression),
 		otlptracehttp.WithHeaders(nil),
 		otlptracehttp.WithRetry(otlptracehttp.RetryConfig{Enabled: false}),
 		otlptracehttp.WithMaxRequestSize(0),
-		otlptracehttp.WithHTTPClient(&http.Client{Transport: fileTransport{path: path}}),
+		otlptracehttp.WithHTTPClient(&http.Client{Transport: transport}),
 	)
-}
-
-// Buffers ended spans in memory and writes once at Shutdown so the trace file
-// stays out of image snapshots and survives DeleteFilesystem between stages.
-type fileSpanProcessor struct {
-	mu       sync.Mutex
-	exporter sdktrace.SpanExporter
-	spans    []sdktrace.ReadOnlySpan
-	stopped  bool
-}
-
-func (p *fileSpanProcessor) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
-
-func (p *fileSpanProcessor) OnEnd(s sdktrace.ReadOnlySpan) {
-	if !s.SpanContext().IsSampled() {
-		return
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if !p.stopped {
-		p.spans = append(p.spans, s)
-	}
-}
-
-func (p *fileSpanProcessor) ForceFlush(ctx context.Context) error {
-	p.mu.Lock()
-	spans := p.spans
-	p.spans = nil
-	p.mu.Unlock()
-	if len(spans) == 0 {
-		return nil
-	}
-	return unwrapTransportError(p.exporter.ExportSpans(ctx, spans))
-}
-
-func (p *fileSpanProcessor) Shutdown(ctx context.Context) error {
-	p.mu.Lock()
-	if p.stopped {
-		p.mu.Unlock()
-		return nil
-	}
-	p.stopped = true
-	spans := p.spans
-	p.spans = nil
-	p.mu.Unlock()
-
-	var exportErr error
-	if len(spans) > 0 {
-		exportErr = unwrapTransportError(p.exporter.ExportSpans(ctx, spans))
-	}
-	return errors.Join(exportErr, p.exporter.Shutdown(ctx))
-}
-
-func unwrapTransportError(err error) error {
-	uerr, ok := errors.AsType[*url.Error](err)
-	if ok {
-		return uerr.Err
-	}
-	return err
-}
-
-type fileTransport struct {
-	path string
-}
-
-func (t fileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.Body != nil {
-		defer req.Body.Close()
-	}
-	data, err := io.ReadAll(req.Body)
 	if err != nil {
 		return nil, err
 	}
-	data = append(data, '\n')
-	err = writeTraceFile(req.Context(), t.path, data)
+	exportErr := exp.ExportSpans(ctx, spans)
+	shutdownErr := exp.Shutdown(ctx)
+	err = errors.Join(exportErr, shutdownErr)
 	if err != nil {
 		return nil, err
 	}
-	return &http.Response{
-		StatusCode: http.StatusOK,
-		Body:       http.NoBody,
-		Request:    req,
-	}, nil
+	return payload, nil
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
 
 // Runs in a goroutine so Shutdown's deadline bounds stalled network
@@ -168,12 +125,16 @@ func writeTraceFile(ctx context.Context, path string, data []byte) error {
 	go func() {
 		done <- writeRegularTraceFile(ctx, path, data)
 	}()
+	var err error
 	select {
-	case err := <-done:
-		return err
+	case err = <-done:
 	case <-ctx.Done():
-		return fmt.Errorf("writing trace to %s: %w", path, ctx.Err())
+		err = ctx.Err()
 	}
+	if err != nil {
+		return fmt.Errorf("writing trace to %s: %w", path, err)
+	}
+	return nil
 }
 
 func writeRegularTraceFile(ctx context.Context, path string, data []byte) error {
@@ -181,16 +142,16 @@ func writeRegularTraceFile(ctx context.Context, path string, data []byte) error 
 	info, err := os.Stat(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("writing trace to %s: %w", path, err)
+			return err
 		}
 	} else {
 		if !info.Mode().IsRegular() {
-			return fmt.Errorf("writing trace to %s: target is not a regular file", path)
+			return errors.New("target is not a regular file")
 		}
 		// Resolve existing symlinks so rename updates the symlink target instead of replacing the link.
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			return fmt.Errorf("writing trace to %s: %w", path, err)
+			return err
 		}
 		target = resolved
 	}
@@ -198,12 +159,12 @@ func writeRegularTraceFile(ctx context.Context, path string, data []byte) error 
 	dir := filepath.Dir(target)
 	err = os.MkdirAll(dir, 0o755)
 	if err != nil {
-		return fmt.Errorf("writing trace to %s: %w", path, err)
+		return err
 	}
 
 	tmp, err := os.CreateTemp(dir, ".kaniko-trace-*.tmp")
 	if err != nil {
-		return fmt.Errorf("writing trace to %s: %w", path, err)
+		return err
 	}
 	tmpPath := tmp.Name()
 	renamed := false
@@ -219,22 +180,22 @@ func writeRegularTraceFile(ctx context.Context, path string, data []byte) error 
 
 	_, err = tmp.Write(data)
 	if err != nil {
-		return fmt.Errorf("writing trace to %s: %w", path, errors.Join(err, tmp.Close()))
+		return errors.Join(err, tmp.Close())
 	}
 	err = tmp.Chmod(0o644)
 	if err != nil {
-		return fmt.Errorf("writing trace to %s: %w", path, errors.Join(err, tmp.Close()))
+		return errors.Join(err, tmp.Close())
 	}
 	err = tmp.Close()
 	if err != nil {
-		return fmt.Errorf("writing trace to %s: %w", path, err)
+		return err
 	}
 	if ctx.Err() != nil {
-		return fmt.Errorf("writing trace to %s: %w", path, ctx.Err())
+		return ctx.Err()
 	}
 	err = os.Rename(tmpPath, target)
 	if err != nil {
-		return fmt.Errorf("writing trace to %s: %w", path, err)
+		return err
 	}
 	renamed = true
 	return nil

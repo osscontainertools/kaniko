@@ -48,18 +48,15 @@ type otlpAttr struct {
 	Key   string `json:"key"`
 	Value struct {
 		StringValue *string `json:"stringValue"`
-		BoolValue   *bool   `json:"boolValue"`
-		IntValue    *string `json:"intValue"`
 	} `json:"value"`
 }
 
 type otlpSpan struct {
-	TraceID      string     `json:"traceId"`
-	SpanID       string     `json:"spanId"`
-	ParentSpanID string     `json:"parentSpanId"`
-	Name         string     `json:"name"`
-	Attributes   []otlpAttr `json:"attributes"`
-	Status       struct {
+	TraceID    string     `json:"traceId"`
+	SpanID     string     `json:"spanId"`
+	Name       string     `json:"name"`
+	Attributes []otlpAttr `json:"attributes"`
+	Status     struct {
 		Code    int32  `json:"code"`
 		Message string `json:"message"`
 	} `json:"status"`
@@ -116,6 +113,27 @@ func readOTLPTraceFile(t *testing.T, path string) otlpTraceFile {
 	return doc
 }
 
+func findRootSpan(t *testing.T, doc otlpTraceFile) otlpSpan {
+	t.Helper()
+	for _, s := range doc.ResourceSpans[0].ScopeSpans[0].Spans {
+		if s.Name == "build" {
+			return s
+		}
+	}
+	t.Fatal("missing root build span")
+	return otlpSpan{}
+}
+
+func writeTestFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestTelemetryFile(t *testing.T) {
 	t.Parallel()
 
@@ -139,15 +157,10 @@ func TestTelemetryFile(t *testing.T) {
 		t.Parallel()
 		ctxDir := t.TempDir()
 		outDir := t.TempDir()
-		dockerfile := "FROM scratch AS builder\nCOPY hello.txt /a.txt\nFROM scratch\nCOPY --from=builder /a.txt /b.txt\nENV FOO=bar\n"
-		err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte(dockerfile), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = os.WriteFile(filepath.Join(ctxDir, "hello.txt"), []byte("hi\n"), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		writeTestFiles(t, ctxDir, map[string]string{
+			"Dockerfile": "FROM scratch AS builder\nCOPY hello.txt /a.txt\nFROM scratch\nCOPY --from=builder /a.txt /b.txt\nENV FOO=bar\n",
+			"hello.txt":  "hi\n",
+		})
 
 		createFlags := []string{
 			"create", "--network=none",
@@ -197,29 +210,7 @@ func TestTelemetryFile(t *testing.T) {
 			t.Errorf("service.name = %q (ok=%v), want kaniko", svc, ok)
 		}
 
-		var root *otlpSpan
-		var stages int
-		commands := map[string]bool{}
-		for i := range doc.ResourceSpans[0].ScopeSpans[0].Spans {
-			s := &doc.ResourceSpans[0].ScopeSpans[0].Spans[i]
-			switch s.Name {
-			case "build":
-				root = s
-			case "Stage":
-				stages++
-			case "Command":
-				cmd, ok := otlpStringAttr(s.Attributes, "kaniko.command")
-				if ok {
-					commands[cmd] = true
-				}
-			case "Exchanging telemetry token":
-				t.Error("unexpected token exchange span for file:// endpoint")
-			}
-		}
-
-		if root == nil {
-			t.Fatal("missing root build span")
-		}
+		root := findRootSpan(t, doc)
 		if root.Status.Code != 1 {
 			t.Errorf("root status.code = %d, want 1 (OK)", root.Status.Code)
 		}
@@ -234,6 +225,22 @@ func TestTelemetryFile(t *testing.T) {
 		_, hasAuth := otlpStringAttr(root.Attributes, "kaniko.telemetry.auth")
 		if hasAuth {
 			t.Error("kaniko.telemetry.auth must not be set for file:// endpoint")
+		}
+
+		var stages int
+		commands := map[string]bool{}
+		for _, s := range doc.ResourceSpans[0].ScopeSpans[0].Spans {
+			switch s.Name {
+			case "Stage":
+				stages++
+			case "Command":
+				cmd, ok := otlpStringAttr(s.Attributes, "kaniko.command")
+				if ok {
+					commands[cmd] = true
+				}
+			case "Exchanging telemetry token":
+				t.Error("unexpected token exchange span for file:// endpoint")
+			}
 		}
 		if stages != 2 {
 			t.Errorf("stage spans = %d, want 2", stages)
@@ -279,10 +286,9 @@ func TestTelemetryFile(t *testing.T) {
 		t.Parallel()
 		ctxDir := t.TempDir()
 		outDir := t.TempDir()
-		err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM scratch\nCOPY missing.txt /missing.txt\n"), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		writeTestFiles(t, ctxDir, map[string]string{
+			"Dockerfile": "FROM scratch\nCOPY missing.txt /missing.txt\n",
+		})
 
 		out, err := runExecutor(t, ctxDir, outDir,
 			[]string{"-e", tracing.EndpointEnv + "=file:///out/trace.json"},
@@ -292,18 +298,7 @@ func TestTelemetryFile(t *testing.T) {
 			t.Fatalf("expected build failure, got success:\n%s", out)
 		}
 
-		doc := readOTLPTraceFile(t, filepath.Join(outDir, "trace.json"))
-		var root *otlpSpan
-		for i := range doc.ResourceSpans[0].ScopeSpans[0].Spans {
-			s := &doc.ResourceSpans[0].ScopeSpans[0].Spans[i]
-			if s.Name == "build" {
-				root = s
-				break
-			}
-		}
-		if root == nil {
-			t.Fatal("missing root build span")
-		}
+		root := findRootSpan(t, readOTLPTraceFile(t, filepath.Join(outDir, "trace.json")))
 		if root.Status.Code != 2 {
 			t.Errorf("root status.code = %d, want 2 (ERROR)", root.Status.Code)
 		}
@@ -316,10 +311,9 @@ func TestTelemetryFile(t *testing.T) {
 		t.Parallel()
 		ctxDir := t.TempDir()
 		outDir := t.TempDir()
-		err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM scratch\nENV SECRET=topsecret\n"), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		writeTestFiles(t, ctxDir, map[string]string{
+			"Dockerfile": "FROM scratch\nENV SECRET=topsecret\n",
+		})
 
 		out, err := runExecutor(t, ctxDir, outDir,
 			[]string{
@@ -333,17 +327,16 @@ func TestTelemetryFile(t *testing.T) {
 		}
 
 		doc := readOTLPTraceFile(t, filepath.Join(outDir, "trace.json"))
+		root := findRootSpan(t, doc)
+		_, hasDF := otlpStringAttr(root.Attributes, "kaniko.dockerfile.content")
+		if hasDF {
+			t.Error("kaniko.dockerfile.content must be omitted")
+		}
+		_, hasPlan := otlpStringAttr(root.Attributes, "kaniko.plan")
+		if hasPlan {
+			t.Error("kaniko.plan must be omitted")
+		}
 		for _, s := range doc.ResourceSpans[0].ScopeSpans[0].Spans {
-			if s.Name == "build" {
-				_, hasDF := otlpStringAttr(s.Attributes, "kaniko.dockerfile.content")
-				if hasDF {
-					t.Error("kaniko.dockerfile.content must be omitted")
-				}
-				_, hasPlan := otlpStringAttr(s.Attributes, "kaniko.plan")
-				if hasPlan {
-					t.Error("kaniko.plan must be omitted")
-				}
-			}
 			if s.Name == "Command" {
 				cmd, ok := otlpStringAttr(s.Attributes, "kaniko.command")
 				if ok && strings.Contains(cmd, "topsecret") {
@@ -357,10 +350,9 @@ func TestTelemetryFile(t *testing.T) {
 		t.Parallel()
 		ctxDir := t.TempDir()
 		outDir := t.TempDir()
-		err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM scratch\nENV A=1\n"), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		writeTestFiles(t, ctxDir, map[string]string{
+			"Dockerfile": "FROM scratch\nENV A=1\n",
+		})
 
 		out, err := runExecutor(t, ctxDir, outDir,
 			[]string{
@@ -380,16 +372,10 @@ func TestTelemetryFile(t *testing.T) {
 		t.Parallel()
 		ctxDir := t.TempDir()
 		outDir := t.TempDir()
-		dockerfile := "FROM scratch AS one\nENV ONE=1\nFROM scratch AS two\nENV TWO=2\n"
-		err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte(dockerfile), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		bakefile := "target \"one\" {\n  target = \"one\"\n}\ntarget \"two\" {\n  target = \"two\"\n}\n"
-		err = os.WriteFile(filepath.Join(ctxDir, "kaniko-bake.hcl"), []byte(bakefile), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		writeTestFiles(t, ctxDir, map[string]string{
+			"Dockerfile":      "FROM scratch AS one\nENV ONE=1\nFROM scratch AS two\nENV TWO=2\n",
+			"kaniko-bake.hcl": "target \"one\" {\n  target = \"one\"\n}\ntarget \"two\" {\n  target = \"two\"\n}\n",
+		})
 
 		out, err := runExecutor(t, ctxDir, outDir,
 			[]string{"-e", tracing.EndpointEnv + "=file:///out/trace.json"},
@@ -400,22 +386,15 @@ func TestTelemetryFile(t *testing.T) {
 		}
 
 		doc := readOTLPTraceFile(t, filepath.Join(outDir, "trace.json"))
-		var root *otlpSpan
-		var stages int
-		for i := range doc.ResourceSpans[0].ScopeSpans[0].Spans {
-			s := &doc.ResourceSpans[0].ScopeSpans[0].Spans[i]
-			switch s.Name {
-			case "build":
-				root = s
-			case "Stage":
-				stages++
-			}
-		}
-		if root == nil {
-			t.Fatal("missing root build span")
-		}
+		root := findRootSpan(t, doc)
 		if root.Status.Code != 1 {
 			t.Errorf("root status.code = %d, want 1 (OK)", root.Status.Code)
+		}
+		var stages int
+		for _, s := range doc.ResourceSpans[0].ScopeSpans[0].Spans {
+			if s.Name == "Stage" {
+				stages++
+			}
 		}
 		if stages != 2 {
 			t.Errorf("stage spans = %d, want 2", stages)
@@ -426,15 +405,10 @@ func TestTelemetryFile(t *testing.T) {
 		t.Parallel()
 		ctxDir := t.TempDir()
 		outDir := t.TempDir()
-		err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM scratch AS bad\nCOPY missing.txt /missing.txt\n"), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		bakefile := "target \"bad\" {\n  target = \"bad\"\n}\n"
-		err = os.WriteFile(filepath.Join(ctxDir, "kaniko-bake.hcl"), []byte(bakefile), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
+		writeTestFiles(t, ctxDir, map[string]string{
+			"Dockerfile":      "FROM scratch AS bad\nCOPY missing.txt /missing.txt\n",
+			"kaniko-bake.hcl": "target \"bad\" {\n  target = \"bad\"\n}\n",
+		})
 
 		out, err := runExecutor(t, ctxDir, outDir,
 			[]string{"-e", tracing.EndpointEnv + "=file:///out/trace.json"},
@@ -444,18 +418,7 @@ func TestTelemetryFile(t *testing.T) {
 			t.Fatalf("expected bake failure, got success:\n%s", out)
 		}
 
-		doc := readOTLPTraceFile(t, filepath.Join(outDir, "trace.json"))
-		var root *otlpSpan
-		for i := range doc.ResourceSpans[0].ScopeSpans[0].Spans {
-			s := &doc.ResourceSpans[0].ScopeSpans[0].Spans[i]
-			if s.Name == "build" {
-				root = s
-				break
-			}
-		}
-		if root == nil {
-			t.Fatal("missing root build span")
-		}
+		root := findRootSpan(t, readOTLPTraceFile(t, filepath.Join(outDir, "trace.json")))
 		if root.Status.Code != 2 {
 			t.Errorf("root status.code = %d, want 2 (ERROR)", root.Status.Code)
 		}
@@ -468,11 +431,10 @@ func TestTelemetryFile(t *testing.T) {
 		t.Parallel()
 		ctxDir := t.TempDir()
 		outDir := t.TempDir()
-		err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM scratch\nENV A=1\n"), 0o644)
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = syscall.Mkfifo(filepath.Join(outDir, "trace.fifo"), 0o644)
+		writeTestFiles(t, ctxDir, map[string]string{
+			"Dockerfile": "FROM scratch\nENV A=1\n",
+		})
+		err := syscall.Mkfifo(filepath.Join(outDir, "trace.fifo"), 0o644)
 		if err != nil {
 			t.Fatal(err)
 		}
