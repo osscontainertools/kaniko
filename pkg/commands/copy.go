@@ -162,8 +162,16 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			continue
 		}
 
+		var dirFiles []string
+		if fi.IsDir() {
+			dirFiles, err = util.DirFiles(fullPath, c.fileContext, exclude, excludePrefix)
+			if err != nil {
+				return fmt.Errorf("copying dir: %w", err)
+			}
+		}
+
 		if link {
-			if !(fi.IsDir() && c.fileContext.ExcludesFile(fullPath)) {
+			if !fi.IsDir() || len(dirFiles) > 0 {
 				err = materializeLinkDest(destPath, fi.IsDir())
 				if err != nil {
 					return fmt.Errorf("materializing link destination: %w", err)
@@ -190,7 +198,10 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix, link)
+			if len(dirFiles) == 0 {
+				continue
+			}
+			copiedFiles, err := util.CopyDirFiles(dirFiles, fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, link)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}

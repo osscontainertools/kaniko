@@ -1007,9 +1007,8 @@ type timestampUpdate struct {
 	dest string
 }
 
-// CopyDir copies the file or directory at src to dest
-// It returns a list of files it copied over
-func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string, replaceDest bool) ([]string, error) {
+// DirFiles returns the entries under src that survive .dockerignore and exclude filtering.
+func DirFiles(src string, context FileContext, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
@@ -1018,7 +1017,7 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 	}
 	files, err := RelativeFiles("", src)
 	if err != nil {
-		return nil, fmt.Errorf("copying dir: %w", err)
+		return nil, err
 	}
 	if exclude != nil {
 		var kept []string
@@ -1032,6 +1031,21 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 		}
 		files = kept
 	}
+	var included []string
+	for _, file := range files {
+		fullPath := filepath.Join(src, file)
+		if context.ExcludesFile(fullPath) {
+			logrus.Debugf("%s found in .dockerignore, ignoring", src)
+			continue
+		}
+		included = append(included, file)
+	}
+	return included, nil
+}
+
+// CopyDirFiles copies the filtered entries from src to dest.
+// It returns a list of files it copied over.
+func CopyDirFiles(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, replaceDest bool) ([]string, error) {
 	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner, replaceDest)
 }
 

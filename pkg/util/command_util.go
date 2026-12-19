@@ -249,21 +249,27 @@ func isLexicalDestDir(path string) bool {
 //
 // If dest is not an absolute filepath, add /cwd to the beginning
 func DestinationFilepath(src, dest, cwd string) (string, error) {
-	return destinationFilepath(src, dest, cwd, IsDestDir)
+	return destinationFilepath(src, dest, cwd, IsDestDir, func(d string) bool {
+		return strings.HasSuffix(d, pathSeparator) || strings.HasSuffix(d, ".")
+	})
 }
 
 func LinkDestinationFilepath(src, dest, cwd string) (string, error) {
-	return destinationFilepath(src, dest, cwd, isLexicalDestDir)
+	return destinationFilepath(src, dest, cwd, isLexicalDestDir, isLinkRelativeDir)
 }
 
-func destinationFilepath(src, dest, cwd string, isDir func(string) bool) (string, error) {
+func isLinkRelativeDir(dest string) bool {
+	return isLexicalDestDir(dest) || dest == ".." || strings.HasSuffix(dest, pathSeparator+"..")
+}
+
+func destinationFilepath(src, dest, cwd string, isDir, isRelDir func(string) bool) (string, error) {
 	_, srcFileName := filepath.Split(src)
 	newDest := dest
 
 	if !filepath.IsAbs(newDest) {
 		newDest = filepath.Join(cwd, newDest)
 		// join call clean on all results.
-		if strings.HasSuffix(dest, pathSeparator) || strings.HasSuffix(dest, ".") {
+		if isRelDir(dest) && !strings.HasSuffix(newDest, pathSeparator) {
 			newDest += pathSeparator
 		}
 	}

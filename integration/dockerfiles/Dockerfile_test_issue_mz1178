@@ -14,6 +14,7 @@ RUN mkdir -p /app /keep /dotdir /dotmulti /work/sub /hdir /hreal /urldir /fromdi
     echo keep > /dotdir/keep && \
     echo keep > /dotmulti/keep && \
     echo keep > /work/sub/keep && \
+    echo old > /work/name. && \
     echo old > /fileparent && \
     echo keep > /hdir/keep && \
     ln -s /hreal /hlink && \
@@ -31,6 +32,7 @@ COPY --link context/foo /dotdir/.
 COPY --link context/foo context/bar/baz /dotmulti/.
 WORKDIR /work
 COPY --link context/foo sub
+COPY --link context/foo name.
 COPY --link context/foo .
 WORKDIR /
 COPY --link context/foo /fileparent/foo
