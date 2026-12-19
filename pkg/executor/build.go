@@ -1069,18 +1069,17 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				return false, err
 			}
 			var appended, snapshot v1.Layer
-			reread := !config.FF.SkipUnreadLayerCache
-			if s.saveStage && !s.final {
+			reread := false
+			switch {
+			case !config.FF.SkipUnreadLayerCache:
 				reread = true
-			}
-			if s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != "") {
+			case s.saveStage && !s.final:
 				reread = true
-			}
-			if config.FF.ReuseSnapshotLayer && opts.Cache && command.ShouldCacheOutput() && len(opts.CacheTo) > 0 {
+			case s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != ""):
+				reread = true
+			case config.FF.ReuseSnapshotLayer && opts.Cache && command.ShouldCacheOutput() && len(opts.CacheTo) > 0:
 				// matches the compression check in cacheLayerImage
-				if opts.Compression != config.ZStd || extractMediaTypeVendor(imageMediaType) == types.OCIVendorPrefix {
-					reread = true
-				}
+				reread = opts.Compression != config.ZStd || extractMediaTypeVendor(imageMediaType) == types.OCIVendorPrefix
 			}
 			if config.FF.ReuseSnapshotLayer {
 				snapshot, err = saveSnapshotToLayer(tarPath, imageMediaType, opts, reread)
