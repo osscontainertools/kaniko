@@ -43,6 +43,7 @@ FF_KANIKO_MAINTAINER=true
 FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_NEW_RUN_DELETES=true
 FF_KANIKO_PARALLEL_GUNZIP=true
+FF_KANIKO_PARALLEL_GZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
@@ -479,6 +480,13 @@ Currently no plans to activate.
 
 kaniko decompresses gzip base layers on the same thread that writes their files to disk.
 Set this flag to `true` to decompress them ahead of extraction on a separate thread.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PARALLEL_GZIP`
+
+kaniko gzip-compresses each new layer on a single thread, which is slow for large layers.
+Set this flag to `true` to compress them on all cores and keep the compressed layer on disk instead of in memory. Layer digests differ from those without the flag.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

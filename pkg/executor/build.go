@@ -46,6 +46,7 @@ import (
 	ggcrremote "github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/klauspost/pgzip"
 	"github.com/moby/buildkit/frontend/dockerfile/command"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/opencontainers/go-digest"
@@ -1229,7 +1230,7 @@ func saveSnapshotToImage(image v1.Image, createdBy string, tarPath string, opts 
 	return saveLayerToImage(image, layer, createdBy, opts)
 }
 
-// storedLayer serves a blob copied to disk byte for byte, under the descriptor of the layer it was copied from
+// storedLayer serves a compressed blob on disk under a descriptor computed when it was written
 type storedLayer struct {
 	path      string
 	digest    v1.Hash
@@ -1291,6 +1292,21 @@ func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *c
 		return nil, nil
 	}
 
+	if config.FF.ParallelGzip && (opts.Compression != config.ZStd || extractMediaTypeVendor(imageMediaType) != types.OCIVendorPrefix) {
+		mediaType := types.DockerLayer
+		if extractMediaTypeVendor(imageMediaType) == types.OCIVendorPrefix {
+			mediaType = types.OCILayer
+		}
+		level := pgzip.BestSpeed
+		if opts.CompressionLevelSet {
+			level = opts.CompressionLevel
+		}
+		t := timing.Start("Compressing layer")
+		layer, err := gzipSnapshot(tarPath, mediaType, level)
+		t.End()
+		return layer, err
+	}
+
 	layerOpts := *opts
 	layerOpts.CompressedCaching = opts.CompressedCaching && reread
 	built := false
@@ -1305,6 +1321,42 @@ func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *c
 	t.End()
 	built = true
 	return layer, err
+}
+
+// gzipSnapshot compresses the snapshot next to it on disk, hashing both streams in the same pass
+func gzipSnapshot(tarPath string, mediaType types.MediaType, level int) (v1.Layer, error) {
+	in, err := os.Open(tarPath)
+	if err != nil {
+		return nil, err
+	}
+	defer in.Close()
+	out, err := os.CreateTemp(filepath.Dir(tarPath), "")
+	if err != nil {
+		return nil, err
+	}
+	diffID := sha256.New()
+	digest := sha256.New()
+	zw, err := pgzip.NewWriterLevel(io.MultiWriter(out, digest), level)
+	if err != nil {
+		return nil, errors.Join(err, out.Close())
+	}
+	_, err = io.Copy(zw, io.TeeReader(in, diffID))
+	err = errors.Join(err, zw.Close())
+	if err != nil {
+		return nil, errors.Join(err, out.Close())
+	}
+	fi, err := out.Stat()
+	err = errors.Join(err, out.Close())
+	if err != nil {
+		return nil, err
+	}
+	return partial.CompressedToLayer(&storedLayer{
+		path:      out.Name(),
+		digest:    v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(digest.Sum(nil))},
+		diffID:    v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(diffID.Sum(nil))},
+		size:      fi.Size(),
+		mediaType: mediaType,
+	})
 }
 
 func getLayerOptionsForImage(imageMediaType types.MediaType, opts *config.KanikoOptions) []tarball.LayerOption {
