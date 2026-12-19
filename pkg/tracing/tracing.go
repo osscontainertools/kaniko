@@ -58,6 +58,7 @@ var (
 	deferred *deferredProcessor
 	opts     *config.KanikoOptions
 	exported chan struct{}
+	filePath string
 )
 
 const shutdownFlushTimeout = 5 * time.Second
@@ -93,7 +94,21 @@ func Init(ctx context.Context, o *config.KanikoOptions) {
 	if endpoint == "" {
 		return
 	}
-	if strings.HasPrefix(endpoint, "http://") {
+	var resolvedFile string
+	path, isFile, err := parseFileEndpoint(endpoint)
+	if isFile {
+		if err != nil {
+			logrus.Warnf("tracing disabled: %v", err)
+			return
+		}
+		// Resolve relative paths now, before runBuildTargets chdirs to "/".
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			logrus.Warnf("tracing disabled: resolving %s: %v", path, err)
+			return
+		}
+		resolvedFile = abs
+	} else if strings.HasPrefix(endpoint, "http://") {
 		logrus.Warnf("%s uses plaintext http: spans (including Dockerfile content) are sent unencrypted", EndpointEnv)
 	}
 	dp := &deferredProcessor{}
@@ -108,7 +123,7 @@ func Init(ctx context.Context, o *config.KanikoOptions) {
 	sctx, span := tracer.Start(ctx, "build")
 
 	mu.Lock()
-	provider, rootSpan, deferred, opts = tp, span, dp, o
+	provider, rootSpan, deferred, opts, filePath = tp, span, dp, o, resolvedFile
 	mu.Unlock()
 
 	timing.SetTracer(sctx, tracer)
@@ -158,8 +173,23 @@ func exportLocked(ctx context.Context) {
 		}
 	}
 
-	envHeaders, req := exportAuth()
 	o := *opts
+	if filePath != "" {
+		exp, err := newFileExporter(ctx, filePath)
+		if err != nil {
+			logrus.Warnf("tracing disabled: failed to create file exporter: %v", err)
+			dp.drop()
+			return
+		}
+		res, err := buildResource(ctx, &o, content)
+		if err != nil {
+			logrus.Debugf("tracing: partial resource, continuing: %v", err)
+		}
+		dp.attach(&fileSpanProcessor{exporter: exp}, res)
+		return
+	}
+
+	envHeaders, req := exportAuth()
 	done := make(chan struct{})
 	exported = done
 	go func() {
@@ -416,7 +446,14 @@ func Shutdown(err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownFlushTimeout)
 	defer cancel()
 	if sderr := provider.Shutdown(ctx); sderr != nil {
-		logrus.Debugf("tracing: shutdown flush failed: %v", sderr)
+		if filePath != "" {
+			logrus.Warnf("tracing: %v", sderr)
+		} else {
+			logrus.Debugf("tracing: shutdown flush failed: %v", sderr)
+		}
 	}
 	provider = nil
+	exported = nil
+	opts = nil
+	filePath = ""
 }
