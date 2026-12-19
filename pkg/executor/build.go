@@ -1295,7 +1295,9 @@ func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *c
 	layerOpts.CompressedCaching = opts.CompressedCaching && reread
 	built := false
 	opener := func() (io.ReadCloser, error) {
-		assert.Assert("executor.snapshot.no-reread", reread || !built, "snapshot layer read again, its stage was planned not to read it")
+		if !reread {
+			assert.Assert("executor.snapshot.no-reread", !built, "snapshot layer read again, its stage was planned not to read it")
+		}
 		return os.Open(tarPath)
 	}
 	t := timing.Start("Compressing layer")
