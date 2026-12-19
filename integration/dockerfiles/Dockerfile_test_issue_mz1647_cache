@@ -6,4 +6,4 @@ RUN mkdir /st && echo a > /st/a && ln -s a /st/l
 
 FROM busybox
 COPY --chown=1234:1234 --from=s /st /st/
-RUN stat -c %u:%g /st/l > /owner
+RUN stat -c %u:%g /st/l > /owner && touch -d 0 /owner
