@@ -842,23 +842,18 @@ func RelativeFiles(fp string, root string) ([]string, error) {
 	cleanedRoot := filepath.Clean(root)
 	logrus.Debugf("Getting files and contents at root %s for %s", root, fullPath)
 	// TODO: #155 somehow fs.WalkDir here causes unittests to fail
-	err := filepath.WalkDir(fullPath, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(fullPath, func(path string, _ fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		var underRoot bool
-		if !config.FF.StageSkipMounts || cleanedRoot != config.RootDir {
-			if config.FF.GlobCharPaths {
-				// the root is a literal path, its glob characters match only themselves
-				underRoot = strings.HasPrefix(filepath.Clean(path)+"/", cleanedRoot+"/")
-			} else {
-				underRoot = hasCleanedFilepathPrefix(filepath.Clean(path), cleanedRoot, false)
-			}
+		if config.FF.GlobCharPaths {
+			// the root is a literal path, its glob characters match only themselves
+			underRoot = strings.HasPrefix(filepath.Clean(path)+"/", cleanedRoot+"/")
+		} else {
+			underRoot = hasCleanedFilepathPrefix(filepath.Clean(path), cleanedRoot, false)
 		}
 		if CheckCleanedPathAgainstIgnoreList(path) && !underRoot {
-			if config.FF.StageSkipMounts && d.IsDir() {
-				return filepath.SkipDir
-			}
 			return nil
 		}
 		relPath, err := filepath.Rel(root, path)
@@ -1697,25 +1692,33 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 		}
 		if config.FF.StageSkipMounts && filepath.Clean(fullPath) == cleanedRoot {
 			var relative []string
-			err := fs.WalkDir(FSys, fullPath, func(path string, d fs.DirEntry, err error) error {
-				if err != nil {
-					return err
-				}
-				if checkMountIgnoreList(path) {
-					if d.IsDir() {
-						return filepath.SkipDir
-					}
-					return nil
-				}
-				relPath, err := filepath.Rel(srcRoot, path)
-				if err != nil {
-					return err
-				}
-				relative = append(relative, relPath)
-				return nil
-			})
+			fi, err := fs.Lstat(FSys, fullPath)
 			if err != nil {
 				return fmt.Errorf("copying %s: %w", p, err)
+			}
+			if IsSymlink(fi) {
+				relative = append(relative, p)
+			} else {
+				err = fs.WalkDir(FSys, fullPath, func(path string, d fs.DirEntry, err error) error {
+					if err != nil {
+						return err
+					}
+					if checkMountIgnoreList(path) {
+						if d.IsDir() {
+							return filepath.SkipDir
+						}
+						return nil
+					}
+					relPath, err := filepath.Rel(srcRoot, path)
+					if err != nil {
+						return err
+					}
+					relative = append(relative, relPath)
+					return nil
+				})
+				if err != nil {
+					return fmt.Errorf("copying %s: %w", p, err)
+				}
 			}
 			if len(relative) == 0 {
 				continue
