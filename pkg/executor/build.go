@@ -1064,6 +1064,14 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				assert.Assert("executor.build.without-fs", snapshotted == 0, "build: MetadataOnly command %q snapshotted %d file(s)", command.String(), snapshotted)
 			}
 
+			var appended v1.Layer
+			reread := !config.FF.SkipUnreadLayerCache || s.saveStage && !s.final || s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != "") || config.FF.ReuseSnapshotLayer && opts.Cache && command.ShouldCacheOutput() && len(opts.CacheTo) > 0
+			if config.FF.ReuseSnapshotLayer {
+				s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
+				if err != nil {
+					return false, fmt.Errorf("failed to save snapshot to image: %w", err)
+				}
+			}
 			if opts.Cache {
 				logrus.Debugf("Build: composite key for command %v %v", command.String(), compositeKey)
 				logrus.Debugf("Build: cache key for command %v %v", command.String(), ck)
@@ -1077,14 +1085,15 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 						if err != nil {
 							return false, fmt.Errorf("storing layer: %w", err)
 						}
-						img, err := cacheLayerImage(opts, stored, command.String())
+						img, err := cacheLayerImage(opts, stored, appended, command.String())
 						if err != nil {
 							return false, err
 						}
 						memo.images[ck] = img
 					}
+					snapshot := appended
 					cacheGroup.Go(func() error {
-						return pushCache(opts, ck, tarPath, command.String(), s.span)
+						return pushCache(opts, ck, tarPath, snapshot, command.String(), s.span)
 					})
 					// mz334: also push a pointer under the inferred key so that a
 					// subsequent optimize pass can find the content key and continue
@@ -1102,11 +1111,11 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 					}
 				}
 			}
-			var appended v1.Layer
-			reread := !config.FF.SkipUnreadLayerCache || s.saveStage && !s.final || s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != "")
-			s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
-			if err != nil {
-				return false, fmt.Errorf("failed to save snapshot to image: %w", err)
+			if !config.FF.ReuseSnapshotLayer {
+				s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
+				if err != nil {
+					return false, fmt.Errorf("failed to save snapshot to image: %w", err)
+				}
 			}
 			if appended != nil && timing.TracingEnabled() {
 				size, serr := appended.Size()
