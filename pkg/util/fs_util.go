@@ -261,7 +261,7 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []st
 				logrus.Tracef("Not deleting %s, as it's ignored", path)
 				continue
 			}
-			if childDirInIgnoreList(path) {
+			if ChildDirInIgnoreList(path) {
 				logrus.Tracef("Not deleting %s, as it contains a ignored path", path)
 				continue
 			}
@@ -318,7 +318,7 @@ func DeleteFilesystem() error {
 			logrus.Debugf("Not deleting %s, as it's ignored", path)
 			return nil
 		}
-		if childDirInIgnoreList(path) {
+		if ChildDirInIgnoreList(path) {
 			logrus.Debugf("Not deleting %s, as it contains a ignored path", path)
 			return nil
 		}
@@ -337,8 +337,8 @@ func isExist(path string) bool {
 	return false
 }
 
-// childDirInIgnoreList returns true if there is a child file or directory of the path in the ignorelist
-func childDirInIgnoreList(path string) bool {
+// ChildDirInIgnoreList returns true if there is a child file or directory of the path in the ignorelist
+func ChildDirInIgnoreList(path string) bool {
 	for _, d := range ignorelist {
 		if HasFilepathPrefix(d.Path, path, d.PrefixMatchOnly) {
 			return true
@@ -347,8 +347,8 @@ func childDirInIgnoreList(path string) bool {
 	return false
 }
 
-func RemoveAllSkipIgnored(path string) (skip bool, err error) {
-	if !childDirInIgnoreList(path) {
+func removeAllSkipIgnored(path string) (skip bool, err error) {
+	if !ChildDirInIgnoreList(path) {
 		return false, os.RemoveAll(path)
 	}
 	logrus.Debugf("Not removing %s, as it contains an ignored path", path)
@@ -365,7 +365,7 @@ func RemoveAllSkipIgnored(path string) (skip bool, err error) {
 			}
 			return nil
 		}
-		if childDirInIgnoreList(p) {
+		if ChildDirInIgnoreList(p) {
 			return nil
 		}
 		rmErr := os.RemoveAll(p)
@@ -523,7 +523,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		// Check if something already exists at path (symlinks etc.)
 		// If so, delete it
 		if FilepathExists(path) {
-			skip, err := RemoveAllSkipIgnored(path)
+			skip, err := removeAllSkipIgnored(path)
 			if err != nil {
 				return fmt.Errorf("error removing %s to make way for new file: %w", path, err)
 			}
@@ -617,7 +617,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		// Check if something already exists at path
 		// If so, delete it
 		if FilepathExists(path) {
-			skip, err := RemoveAllSkipIgnored(path)
+			skip, err := removeAllSkipIgnored(path)
 			if err != nil {
 				return fmt.Errorf("error removing %s to make way for new link: %w", hdr.Name, err)
 			}
@@ -654,7 +654,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		// Check if something already exists at path
 		// If so, delete it
 		if FilepathExists(path) {
-			skip, err := RemoveAllSkipIgnored(path)
+			skip, err := removeAllSkipIgnored(path)
 			if err != nil {
 				return fmt.Errorf("error removing %s to make way for new symlink: %w", hdr.Name, err)
 			}
@@ -687,7 +687,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 			return err
 		}
 		if FilepathExists(path) {
-			skip, err := RemoveAllSkipIgnored(path)
+			skip, err := removeAllSkipIgnored(path)
 			if err != nil {
 				return fmt.Errorf("error removing %s to make way for new fifo: %w", path, err)
 			}
@@ -1106,12 +1106,12 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 				case err != nil:
 					return nil, err
 				default:
-					skip, err := RemoveAllSkipIgnored(destPath)
+					if ChildDirInIgnoreList(destPath) {
+						return nil, fmt.Errorf("cannot remove %s: contains an ignored path", destPath)
+					}
+					err = os.RemoveAll(destPath)
 					if err != nil {
 						return nil, err
-					}
-					if skip {
-						continue
 					}
 				}
 			}
@@ -1138,12 +1138,12 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 				case err != nil:
 					return nil, err
 				case fiDest.IsDir() || !fiDest.Mode().IsRegular():
-					skip, err := RemoveAllSkipIgnored(destPath)
+					if ChildDirInIgnoreList(destPath) {
+						return nil, fmt.Errorf("cannot remove %s: contains an ignored path", destPath)
+					}
+					err = os.RemoveAll(destPath)
 					if err != nil {
 						return nil, err
-					}
-					if skip {
-						continue
 					}
 				}
 			}

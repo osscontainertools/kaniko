@@ -489,11 +489,17 @@ func materializeLinkDest(destPath string, isDir bool) error {
 		last := i == len(parts)-1
 		if last && !isDir {
 			if fi.IsDir() || !fi.Mode().IsRegular() {
-				if util.CheckIgnoreList(p) {
+				if util.HasFilepathPrefix(p, kConfig.KanikoDir, false) {
 					return nil
 				}
+				if util.CheckIgnoreList(p) {
+					return fmt.Errorf("cannot remove %s: path is ignored", p)
+				}
+				if util.ChildDirInIgnoreList(p) {
+					return fmt.Errorf("cannot remove %s: contains an ignored path", p)
+				}
 				logrus.Debugf("Removing %s for a --link copy", p)
-				_, err = util.RemoveAllSkipIgnored(p)
+				err = os.RemoveAll(p)
 				if err != nil {
 					return err
 				}
@@ -501,8 +507,11 @@ func materializeLinkDest(destPath string, isDir bool) error {
 			return nil
 		}
 		if !fi.IsDir() {
-			if util.CheckIgnoreList(p) {
+			if util.HasFilepathPrefix(p, kConfig.KanikoDir, false) {
 				return nil
+			}
+			if util.CheckIgnoreList(p) {
+				return fmt.Errorf("cannot remove %s: path is ignored", p)
 			}
 			logrus.Debugf("Removing %s for a --link copy", p)
 			err = os.Remove(p)
