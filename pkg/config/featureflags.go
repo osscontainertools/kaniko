@@ -114,6 +114,7 @@ type FeatureFlags struct {
 	SharedLayerCache               bool
 	SkipCachedStages               bool
 	SkipRelabelRecompress          bool
+	SkipUnreadLayerCache           bool
 	SkipUnsetBuildArgs             bool
 	SkipWriteWhiteouts             bool
 	SnapshotFileState              bool
@@ -253,6 +254,7 @@ func InitFeatureFlags() {
 		SharedLayerCache:               featureFlag("FF_KANIKO_SHARED_LAYER_CACHE", false),
 		SkipCachedStages:               featureFlag("FF_KANIKO_SKIP_CACHED_STAGES", true),
 		SkipRelabelRecompress:          featureFlag("FF_KANIKO_SKIP_RELABEL_RECOMPRESS", true),
+		SkipUnreadLayerCache:           featureFlag("FF_KANIKO_SKIP_UNREAD_LAYER_CACHE", false),
 		SkipUnsetBuildArgs:             featureFlag("FF_KANIKO_SKIP_UNSET_BUILD_ARGS", false),
 		SkipWriteWhiteouts:             featureFlag("FF_KANIKO_SKIP_WRITE_WHITEOUTS", true),
 		SnapshotFileState:              featureFlag("FF_KANIKO_SNAPSHOT_FILE_STATE", false),

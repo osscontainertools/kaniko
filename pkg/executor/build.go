@@ -1103,7 +1103,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				}
 			}
 			var appended v1.Layer
-			reread := s.saveStage && !s.final || s.push && (!opts.NoPush || opts.TarPath != "" || opts.OCILayoutPath != "")
+			reread := !config.FF.SkipUnreadLayerCache || s.saveStage && !s.final || s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != "")
 			s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
 			if err != nil {
 				return false, fmt.Errorf("failed to save snapshot to image: %w", err)
