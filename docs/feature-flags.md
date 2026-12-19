@@ -11,6 +11,7 @@ FF_KANIKO_ADD_CHOWN_TAR=true
 FF_KANIKO_ADD_FOLLOW_SYMLINK=true
 FF_KANIKO_ADD_RESOLVE_ONCE=true
 FF_KANIKO_ALIGN_HISTORY=true
+FF_KANIKO_ARG_LITERAL_NAME=true
 FF_KANIKO_CACHE_ADD_SOURCES=true
 FF_KANIKO_CACHE_COPY_FROM=true
 FF_KANIKO_CACHE_IMAGE_INDEX=true
@@ -118,6 +119,13 @@ Will be deprecated in `v1.30.0`.
 
 On a base image whose history does not match its layers, the image history shows kaniko's build steps against the wrong layers.
 Set this flag to `true` to show each build step against its own layer.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_ARG_LITERAL_NAME`
+
+An `ARG` whose name contains a variable, ie. `ARG ${NAME}=value`, expands the variable in the name and declares the resulting name instead.
+Set this flag to `true` to keep the `ARG` name as written.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

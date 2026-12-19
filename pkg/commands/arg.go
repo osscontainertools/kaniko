@@ -48,9 +48,13 @@ func (r *ArgCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 
 func ParseArg(key string, val *string, env []string, ba *dockerfile.BuildArgs) (string, *string, error) {
 	replacementEnvs := ba.ReplacementEnvs(env)
-	resolvedKey, err := util.ResolveEnvironmentReplacement(key, replacementEnvs, false)
-	if err != nil {
-		return "", nil, err
+	resolvedKey := key
+	if !kConfig.FF.ArgLiteralName {
+		var err error
+		resolvedKey, err = util.ResolveEnvironmentReplacement(key, replacementEnvs, false)
+		if err != nil {
+			return "", nil, err
+		}
 	}
 	var resolvedValue *string
 	if val != nil {
