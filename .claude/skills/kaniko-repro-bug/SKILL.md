@@ -1,0 +1,33 @@
+---
+name: kaniko-repro-bug
+description: Reproduce and diagnose a kaniko bug or diffoci mismatch before fixing it.
+---
+
+# Reproducing a kaniko bug
+
+Read `docs/principles.md` ("The spec is the reference") and check the [Dockerfile specification](https://docs.docker.com/reference/dockerfile/) for the expected behavior. Confirm whether the bug happens on default behavior or only under the `Preview` or `BuildKit compatibility` profiles in `docs/feature-flags.md`.
+
+## 1. Run a minimal repro
+
+Never run `out/executor` on the host. Build the binary with `make`, start the local registries with `make local-registries`, and run `out/executor` inside `docker run` as "Testing your changes" in `DEVELOPMENT.md` shows. Use `--no-push` when reproducing a build error or log message, or push to `localhost:5000/<name>` when inspecting the resulting image.
+
+Reduce the Dockerfile to the fewest stages and instructions that still trigger the bug.
+
+## 2. Compare against docker
+
+When the bug is an image mismatch, build the same Dockerfile with `docker build`, push it to `localhost:5000`, and diff the two images with `diffoci` from `tools/go.mod`:
+
+```bash
+DIFFOCI="$(go -C tools tool -n diffoci)"
+"$DIFFOCI" diff --semantic --extra-ignore-file-content localhost:5000/docker-repro localhost:5000/kaniko-repro
+```
+
+Drop `--extra-ignore-file-content` when file contents differ, and drop `--semantic` when checking image history or media types. Use `crane config`, `crane manifest`, or `crane export` to inspect config fields, layer tar headers, whiteouts, or ownership directly.
+
+## 3. Locate the cause
+
+Use "Repository structure" in `DEVELOPMENT.md` to start in the right package (`pkg/commands/` for instruction behavior, `pkg/snapshot/` for layer contents and whiteouts, `pkg/filesystem/` for path resolution, `pkg/executor/build.go` for stage flow, `pkg/cache/` for cache hits and keys). Run with `--verbosity=debug` or `--dryrun` when the failure is in planning or cache lookup.
+
+## 4. Turn the repro into a test
+
+Check `docs/testplan.md` to decide between an integration test (`kaniko-integration-test`) and a golden test (`kaniko-golden-test`). Confirm the test fails on `main` before writing the fix, and check `docs/releases.md` for whether the fix needs a feature flag (`kaniko-feature-flag`).
