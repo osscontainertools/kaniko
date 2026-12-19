@@ -4,7 +4,8 @@
 FROM busybox AS s
 RUN mkdir -p /st/d && echo a > /st/a && chmod 600 /st/a && chown 1:1 /st/a && echo b > /st/d/b \
  && ln -s a /st/l && ln -s l /st/ll && ln -s /st/a /st/labs && ln -s d /st/ld \
- && chown -h 1234:1234 /st/l
+ && chown -h 1234:1234 /st/l \
+ && mkdir -p /st/real/d && echo f > /st/real/f && ln -s real/d /st/rd && ln -s rd/../f /st/up
 
 FROM busybox
 COPY --from=s /st/l /single
@@ -12,4 +13,5 @@ COPY --from=s /st/ll /chain
 COPY --from=s /st/labs /abs
 COPY --from=s /st/l* /tmp/
 COPY --from=s /st/ld /dirlink/
+COPY --from=s /st/up /dotdot
 COPY --chown=65534:65534 --from=s /st/l /chown/dir/l
