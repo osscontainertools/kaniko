@@ -49,6 +49,7 @@ FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
 FF_KANIKO_RESUME_BLOB_DOWNLOADS=true
+FF_KANIKO_REUSE_SNAPSHOT_LAYER=true
 FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT=true
 FF_KANIKO_RUN_HEREDOC_SCRIPT=true
 FF_KANIKO_RUN_MOUNT_BIND_RELATIVE=true
@@ -594,6 +595,13 @@ Will be deprecated in `v1.30.0`.
 
 A connection that drops while a layer downloads fails the build with `unexpected EOF`, and `--image-fs-extract-retry` downloads every layer again from the first byte.
 Set this flag to `true` to request the rest of the blob with a `Range` header and continue where the download stopped.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_REUSE_SNAPSHOT_LAYER`
+
+With `--cache-repo`, kaniko compresses every new layer once for the image and again for the cache.
+Set this flag to `true` to push the layer it compressed for the image to the cache as well, when both use the same compression.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
