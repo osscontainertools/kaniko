@@ -1,0 +1,29 @@
+ARG IMAGE_REPO
+# mz1387: saving a stage root walks the live /proc and /sys.
+# Breaks on v1.29.3 when FF_KANIKO_NATIVE_COPY is disabled or when
+# FF_KANIKO_LITERAL_PATH_PREFIX is enabled.
+# COPY --from=<stage> / and a cross-stage bind mount without source both save
+# the stage root.
+FROM ${IMAGE_REPO}busybox AS copy-root
+RUN echo from-copy > /marker && \
+    mkdir /vol /target && \
+    echo in-vol > /vol/data && \
+    echo in-target > /target/data && \
+    ln -s target /link
+VOLUME /vol
+
+FROM ${IMAGE_REPO}busybox AS mount-root
+RUN echo from-mount > /marker
+
+FROM ${IMAGE_REPO}busybox AS verify
+COPY --from=copy-root / /root0/
+RUN --mount=type=bind,from=mount-root,target=/m \
+    test -L /root0/link && \
+    test "$(readlink /root0/link)" = target && \
+    cp /root0/marker /copy-marker && \
+    cp /root0/vol/data /vol-marker && \
+    cp /root0/target/data /target-marker && \
+    cp /m/marker /mount-marker
+
+FROM scratch
+COPY --from=verify /copy-marker /vol-marker /target-marker /mount-marker /

@@ -744,6 +744,18 @@ func CheckCleanedPathAgainstIgnoreList(path string) bool {
 	return CheckCleanedPathAgainstProvidedIgnoreList(path, ignorelist)
 }
 
+// volumes are the last len(volumes) entries; only live mounts and default ignored paths are skipped
+func checkMountIgnoreList(path string) bool {
+	cleaned := filepath.Clean(path)
+	mounts := len(ignorelist) - len(volumes)
+	for _, wl := range ignorelist[:mounts] {
+		if hasCleanedFilepathPrefix(cleaned, wl.Path, wl.PrefixMatchOnly) {
+			return true
+		}
+	}
+	return false
+}
+
 func checkIgnoreListRoot(root string) bool {
 	if root == config.RootDir {
 		return false
@@ -1638,9 +1650,13 @@ func CopyFileOrSymlink(src string, destDir string, root string) error {
 		}
 		return os.Symlink(link, destFile)
 	}
+	savingRoot := config.FF.StageSkipMounts && filepath.Clean(src) == filepath.Clean(root)
 	opts := otiai10Cpy.Options{
 		PreserveTimes: true,
 		Skip: func(_ os.FileInfo, src, _ string) (bool, error) {
+			if savingRoot {
+				return checkMountIgnoreList(src), nil
+			}
 			return strings.HasSuffix(src, config.KanikoDir), nil
 		},
 		FS: FSys,
@@ -1664,26 +1680,68 @@ func CopyFileOrSymlink(src string, destDir string, root string) error {
 // CopyPaths persists paths from srcRoot to dstRoot for cross-stage COPY --from.
 // One pass over all paths, so hardlinks spanning them are linked, not duplicated.
 func CopyPaths(srcRoot, dstRoot string, paths []string) error {
+	cleanedRoot := filepath.Clean(srcRoot)
 	var files []string
 	for _, p := range paths {
+		fullPath := filepath.Join(srcRoot, p)
 		if config.FF.ConfineCopySource {
-			err := CheckSource(filepath.Join(srcRoot, p), FileContext{AllowedPath: config.KanikoInterStageDepsDir})
+			err := CheckSource(fullPath, FileContext{AllowedPath: config.KanikoInterStageDepsDir})
 			if err != nil {
 				return err
 			}
 		}
-		relative, err := RelativeFiles("", filepath.Join(srcRoot, p))
-		if err != nil {
-			return fmt.Errorf("copying %s: %w", p, err)
-		}
-		err = CopyParentDirs(srcRoot, dstRoot, p, nil, mode.Set{})
-		if err != nil {
-			return fmt.Errorf("copying parent dirs of %s: %w", p, err)
-		}
-		for _, f := range relative {
-			file := filepath.Join(p, f)
-			if !HasFilepathPrefix(filepath.Join(srcRoot, file), config.KanikoDir, false) {
-				files = append(files, file)
+		if config.FF.StageSkipMounts && filepath.Clean(fullPath) == cleanedRoot {
+			var relative []string
+			fi, err := fs.Lstat(FSys, fullPath)
+			if err != nil {
+				return fmt.Errorf("copying %s: %w", p, err)
+			}
+			if IsSymlink(fi) {
+				relative = append(relative, p)
+			} else {
+				err = fs.WalkDir(FSys, fullPath, func(path string, d fs.DirEntry, err error) error {
+					if err != nil {
+						return err
+					}
+					if checkMountIgnoreList(path) {
+						if d.IsDir() {
+							return filepath.SkipDir
+						}
+						return nil
+					}
+					relPath, err := filepath.Rel(srcRoot, path)
+					if err != nil {
+						return err
+					}
+					relative = append(relative, relPath)
+					return nil
+				})
+				if err != nil {
+					return fmt.Errorf("copying %s: %w", p, err)
+				}
+			}
+			if len(relative) == 0 {
+				continue
+			}
+			err = CopyParentDirs(srcRoot, dstRoot, p, nil, mode.Set{})
+			if err != nil {
+				return fmt.Errorf("copying parent dirs of %s: %w", p, err)
+			}
+			files = append(files, relative...)
+		} else {
+			relative, err := RelativeFiles("", fullPath)
+			if err != nil {
+				return fmt.Errorf("copying %s: %w", p, err)
+			}
+			err = CopyParentDirs(srcRoot, dstRoot, p, nil, mode.Set{})
+			if err != nil {
+				return fmt.Errorf("copying parent dirs of %s: %w", p, err)
+			}
+			for _, f := range relative {
+				file := filepath.Join(p, f)
+				if !HasFilepathPrefix(filepath.Join(srcRoot, file), config.KanikoDir, false) {
+					files = append(files, file)
+				}
 			}
 		}
 	}
@@ -1734,9 +1792,17 @@ func CopyParentDirs(srcRoot, dstRoot, path string, owner *Owner, chmod mode.Set)
 
 // CopyOwnership copies the file or directory ownership recursively at src to dest
 func CopyOwnership(src string, destDir string, root string) error {
+	savingRoot := config.FF.StageSkipMounts && filepath.Clean(src) == filepath.Clean(root)
 	return fs.WalkDir(FSys, src, func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if savingRoot && checkMountIgnoreList(path) {
+			if info.IsDir() {
+				return filepath.SkipDir
+			}
+			logrus.Debugf("Not copying ownership for %s, as it's ignored", path)
+			return nil
 		}
 		fileInfo, err := info.Info()
 		if err != nil {
