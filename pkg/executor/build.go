@@ -1091,8 +1091,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 						}
 						memo.images[ck] = img
 					}
+					snapshot := appended
 					cacheGroup.Go(func() error {
-						return pushCache(opts, ck, tarPath, appended, command.String(), s.span)
+						return pushCache(opts, ck, tarPath, snapshot, command.String(), s.span)
 					})
 					// mz334: also push a pointer under the inferred key so that a
 					// subsequent optimize pass can find the content key and continue
