@@ -416,6 +416,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz876_link":           {"--cache-copy-layers=true", "--reproducible"},
 	"Dockerfile_test_issue_mz879":                {"--cache-copy-layers=true", "--use-new-run"},
 	"Dockerfile_test_issue_mz896":                {"--cache-copy-layers=true", "--cache-run-layers=false"},
+	"Dockerfile_test_issue_mz1647_cache":         {"--cache-copy-layers=true", "--cache-run-layers=false"},
 	"Dockerfile_test_issue_mz787":                {"--cache=true"},
 	"Dockerfile_test_issue_mz789":                {"--cache=true", "--target=final,nosquash"},
 	"Dockerfile_test_cache":                      {"--cache-copy-layers=true"},
@@ -1103,6 +1104,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz896":        {},
 		"Dockerfile_test_issue_mz960":        {},
 		"Dockerfile_test_issue_mz1133_cache": {},
+		"Dockerfile_test_issue_mz1647_cache": {},
 		"Dockerfile_test_issue_mz1201":       {},
 	}
 	d.TestOCICacheDockerfiles = map[string]struct{}{
