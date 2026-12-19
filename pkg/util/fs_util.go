@@ -1082,7 +1082,7 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			updates = append(updates, timestampUpdate{src: fi, dest: destPath})
 		} else if IsSymlink(fi) {
 			// If file is a symlink, we want to create the same relative symlink
-			exclude, err := copySymlink(fullPath, destPath, context, skipIgnoreList)
+			exclude, err := copySymlink(fullPath, destPath, fi, context, owner, skipIgnoreList)
 			if err != nil {
 				return nil, err
 			}
@@ -1250,18 +1250,18 @@ func MoveDir(src, dest string) error {
 	return nil
 }
 
-// CopySymlink copies the symlink at src to dest.
-func CopySymlink(src, dest string, context FileContext, skipIgnoreList bool) (bool, error) {
+// CopySymlink copies the symlink at src to dest. fi is the Lstat of src.
+func CopySymlink(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, skipIgnoreList bool) (bool, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
 			return false, err
 		}
 	}
-	return copySymlink(src, dest, context, skipIgnoreList)
+	return copySymlink(src, dest, fi, context, owner, skipIgnoreList)
 }
 
-func copySymlink(src, dest string, context FileContext, skipIgnoreList bool) (bool, error) {
+func copySymlink(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, skipIgnoreList bool) (bool, error) {
 	if context.ExcludesFile(src) {
 		logrus.Debugf("%s found in .dockerignore, ignoring", src)
 		return true, nil
@@ -1272,19 +1272,30 @@ func copySymlink(src, dest string, context FileContext, skipIgnoreList bool) (bo
 		logrus.Info("To copy files there, relocate kaniko with KANIKO_DIR: https://github.com/osscontainertools/kaniko#bootstrapping-kaniko")
 		return true, nil
 	}
+	if !config.FF.CopySymlinkOwner {
+		owner = nil
+	}
 	if FilepathExists(dest) {
 		if err := os.RemoveAll(dest); err != nil {
 			return false, err
 		}
 	}
-	if err := createParentDirectory(dest, nil); err != nil {
+	if err := createParentDirectory(dest, owner); err != nil {
 		return false, err
 	}
 	link, err := os.Readlink(src)
 	if err != nil {
 		logrus.Debugf("Could not read link for %s", src)
 	}
-	return false, os.Symlink(link, dest)
+	err = os.Symlink(link, dest)
+	if err != nil {
+		return false, err
+	}
+	if !config.FF.CopySymlinkOwner {
+		return false, nil
+	}
+	linkOwner := DetermineTargetFileOwnership(fi, owner)
+	return false, os.Lchown(dest, int(linkOwner.UID), int(linkOwner.GID))
 }
 
 // CopyFile copies the file at src to dest. fi is the Lstat of src, so a symlink
