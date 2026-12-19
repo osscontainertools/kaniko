@@ -109,33 +109,61 @@ func ResolveEnvironmentReplacementRaw(value string, envs []string) (string, erro
 	return fp, err
 }
 
+func ResolveLinkDest(value string, envs []string) (string, error) {
+	fp, err := ResolveEnvironmentReplacement(value, envs, false)
+	if err != nil {
+		return "", err
+	}
+	if IsSrcRemoteFileURL(fp) {
+		return fp, nil
+	}
+	isDir := isLexicalDestDir(fp)
+	fp = filepath.Clean(fp)
+	if isDir && !strings.HasSuffix(fp, pathSeparator) {
+		fp = fp + pathSeparator
+	}
+	return fp, nil
+}
+
 func ResolveEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileContext, envs []string) ([]string, string, error) {
-	return resolveEnvAndWildcards(sd, fileContext, envs, IsDestDir)
+	return resolveEnvAndWildcards(sd, fileContext, envs, false)
 }
 
 func ResolveLinkEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileContext, envs []string) ([]string, string, error) {
-	return resolveEnvAndWildcards(sd, fileContext, envs, isLexicalDestDir)
+	return resolveEnvAndWildcards(sd, fileContext, envs, true)
 }
 
-func resolveEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileContext, envs []string, isDir func(string) bool) ([]string, string, error) {
+func resolveEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileContext, envs []string, link bool) ([]string, string, error) {
 	// First, resolve any environment replacement
 	resolvedEnvs, err := ResolveEnvironmentReplacementList(sd.SourcePaths, envs, true)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve environment: %w", err)
 	}
-	dests, err := ResolveEnvironmentReplacementList([]string{sd.DestPath}, envs, true)
-	if err != nil {
-		return nil, "", fmt.Errorf("failed to resolve environment for dest path: %w", err)
+	var dest string
+	if link {
+		dest, err = ResolveLinkDest(sd.DestPath, envs)
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to resolve environment for dest path: %w", err)
+		}
+	} else {
+		dests, err := ResolveEnvironmentReplacementList([]string{sd.DestPath}, envs, true)
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to resolve environment for dest path: %w", err)
+		}
+		assert.Assert("util.resolve-dest.single", len(dests) == 1, "ResolveEnvironmentReplacementList returned %d results for a single dest path input", len(dests))
+		dest = dests[0]
 	}
-	assert.Assert("util.resolve-dest.single", len(dests) == 1, "ResolveEnvironmentReplacementList returned %d results for a single dest path input", len(dests))
-	dest := dests[0]
 	sd.DestPath = dest
 	// Resolve wildcards and get a list of resolved sources
 	srcs, err := ResolveSources(resolvedEnvs, fileContext.Root)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve sources: %w", err)
 	}
-	err = isSrcsValid(sd, srcs, fileContext, isDir)
+	if link {
+		err = IsLinkSrcsValid(sd, srcs, fileContext)
+	} else {
+		err = IsSrcsValid(sd, srcs, fileContext)
+	}
 	return srcs, dest, err
 }
 
@@ -199,14 +227,14 @@ func IsDestDir(path string) bool {
 	fileInfo, err := os.Stat(path)
 	if err != nil {
 		// fall back to string-based determination
-		return isLexicalDestDir(path)
+		return strings.HasSuffix(path, pathSeparator) || path == "."
 	}
 	// if it's a real path, check the fs response
 	return fileInfo.IsDir()
 }
 
 func isLexicalDestDir(path string) bool {
-	return strings.HasSuffix(path, pathSeparator) || path == "."
+	return strings.HasSuffix(path, pathSeparator) || path == "." || strings.HasSuffix(path, pathSeparator+".")
 }
 
 // DestinationFilepath returns the destination filepath from the build context to the image filesystem

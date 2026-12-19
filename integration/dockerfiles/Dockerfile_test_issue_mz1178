@@ -8,9 +8,11 @@ FROM ${IMAGE_REPO}busybox
 # A --link copy runs against an empty filesystem, so a destination without a trailing
 # slash is a file even when a lower layer created a directory there.
 # kaniko statted the live filesystem and wrote inside the directory instead.
-RUN mkdir -p /app /keep /work/sub /hdir /hreal /urldir /fromdir /addfiledir /dirmerge/baz && \
+RUN mkdir -p /app /keep /dotdir /dotmulti /work/sub /hdir /hreal /urldir /fromdir /addfiledir /dirmerge/baz && \
     echo keep > /app/keep && \
     echo keep > /keep/keep && \
+    echo keep > /dotdir/keep && \
+    echo keep > /dotmulti/keep && \
     echo keep > /work/sub/keep && \
     echo old > /fileparent && \
     echo keep > /hdir/keep && \
@@ -25,6 +27,8 @@ RUN mkdir -p /app /keep /work/sub /hdir /hreal /urldir /fromdir /addfiledir /dir
     echo old > /tarfile
 COPY --link context/foo /app
 COPY --link context/foo /keep/
+COPY --link context/foo /dotdir/.
+COPY --link context/foo context/bar/baz /dotmulti/.
 WORKDIR /work
 COPY --link context/foo sub
 COPY --link context/foo .

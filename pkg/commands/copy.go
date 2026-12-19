@@ -163,9 +163,11 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if link {
-			err = materializeLinkDest(destPath, fi.IsDir())
-			if err != nil {
-				return fmt.Errorf("materializing link destination: %w", err)
+			if !(fi.IsDir() && c.fileContext.ExcludesFile(fullPath)) {
+				err = materializeLinkDest(destPath, fi.IsDir())
+				if err != nil {
+					return fmt.Errorf("materializing link destination: %w", err)
+				}
 			}
 		} else {
 			// If the destination dir is a symlink we need to resolve the path and use
@@ -561,7 +563,13 @@ func resolveIfSymlink(destPath string) (string, error) {
 }
 
 func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string, link bool) ([]string, []string, string, error) {
-	dest, err := util.ResolveEnvironmentReplacement(sd.DestPath, envs, true)
+	var dest string
+	var err error
+	if link {
+		dest, err = util.ResolveLinkDest(sd.DestPath, envs)
+	} else {
+		dest, err = util.ResolveEnvironmentReplacement(sd.DestPath, envs, true)
+	}
 	if err != nil {
 		return nil, nil, "", err
 	}
