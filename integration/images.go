@@ -222,6 +222,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_COPY_AS_ROOT=1",
 	"FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=1",
 	"FF_KANIKO_COPY_EXCLUDE=1",
+	"FF_KANIKO_COPY_FOLLOW_SYMLINK=1",
 	"FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=1",
 	"FF_KANIKO_COPY_KEEP_DEST_OWNER=1",
 	"FF_KANIKO_COPY_LINK=1",
@@ -567,7 +568,7 @@ var diffArgsMap = map[string][]string{
 	// docker is wrong. we do copy the symlink correctly.
 	"TestRun/test_Dockerfile_test_copy_symlink": {"--ignore-path=workdirAnother/relative_link"},
 	// docker dereferences the symlink source, we preserve it, so dest/linkS diverges.
-	"TestRun/test_Dockerfile_test_issue_mz921":   {"--ignore-path=dest/linkS", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_mz921":   {"--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_multistage":    {"--extra-ignore-files=new", "--extra-ignore-layer-length-mismatch"},
 	"TestRun/test_Dockerfile_test_cross_compile": {"--platform=linux/" + crossCompileArch},
 	// buildkit leaves files copied over identical ones out of the layer, we write them again.

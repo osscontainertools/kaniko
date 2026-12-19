@@ -2642,18 +2642,46 @@ func filesToSave(deps []string, mountDeps []string) ([]string, error) {
 	}
 	srcFiles := []string{}
 	for _, f := range matches {
-		if link, err := util.EvalSymLink(f); err == nil {
-			link, err = filepath.Rel(config.RootDir, link)
-			if err != nil {
-				return nil, fmt.Errorf("could not find relative path to %s: %w", config.RootDir, err)
-			}
-			srcFiles = append(srcFiles, link)
-		}
-		f, err := filepath.Rel(config.RootDir, f)
+		rel, err := filepath.Rel(config.RootDir, f)
 		if err != nil {
 			return nil, fmt.Errorf("could not find relative path to %s: %w", config.RootDir, err)
 		}
-		srcFiles = append(srcFiles, f)
+		srcFiles = append(srcFiles, rel)
+		link, err := util.EvalSymLink(f)
+		if err != nil {
+			continue
+		}
+		// a mount or the kaniko dir is not part of the stage, so the link stays dangling
+		if util.CheckIgnoreList(link) {
+			continue
+		}
+		link, err = filepath.Rel(config.RootDir, link)
+		if err != nil {
+			return nil, fmt.Errorf("could not find relative path to %s: %w", config.RootDir, err)
+		}
+		srcFiles = append(srcFiles, link)
+		if config.FF.CopyFollowSymlink {
+			seen := map[string]bool{}
+			for p := f; !seen[p]; {
+				seen[p] = true
+				target, err := os.Readlink(p)
+				if err != nil {
+					break
+				}
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(filepath.Dir(p), target)
+				}
+				p = target
+				if util.CheckIgnoreList(p) {
+					break
+				}
+				rel, err := filepath.Rel(config.RootDir, p)
+				if err != nil {
+					return nil, fmt.Errorf("could not find relative path to %s: %w", config.RootDir, err)
+				}
+				srcFiles = append(srcFiles, rel)
+			}
+		}
 	}
 	// remove duplicates
 	deduped := deduplicatePaths(srcFiles)

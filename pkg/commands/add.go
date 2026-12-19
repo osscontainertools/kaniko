@@ -462,6 +462,15 @@ func addCmdFilesUsedFromContext(config *v1.Config, buildArgs *dockerfile.BuildAr
 			continue
 		}
 		fullPath := filepath.Join(fileContext.Root, src)
+		// ExecuteCommand unpacks a local archive through fullPath, not through followSource
+		if (!kConfig.FF.AddUnpack || cmd.Unpack == nil || *cmd.Unpack) && util.IsFileLocalTarArchive(fullPath) {
+			files = append(files, fullPath)
+			continue
+		}
+		fullPath, err := followSource(fileContext, src)
+		if err != nil {
+			return nil, err
+		}
 		files = append(files, fullPath)
 	}
 

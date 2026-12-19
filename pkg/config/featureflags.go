@@ -46,6 +46,7 @@ type FeatureFlags struct {
 	CopyAsRoot                     bool
 	CopyChmodOnImplicitDirs        bool
 	CopyExclude                    bool
+	CopyFollowSymlink              bool
 	CopyFromSkipDockerignore       bool
 	CopyKeepDestOwner              bool
 	CopyLink                       bool
@@ -186,6 +187,7 @@ func InitFeatureFlags() {
 		CopyAsRoot:                     featureFlag("FF_KANIKO_COPY_AS_ROOT", false),
 		CopyChmodOnImplicitDirs:        featureFlag("FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS", false),
 		CopyExclude:                    featureFlag("FF_KANIKO_COPY_EXCLUDE", false),
+		CopyFollowSymlink:              featureFlag("FF_KANIKO_COPY_FOLLOW_SYMLINK", false),
 		CopyFromSkipDockerignore:       featureFlag("FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE", false),
 		CopyKeepDestOwner:              featureFlag("FF_KANIKO_COPY_KEEP_DEST_OWNER", false),
 		CopyLink:                       featureFlag("FF_KANIKO_COPY_LINK", false),
