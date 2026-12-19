@@ -736,7 +736,7 @@ Currently no plans to activate.
 ## Flag `FF_KANIKO_STAGE_SKIP_MOUNTS`
 
 Saving a stage root for a later `COPY --from` or cross-stage `RUN --mount=type=bind` walks live container mounts such as `/proc` and `/sys`, which can fail the build when reading virtual or transient kernel files.
-Set this flag to `true` to skip live container mounts and default ignored paths when saving files for later stages.
+Set this flag to `true` to skip live container mounts and default ignored paths when saving a stage root.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

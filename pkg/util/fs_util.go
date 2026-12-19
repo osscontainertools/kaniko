@@ -1641,9 +1641,6 @@ func CopyFileOrSymlink(src string, destDir string, root string) error {
 			return err
 		}
 	}
-	if config.FF.StageSkipMounts && checkMountIgnoreList(src) {
-		return nil
-	}
 	fi, err := os.Lstat(src)
 	if err != nil {
 		return fmt.Errorf("getting file info: %w", err)
@@ -1658,10 +1655,11 @@ func CopyFileOrSymlink(src string, destDir string, root string) error {
 		}
 		return os.Symlink(link, destFile)
 	}
+	savingRoot := config.FF.StageSkipMounts && filepath.Clean(src) == filepath.Clean(root)
 	opts := otiai10Cpy.Options{
 		PreserveTimes: true,
 		Skip: func(_ os.FileInfo, src, _ string) (bool, error) {
-			if config.FF.StageSkipMounts {
+			if savingRoot {
 				return checkMountIgnoreList(src), nil
 			}
 			return strings.HasSuffix(src, config.KanikoDir), nil
@@ -1687,6 +1685,7 @@ func CopyFileOrSymlink(src string, destDir string, root string) error {
 // CopyPaths persists paths from srcRoot to dstRoot for cross-stage COPY --from.
 // One pass over all paths, so hardlinks spanning them are linked, not duplicated.
 func CopyPaths(srcRoot, dstRoot string, paths []string) error {
+	cleanedRoot := filepath.Clean(srcRoot)
 	var files []string
 	for _, p := range paths {
 		fullPath := filepath.Join(srcRoot, p)
@@ -1696,7 +1695,7 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 				return err
 			}
 		}
-		if config.FF.StageSkipMounts {
+		if config.FF.StageSkipMounts && filepath.Clean(fullPath) == cleanedRoot {
 			var relative []string
 			err := fs.WalkDir(FSys, fullPath, func(path string, d fs.DirEntry, err error) error {
 				if err != nil {
@@ -1790,11 +1789,12 @@ func CopyParentDirs(srcRoot, dstRoot, path string, owner *Owner, chmod mode.Set)
 
 // CopyOwnership copies the file or directory ownership recursively at src to dest
 func CopyOwnership(src string, destDir string, root string) error {
+	savingRoot := config.FF.StageSkipMounts && filepath.Clean(src) == filepath.Clean(root)
 	return fs.WalkDir(FSys, src, func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if config.FF.StageSkipMounts && checkMountIgnoreList(path) {
+		if savingRoot && checkMountIgnoreList(path) {
 			if info.IsDir() {
 				return filepath.SkipDir
 			}
