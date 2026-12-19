@@ -56,6 +56,7 @@ FF_KANIKO_RUN_MOUNT_TMPFS=true
 FF_KANIKO_RUN_NETWORK_NONE=true
 FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SHARED_LAYER_CACHE=true
+FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
@@ -708,6 +709,13 @@ When a cached layer is reused in an image of a different media-type vendor, kani
 Set this flag to `true` to skip the unecessary re-compression and serve the relabeled already-compressed blob.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_SKIP_UNREAD_LAYER_CACHE`
+
+With `--compressed-caching`, kaniko keeps every compressed layer in memory until the build ends, even layers nothing reads again. A build with `--no-push` and without `--tar-path` or `--oci-layout-path` holds all of them.
+Set this flag to `true` to keep only layers that are pushed, written out or used by a later stage.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SKIP_UNSET_BUILD_ARGS`
 

@@ -1801,7 +1801,7 @@ func Test_stageBuilder_saveSnapshotToLayer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := saveSnapshotToLayer(tt.args.tarPath, imageMediaType, &tt.fields.opts)
+			got, err := saveSnapshotToLayer(tt.args.tarPath, imageMediaType, &tt.fields.opts, true)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("saveSnapshotToLayer() error = %v, wantErr %v", err, tt.wantErr)
 				return

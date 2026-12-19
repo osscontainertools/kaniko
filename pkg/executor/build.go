@@ -110,6 +110,8 @@ type stageBuilder struct {
 	stageNames      map[int]string
 	plannedUnpack   *bool
 	layerActions    map[int]layerAction
+	push            bool
+	saveStage       bool
 }
 
 type layerAction int
@@ -264,6 +266,8 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 		baseImageDigest: digest.String(),
 		platformKey:     platformKey,
 		args:            args.Clone(),
+		push:            stage.Push,
+		saveStage:       stage.SaveStage,
 	}
 
 	addCacheDir := ""
@@ -1099,7 +1103,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				}
 			}
 			var appended v1.Layer
-			s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts)
+			reread := !config.FF.SkipUnreadLayerCache || s.saveStage && !s.final || s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != "")
+			s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
 			if err != nil {
 				return false, fmt.Errorf("failed to save snapshot to image: %w", err)
 			}
@@ -1206,13 +1211,13 @@ func shouldTakeSnapshot(isMetadataCmd bool, isLastCommand bool, opts *config.Kan
 	return !isMetadataCmd
 }
 
-func saveSnapshotToImage(image v1.Image, createdBy string, tarPath string, opts *config.KanikoOptions) (v1.Image, v1.Layer, error) {
+func saveSnapshotToImage(image v1.Image, createdBy string, tarPath string, opts *config.KanikoOptions, reread bool) (v1.Image, v1.Layer, error) {
 	imageMediaType, err := image.MediaType()
 	if err != nil {
 		return nil, nil, err
 	}
 
-	layer, err := saveSnapshotToLayer(tarPath, imageMediaType, opts)
+	layer, err := saveSnapshotToLayer(tarPath, imageMediaType, opts, reread)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1281,19 +1286,25 @@ func storeCachedLayer(layer v1.Layer, path string) (v1.Layer, error) {
 	return stored, nil
 }
 
-func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *config.KanikoOptions) (v1.Layer, error) {
+func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *config.KanikoOptions, reread bool) (v1.Layer, error) {
 	if tarPath == "" {
 		return nil, nil
 	}
 
-	t := timing.Start("Compressing layer")
-	layer, err := tarball.LayerFromFile(tarPath, getLayerOptionsForImage(imageMediaType, opts)...)
-	t.End()
-	if err != nil {
-		return nil, err
+	layerOpts := *opts
+	layerOpts.CompressedCaching = opts.CompressedCaching && reread
+	built := false
+	opener := func() (io.ReadCloser, error) {
+		if !reread {
+			assert.Assert("executor.snapshot.no-reread", !built, "snapshot layer read again, its stage was planned not to read it")
+		}
+		return os.Open(tarPath)
 	}
-
-	return layer, nil
+	t := timing.Start("Compressing layer")
+	layer, err := tarball.LayerFromOpener(opener, getLayerOptionsForImage(imageMediaType, &layerOpts)...)
+	t.End()
+	built = true
+	return layer, err
 }
 
 func getLayerOptionsForImage(imageMediaType types.MediaType, opts *config.KanikoOptions) []tarball.LayerOption {
