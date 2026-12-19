@@ -504,10 +504,10 @@ func writeImageOutputs(image v1.Image, destRefs []name.Tag) error {
 }
 
 // pushLayerToCache pushes layer (tagged with cacheKey) to every cache in opts.CacheTo
-func pushLayerToCache(opts *config.KanikoOptions, cacheKey string, tarPath string, createdBy string, parent trace.Span) error {
+func pushLayerToCache(opts *config.KanikoOptions, cacheKey string, tarPath string, snapshot v1.Layer, createdBy string, parent trace.Span) error {
 	t := timing.StartChild(parent, "Pushing cached layer")
 	defer t.End()
-	empty, err := cacheLayerImage(opts, tarPath, createdBy)
+	empty, err := cacheLayerImage(opts, tarPath, snapshot, createdBy)
 	if err != nil {
 		return err
 	}
@@ -534,7 +534,8 @@ func pushLayerToCache(opts *config.KanikoOptions, cacheKey string, tarPath strin
 	return errors.Join(errs...)
 }
 
-func cacheLayerImage(opts *config.KanikoOptions, tarPath string, createdBy string) (v1.Image, error) {
+func cacheLayerImage(opts *config.KanikoOptions, tarPath string, snapshot v1.Layer, createdBy string) (v1.Image, error) {
+	mediaType := types.DockerLayer
 	var layerOpts []tarball.LayerOption
 	if opts.CompressedCaching {
 		layerOpts = append(layerOpts, tarball.WithCompressedCaching)
@@ -546,15 +547,29 @@ func cacheLayerImage(opts *config.KanikoOptions, tarPath string, createdBy strin
 
 	switch opts.Compression {
 	case config.ZStd:
-		layerOpts = append(layerOpts, tarball.WithCompression("zstd"), tarball.WithMediaType(types.OCILayerZStd))
+		mediaType = types.OCILayerZStd
+		layerOpts = append(layerOpts, tarball.WithCompression("zstd"), tarball.WithMediaType(mediaType))
 
 	case config.GZip:
 		// layer already gzipped by default
 	}
 
-	layer, err := tarball.LayerFromFile(tarPath, layerOpts...)
-	if err != nil {
-		return nil, err
+	var layer v1.Layer
+	var err error
+	if config.FF.ReuseSnapshotLayer && snapshot != nil {
+		snapshotMediaType, err := snapshot.MediaType()
+		if err != nil {
+			return nil, err
+		}
+		if (snapshotMediaType == types.OCILayerZStd) == (mediaType == types.OCILayerZStd) {
+			layer = relabeledLayer{Layer: snapshot, mediaType: mediaType}
+		}
+	}
+	if layer == nil {
+		layer, err = tarball.LayerFromFile(tarPath, layerOpts...)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	empty := empty.Image

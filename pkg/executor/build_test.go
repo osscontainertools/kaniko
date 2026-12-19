@@ -1507,7 +1507,7 @@ RUN foobar
 			}
 			originalPushCache := pushCache
 			defer func() { pushCache = originalPushCache }()
-			pushCache = func(_ *config.KanikoOptions, cacheKey, _, _ string, _ trace.Span) error {
+			pushCache = func(_ *config.KanikoOptions, cacheKey, _ string, _ v1.Layer, _ string, _ trace.Span) error {
 				keys = append(keys, cacheKey)
 				return nil
 			}
