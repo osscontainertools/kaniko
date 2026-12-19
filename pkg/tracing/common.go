@@ -20,7 +20,7 @@ package tracing
 
 import "strings"
 
-// enables tracing when set to an OTLP-HTTP collector URL.
+// enables tracing when set to an OTLP-HTTP collector URL or a file:// URL.
 const EndpointEnv = "KANIKO_TELEMETRY_ENDPOINT"
 
 const BuildIDEnv = "KANIKO_TELEMETRY_BUILD_ID"

@@ -2181,7 +2181,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 	}
 
-	tracePlan := os.Getenv(tracing.EndpointEnv) != "" && !config.EnvBool(tracing.OmitDockerfileEnv)
+	tracePlan := tracing.Enabled() && !config.EnvBool(tracing.OmitDockerfileEnv)
 	printPlan := opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN")
 	if printPlan || tracePlan {
 		var plan bytes.Buffer
