@@ -1286,37 +1286,23 @@ func storeCachedLayer(layer v1.Layer, path string) (v1.Layer, error) {
 	return stored, nil
 }
 
-type unreadLayer struct {
-	v1.Layer
-}
-
-func (l unreadLayer) Compressed() (io.ReadCloser, error) {
-	assert.Assert("executor.snapshot.no-reread", false, "snapshot layer compressed a second time, its stage was planned not to read it")
-	return l.Layer.Compressed()
-}
-
 func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *config.KanikoOptions, reread bool) (v1.Layer, error) {
 	if tarPath == "" {
 		return nil, nil
 	}
 
-	layerOpts := opts
-	if !reread {
-		uncached := *opts
-		uncached.CompressedCaching = false
-		layerOpts = &uncached
+	layerOpts := *opts
+	layerOpts.CompressedCaching = opts.CompressedCaching && reread
+	built := false
+	opener := func() (io.ReadCloser, error) {
+		assert.Assert("executor.snapshot.no-reread", reread || !built, "snapshot layer read again, its stage was planned not to read it")
+		return os.Open(tarPath)
 	}
 	t := timing.Start("Compressing layer")
-	layer, err := tarball.LayerFromFile(tarPath, getLayerOptionsForImage(imageMediaType, layerOpts)...)
+	layer, err := tarball.LayerFromOpener(opener, getLayerOptionsForImage(imageMediaType, &layerOpts)...)
 	t.End()
-	if err != nil {
-		return nil, err
-	}
-
-	if !reread {
-		return unreadLayer{layer}, nil
-	}
-	return layer, nil
+	built = true
+	return layer, err
 }
 
 func getLayerOptionsForImage(imageMediaType types.MediaType, opts *config.KanikoOptions) []tarball.LayerOption {
