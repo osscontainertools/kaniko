@@ -148,24 +148,46 @@ func TestTelemetryFile(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		out, err := runExecutor(t, ctxDir, outDir,
-			[]string{
-				"-e", tracing.EndpointEnv + "=file:///out/trace.json",
-				"-e", tracing.TokenExchangeEndpointEnv + "=http://127.0.0.1:1/token",
-			},
-			[]string{
-				"-c", "/workspace",
-				"-f", "/workspace/Dockerfile",
-				"--no-push",
-				"--cleanup",
-				"--tar-path", "/out/image.tar",
-			},
+		createFlags := []string{
+			"create", "--network=none",
+			"-v", ctxDir + ":/workspace:ro",
+			"-v", outDir + ":/out",
+		}
+		createFlags = addCoverageFlags(createFlags)
+		createFlags = addKanikoEnvFlags(createFlags, t.Name())
+		// Write the trace outside the /out mount so snapshot safety is exercised
+		// without relying on the mount-derived ignore list.
+		createFlags = append(createFlags,
+			"-e", tracing.EndpointEnv+"=file:///kaniko-trace/trace.json",
+			"-e", tracing.TokenExchangeEndpointEnv+"=http://127.0.0.1:1/token",
+			ExecutorImage,
+			"-c", "/workspace",
+			"-f", "/workspace/Dockerfile",
+			"--no-push",
+			"--cleanup",
+			"--tar-path", "/out/image.tar",
 		)
+		idOut, err := RunCommandWithoutTest(exec.Command("docker", createFlags...))
+		if err != nil {
+			t.Fatalf("creating container: %v\n%s", err, idOut)
+		}
+		containerID := strings.TrimSpace(string(idOut))
+		defer func() {
+			_ = exec.Command("docker", "rm", "-f", containerID).Run()
+		}()
+
+		out, err := RunCommandWithoutTest(exec.Command("docker", "start", "-a", containerID))
 		if err != nil {
 			t.Fatalf("executor failed: %v\n%s", err, out)
 		}
 
-		doc := readOTLPTraceFile(t, filepath.Join(outDir, "trace.json"))
+		traceLocal := filepath.Join(outDir, "trace.json")
+		cpOut, err := RunCommandWithoutTest(exec.Command("docker", "cp", containerID+":/kaniko-trace/trace.json", traceLocal))
+		if err != nil {
+			t.Fatalf("copying trace from container: %v\n%s", err, cpOut)
+		}
+
+		doc := readOTLPTraceFile(t, traceLocal)
 		svc, ok := otlpStringAttr(doc.ResourceSpans[0].Resource.Attributes, "service.name")
 		if !ok || svc != "kaniko" {
 			t.Errorf("service.name = %q (ok=%v), want kaniko", svc, ok)

@@ -133,12 +133,6 @@ func Init(ctx context.Context, o *config.KanikoOptions) {
 	logrus.RegisterExitHandler(func() { Shutdown(fmt.Errorf("process exited via logrus.Fatal")) })
 }
 
-func Enabled() bool {
-	mu.Lock()
-	defer mu.Unlock()
-	return provider != nil
-}
-
 func Export(ctx context.Context) {
 	mu.Lock()
 	defer mu.Unlock()

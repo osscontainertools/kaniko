@@ -32,8 +32,6 @@ func Init(context.Context, *config.KanikoOptions) {
 	}
 }
 
-func Enabled() bool { return false }
-
 func Export(context.Context) {}
 
 func SetPlan(string) {}
