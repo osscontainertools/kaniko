@@ -1,0 +1,9 @@
+# mz1371: a symlink into / above an ignored path caused moveMounts to exchange the ignored directory.
+# Breaks with FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS on main@4dcc425 when /data links to / over a mount at /data/kaniko/lib.so.
+# Pre-checks only inspected the symlink target itself, not paths below it reached while moving mounts.
+ARG IMAGE_REPO
+FROM busybox AS base
+RUN ln -s / /data
+
+FROM ${IMAGE_REPO}test-issue-mz1371-base:latest
+RUN true
