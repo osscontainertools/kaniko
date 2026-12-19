@@ -26,6 +26,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
@@ -457,6 +458,31 @@ func TestTelemetryFile(t *testing.T) {
 		}
 		if !strings.Contains(root.Status.Message, "missing.txt") {
 			t.Errorf("root status.message = %q, want mention of missing.txt", root.Status.Message)
+		}
+	})
+
+	t.Run("fifo_rejected", func(t *testing.T) {
+		t.Parallel()
+		ctxDir := t.TempDir()
+		outDir := t.TempDir()
+		err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM scratch\nENV A=1\n"), 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = syscall.Mkfifo(filepath.Join(outDir, "trace.fifo"), 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		out, err := runExecutor(t, ctxDir, outDir,
+			[]string{"-e", tracing.EndpointEnv + "=file:///out/trace.fifo"},
+			[]string{"-c", "/workspace", "-f", "/workspace/Dockerfile", "--no-push"},
+		)
+		if err != nil {
+			t.Fatalf("executor failed on FIFO trace target: %v\n%s", err, out)
+		}
+		if !strings.Contains(string(out), "not a regular file") {
+			t.Errorf("expected warning about non-regular trace file, got:\n%s", out)
 		}
 	})
 }

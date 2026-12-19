@@ -148,7 +148,7 @@ func (t fileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, err
 	}
 	data = append(data, '\n')
-	err = writeTraceFile(t.path, data)
+	err = writeTraceFile(req.Context(), t.path, data)
 	if err != nil {
 		return nil, err
 	}
@@ -159,8 +159,32 @@ func (t fileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-func writeTraceFile(path string, data []byte) error {
-	err := os.MkdirAll(filepath.Dir(path), 0o755)
+// Runs in a goroutine so Shutdown's deadline bounds stalled network
+// filesystems; existing non-regular targets (such as FIFOs) are rejected up
+// front so open cannot block waiting for a reader.
+func writeTraceFile(ctx context.Context, path string, data []byte) error {
+	done := make(chan error, 1)
+	go func() {
+		done <- writeRegularTraceFile(path, data)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		return fmt.Errorf("writing trace to %s: %w", path, ctx.Err())
+	}
+}
+
+func writeRegularTraceFile(path string, data []byte) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("writing trace to %s: %w", path, err)
+		}
+	} else if !info.Mode().IsRegular() {
+		return fmt.Errorf("writing trace to %s: target is not a regular file", path)
+	}
+	err = os.MkdirAll(filepath.Dir(path), 0o755)
 	if err != nil {
 		return fmt.Errorf("writing trace to %s: %w", path, err)
 	}
