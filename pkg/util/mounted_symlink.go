@@ -58,11 +58,7 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 		return false, nil
 	}
 	logrus.Debugf("Moving the mounts under %s to %s, %s is the name the base image ships as a symlink", path, target, path)
-	err = moveMounts(path, target, true)
-	if errors.Is(err, errIgnoredTarget) {
-		return false, nil
-	}
-	if err != nil {
+	if err := moveMounts(path, target, true); err != nil {
 		return false, err
 	}
 	if err := InitIgnoreList(); err != nil {
@@ -114,6 +110,9 @@ func wouldTouchIgnored(src, dst string) (bool, error) {
 }
 
 func subtreeTargetsIgnored(src, dst string) (bool, error) {
+	if !childDirInIgnoreList(dst) && !CheckCleanedPathAgainstIgnoreList(filepath.Join(dst, "_")) {
+		return false, nil
+	}
 	var ignored bool
 	err := filepath.WalkDir(src, func(p string, _ fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
