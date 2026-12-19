@@ -25,4 +25,4 @@ Implement command execution in `pkg/commands/` or stage handling in `pkg/executo
 
 ## 4. Test
 
-Add an integration test (`kaniko-integration-test`) for image output and edge cases, and a golden test (`kaniko-golden-test`) whenever build planning or cache keys change.
+Add an integration test (`kaniko-integration-test`) for image output and edge cases. Add a golden test (`kaniko-golden-test`) only when the change cannot be seen in the image, for example a skipped stage or a changed cache key.

@@ -12,7 +12,7 @@ Read the repository docs before making changes. They are the source of truth and
 ## Non-negotiable rules
 
 - **Never run `out/executor` on the host.** Kaniko mutates the root filesystem. Run it only inside `docker run`, as `DEVELOPMENT.md` describes.
-- **Do not touch the build rootfs via `os.*`.** Read it through `util.FSys` (`O_NOATIME`) and keep all kaniko state under `config.KanikoDir`.
+- **Read the build rootfs through `util.FSys` (`O_NOATIME`), not `os.*`.** Rootfs writes (such as extraction via `os.Create`) are fine, and all kaniko state stays under `config.KanikoDir`.
 - **Keep `vendor/` and the slim build working.** Builds use `-mod=vendor`. Run `make test`, `make golden`, and `go vet ./pkg/... ./cmd/...` (which vets the slim build without `GO_TAGS`) before opening a PR. If you edit `.github/workflows/`, also run `gh actions-lock --no-fix`.
 
 ## Skills

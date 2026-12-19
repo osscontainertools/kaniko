@@ -9,7 +9,7 @@ Read `docs/principles.md` ("The spec is the reference") and check the [Dockerfil
 
 ## 1. Run a minimal repro
 
-Never run `out/executor` on the host. Build the binary with `make`, start the local registries with `make local-registries`, and run `out/executor` inside `docker run` as "Testing your changes" in `DEVELOPMENT.md` shows. Use `--no-push` when reproducing a build error or log message, or push to `localhost:5000/<name>` when inspecting the resulting image.
+Never run `out/executor` on the host. Build the binary with `make out/executor`, start the local registries with `make local-registries`, and run `out/executor` inside `docker run` as "Testing your changes" in `DEVELOPMENT.md` shows. Use `--no-push` when reproducing a build error or log message, or push to `localhost:5000/<name>` when inspecting the resulting image.
 
 Reduce the Dockerfile to the fewest stages and instructions that still trigger the bug.
 
@@ -19,10 +19,10 @@ When the bug is an image mismatch, build the same Dockerfile with `docker build`
 
 ```bash
 DIFFOCI="$(go -C tools tool -n diffoci)"
-"$DIFFOCI" diff --semantic --extra-ignore-file-content localhost:5000/docker-repro localhost:5000/kaniko-repro
+"$DIFFOCI" diff --pull=always --semantic localhost:5000/docker-repro localhost:5000/kaniko-repro
 ```
 
-Drop `--extra-ignore-file-content` when file contents differ, and drop `--semantic` when checking image history or media types. Use `crane config`, `crane manifest`, or `crane export` to inspect config fields, layer tar headers, whiteouts, or ownership directly.
+Add `--extra-ignore-file-content` only when intentionally excluding file content differences, and drop `--semantic` when checking image history or media types. Use `crane config`, `crane manifest`, or `crane export` to inspect config fields, layer tar headers, whiteouts, or ownership directly.
 
 ## 3. Locate the cause
 
@@ -30,4 +30,4 @@ Use "Repository structure" in `DEVELOPMENT.md` to start in the right package (`p
 
 ## 4. Turn the repro into a test
 
-Check `docs/testplan.md` to decide between an integration test (`kaniko-integration-test`) and a golden test (`kaniko-golden-test`). Confirm the test fails on `main` before writing the fix, and check `docs/releases.md` for whether the fix needs a feature flag (`kaniko-feature-flag`).
+Add a new integration test Dockerfile (`kaniko-integration-test`) that reproduces the regression, as `docs/testplan.md` requires for every bug fix. Add a golden test (`kaniko-golden-test`) as well when the build plan also needs coverage. Confirm the test fails on `main` before writing the fix, and check `docs/releases.md` for whether the fix needs a feature flag (`kaniko-feature-flag`).
