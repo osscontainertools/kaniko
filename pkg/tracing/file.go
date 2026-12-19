@@ -30,6 +30,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
@@ -160,12 +161,12 @@ func (t fileTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // Runs in a goroutine so Shutdown's deadline bounds stalled network
-// filesystems; existing non-regular targets (such as FIFOs) are rejected up
-// front so open cannot block waiting for a reader.
+// filesystems; writes to a temp file in the target directory and renames it
+// into place so a stalled or interrupted write never leaves partial JSON.
 func writeTraceFile(ctx context.Context, path string, data []byte) error {
 	done := make(chan error, 1)
 	go func() {
-		done <- writeRegularTraceFile(path, data)
+		done <- writeRegularTraceFile(ctx, path, data)
 	}()
 	select {
 	case err := <-done:
@@ -175,22 +176,66 @@ func writeTraceFile(ctx context.Context, path string, data []byte) error {
 	}
 }
 
-func writeRegularTraceFile(path string, data []byte) error {
+func writeRegularTraceFile(ctx context.Context, path string, data []byte) error {
+	target := path
 	info, err := os.Stat(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("writing trace to %s: %w", path, err)
 		}
-	} else if !info.Mode().IsRegular() {
-		return fmt.Errorf("writing trace to %s: target is not a regular file", path)
+	} else {
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("writing trace to %s: target is not a regular file", path)
+		}
+		// Resolve existing symlinks so rename updates the symlink target instead of replacing the link.
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return fmt.Errorf("writing trace to %s: %w", path, err)
+		}
+		target = resolved
 	}
-	err = os.MkdirAll(filepath.Dir(path), 0o755)
+
+	dir := filepath.Dir(target)
+	err = os.MkdirAll(dir, 0o755)
 	if err != nil {
 		return fmt.Errorf("writing trace to %s: %w", path, err)
 	}
-	err = os.WriteFile(path, data, 0o644)
+
+	tmp, err := os.CreateTemp(dir, ".kaniko-trace-*.tmp")
 	if err != nil {
 		return fmt.Errorf("writing trace to %s: %w", path, err)
 	}
+	tmpPath := tmp.Name()
+	renamed := false
+	defer func() {
+		if renamed {
+			return
+		}
+		rmErr := os.Remove(tmpPath)
+		if rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			logrus.Debugf("tracing: removing temp trace file %s: %v", tmpPath, rmErr)
+		}
+	}()
+
+	_, err = tmp.Write(data)
+	if err != nil {
+		return fmt.Errorf("writing trace to %s: %w", path, errors.Join(err, tmp.Close()))
+	}
+	err = tmp.Chmod(0o644)
+	if err != nil {
+		return fmt.Errorf("writing trace to %s: %w", path, errors.Join(err, tmp.Close()))
+	}
+	err = tmp.Close()
+	if err != nil {
+		return fmt.Errorf("writing trace to %s: %w", path, err)
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("writing trace to %s: %w", path, ctx.Err())
+	}
+	err = os.Rename(tmpPath, target)
+	if err != nil {
+		return fmt.Errorf("writing trace to %s: %w", path, err)
+	}
+	renamed = true
 	return nil
 }

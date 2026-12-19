@@ -174,7 +174,10 @@ func TestTelemetryFile(t *testing.T) {
 		}
 		containerID := strings.TrimSpace(string(idOut))
 		defer func() {
-			_ = exec.Command("docker", "rm", "-f", containerID).Run()
+			rmOut, rmErr := RunCommandWithoutTest(exec.Command("docker", "rm", "-f", containerID))
+			if rmErr != nil {
+				t.Errorf("removing container %s: %v\n%s", containerID, rmErr, rmOut)
+			}
 		}()
 
 		out, err := RunCommandWithoutTest(exec.Command("docker", "start", "-a", containerID))
