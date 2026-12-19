@@ -62,17 +62,25 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		return err
 	}
 
+	link := kConfig.FF.CopyLink && c.cmd.Link
+
 	srcs, dest := c.cmd.SourcePaths, c.cmd.DestPath
 	var kept []string
 	if kConfig.FF.CopyParents && c.cmd.Parents {
-		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs, link)
 		if err != nil {
 			return fmt.Errorf("resolving src: %w", err)
 		}
 		srcs, kept, dest = resolvedSrcs, resolvedKept, resolvedDest
 	} else if !c.srcsResolved {
 		// sources from the Copy command are resolved with wildcards {*?[}
-		resolvedSrcs, resolvedDest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		var resolvedSrcs []string
+		var resolvedDest string
+		if link {
+			resolvedSrcs, resolvedDest, err = util.ResolveLinkEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		} else {
+			resolvedSrcs, resolvedDest, err = util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		}
 		if err != nil {
 			return fmt.Errorf("resolving src: %w", err)
 		}
@@ -126,21 +134,36 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 
 		var destPath string
 		excludePrefix := ""
-		if kConfig.FF.CopyParents && c.cmd.Parents {
+		switch {
+		case kConfig.FF.CopyParents && c.cmd.Parents:
 			destPath = filepath.Join(dest, kept[i])
 			if !filepath.IsAbs(dest) {
 				destPath = filepath.Join(cwd, destPath)
 			}
 			excludePrefix = kept[i]
-		} else {
+		case link:
+			destPath, err = util.LinkDestinationFilepath(fullPath, dest, cwd)
+			if err != nil {
+				return fmt.Errorf("find destination path: %w", err)
+			}
+		default:
 			destPath, err = util.DestinationFilepath(fullPath, dest, cwd)
 			if err != nil {
 				return fmt.Errorf("find destination path: %w", err)
 			}
 		}
 
-		if kConfig.FF.CopyLink && c.cmd.Link {
-			err = materializeLinkDest(destPath)
+		if !fi.IsDir() && c.fileContext.ExcludesFile(fullPath) {
+			logrus.Debugf("%s found in .dockerignore, ignoring", fullPath)
+			continue
+		}
+		if !fi.IsDir() && !util.IsSymlink(fi) && fi.Mode()&os.ModeNamedPipe == 0 && !fi.Mode().IsRegular() && kConfig.FF.CopySkipSpecialFiles {
+			logrus.Warnf("Ignoring special file %s, not copying to %s", fullPath, destPath)
+			continue
+		}
+
+		if link {
+			err = materializeLinkDest(destPath, fi.IsDir())
 			if err != nil {
 				return fmt.Errorf("materializing link destination: %w", err)
 			}
@@ -165,7 +188,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
+			copiedFiles, err := util.CopyDir(fullPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix, link)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}
@@ -190,9 +213,6 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 				continue
 			}
 			c.snapshotFiles = append(c.snapshotFiles, destPath)
-		} else if !fi.Mode().IsRegular() && kConfig.FF.CopySkipSpecialFiles {
-			logrus.Warnf("Ignoring special file %s, not copying to %s", fullPath, destPath)
-			continue
 		} else {
 			// ... Else, we want to copy over a file
 			exclude, err := util.CopyFile(fullPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false)
@@ -213,7 +233,12 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		if !filepath.IsAbs(cwd) {
 			cwd = filepath.Join(kConfig.RootDir, cwd)
 		}
-		destPath, err := util.DestinationFilepath(fullPath, dest, cwd)
+		var destPath string
+		if link {
+			destPath, err = util.LinkDestinationFilepath(fullPath, dest, cwd)
+		} else {
+			destPath, err = util.DestinationFilepath(fullPath, dest, cwd)
+		}
 		if err != nil {
 			return fmt.Errorf("find destination path: %w", err)
 		}
@@ -222,6 +247,12 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			logrus.Info("Writes to the kaniko directory are blocked to prevent overwriting the executor.")
 			logrus.Info("To copy files there, relocate kaniko with KANIKO_DIR: https://github.com/osscontainertools/kaniko#bootstrapping-kaniko")
 			return nil
+		}
+		if link {
+			err = materializeLinkDest(destPath, false)
+			if err != nil {
+				return fmt.Errorf("materializing link destination: %w", err)
+			}
 		}
 
 		data := src.Data
@@ -426,33 +457,57 @@ func (cr *CachingCopyCommand) HasIndependentCacheKey() bool {
 	return true
 }
 
-// materializeLinkDest drops the symlinks along destPath. A --link copy writes
-// to the literal path, not through what the layers below put there.
-func materializeLinkDest(destPath string) error {
+// materializeLinkDest removes entries along destPath that contradict a --link
+// copy onto an empty filesystem: non-directory ancestors, a non-directory at
+// destPath when copying a directory, or a directory or non-regular file at
+// destPath when copying a file.
+func materializeLinkDest(destPath string, isDir bool) error {
 	if !filepath.IsAbs(destPath) {
 		return errors.New("dest path must be abs")
 	}
 
 	names := strings.Trim(destPath, "/")
+	if names == "" {
+		return nil
+	}
 
+	parts := strings.Split(names, "/")
 	// shallowest first. lstat on a deeper path resolves through an ancestor
 	// symlink, so the remove below would land wherever that symlink points.
 	p := "/"
-	for name := range strings.SplitSeq(names, "/") {
+	for i, name := range parts {
 		p = filepath.Join(p, name)
 		fi, err := os.Lstat(p)
 		if os.IsNotExist(err) {
-			continue
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("lstat %s: %w", p, err)
 		}
-		if util.IsSymlink(fi) {
-			logrus.Debugf("Removing symlink %s for a --link copy", p)
+		last := i == len(parts)-1
+		if last && !isDir {
+			if fi.IsDir() || !fi.Mode().IsRegular() {
+				if util.CheckIgnoreList(p) {
+					return nil
+				}
+				logrus.Debugf("Removing %s for a --link copy", p)
+				_, err = util.RemoveAllSkipIgnored(p)
+				if err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if !fi.IsDir() {
+			if util.CheckIgnoreList(p) {
+				return nil
+			}
+			logrus.Debugf("Removing %s for a --link copy", p)
 			err = os.Remove(p)
 			if err != nil {
 				return err
 			}
+			return nil
 		}
 	}
 
@@ -505,7 +560,7 @@ func resolveIfSymlink(destPath string) (string, error) {
 	return filepath.Clean(newPath), nil
 }
 
-func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string) ([]string, []string, string, error) {
+func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string, link bool) ([]string, []string, string, error) {
 	dest, err := util.ResolveEnvironmentReplacement(sd.DestPath, envs, true)
 	if err != nil {
 		return nil, nil, "", err
@@ -522,6 +577,9 @@ func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.File
 	srcs, kept, err := ParentsSources(patterns, fileContext.Root)
 	if err != nil {
 		return nil, nil, "", err
+	}
+	if link {
+		return srcs, kept, dest, util.IsLinkSrcsValid(sd, srcs, fileContext)
 	}
 	return srcs, kept, dest, util.IsSrcsValid(sd, srcs, fileContext)
 }
@@ -613,11 +671,16 @@ func copyCmdFilesUsedFromContext(
 
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
 
+	link := kConfig.FF.CopyLink && cmd.Link
+
 	var srcs []string
 	var err error
-	if kConfig.FF.CopyParents && cmd.Parents {
-		srcs, _, _, err = resolveParentsSources(cmd.SourcesAndDest, fileContext, replacementEnvs)
-	} else {
+	switch {
+	case kConfig.FF.CopyParents && cmd.Parents:
+		srcs, _, _, err = resolveParentsSources(cmd.SourcesAndDest, fileContext, replacementEnvs, link)
+	case link:
+		srcs, _, err = util.ResolveLinkEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
+	default:
 		srcs, _, err = util.ResolveEnvAndWildcards(
 			cmd.SourcesAndDest, fileContext, replacementEnvs,
 		)

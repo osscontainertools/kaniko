@@ -347,7 +347,7 @@ func childDirInIgnoreList(path string) bool {
 	return false
 }
 
-func removeAllSkipIgnored(path string) (skip bool, err error) {
+func RemoveAllSkipIgnored(path string) (skip bool, err error) {
 	if !childDirInIgnoreList(path) {
 		return false, os.RemoveAll(path)
 	}
@@ -523,7 +523,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		// Check if something already exists at path (symlinks etc.)
 		// If so, delete it
 		if FilepathExists(path) {
-			skip, err := removeAllSkipIgnored(path)
+			skip, err := RemoveAllSkipIgnored(path)
 			if err != nil {
 				return fmt.Errorf("error removing %s to make way for new file: %w", path, err)
 			}
@@ -617,7 +617,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		// Check if something already exists at path
 		// If so, delete it
 		if FilepathExists(path) {
-			skip, err := removeAllSkipIgnored(path)
+			skip, err := RemoveAllSkipIgnored(path)
 			if err != nil {
 				return fmt.Errorf("error removing %s to make way for new link: %w", hdr.Name, err)
 			}
@@ -654,7 +654,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		// Check if something already exists at path
 		// If so, delete it
 		if FilepathExists(path) {
-			skip, err := removeAllSkipIgnored(path)
+			skip, err := RemoveAllSkipIgnored(path)
 			if err != nil {
 				return fmt.Errorf("error removing %s to make way for new symlink: %w", hdr.Name, err)
 			}
@@ -687,7 +687,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 			return err
 		}
 		if FilepathExists(path) {
-			skip, err := removeAllSkipIgnored(path)
+			skip, err := RemoveAllSkipIgnored(path)
 			if err != nil {
 				return fmt.Errorf("error removing %s to make way for new fifo: %w", path, err)
 			}
@@ -1009,7 +1009,7 @@ type timestampUpdate struct {
 
 // CopyDir copies the file or directory at src to dest
 // It returns a list of files it copied over
-func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
+func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string, replaceDest bool) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
@@ -1032,10 +1032,10 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 		}
 		files = kept
 	}
-	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner)
+	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner, replaceDest)
 }
 
-func copyDirInner(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, collect bool, keepDestOwner bool) ([]string, error) {
+func copyDirInner(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, collect bool, keepDestOwner bool, replaceDest bool) ([]string, error) {
 	var copiedFiles []string
 	var updates []timestampUpdate
 	hardlinksSeen := make(map[hardlinkKey]string)
@@ -1099,6 +1099,22 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			if err := createParentDirectory(destPath, &linkOwner, dirPerm...); err != nil {
 				return nil, err
 			}
+			if replaceDest {
+				_, err := os.Lstat(destPath)
+				switch {
+				case os.IsNotExist(err):
+				case err != nil:
+					return nil, err
+				default:
+					skip, err := RemoveAllSkipIgnored(destPath)
+					if err != nil {
+						return nil, err
+					}
+					if skip {
+						continue
+					}
+				}
+			}
 			if err := os.Link(linkDst, destPath); err != nil {
 				return nil, err
 			}
@@ -1115,6 +1131,22 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			logrus.Warnf("Ignoring special file %s, not copying to %s", fullPath, destPath)
 			continue
 		} else {
+			if replaceDest {
+				fiDest, err := os.Lstat(destPath)
+				switch {
+				case os.IsNotExist(err):
+				case err != nil:
+					return nil, err
+				case fiDest.IsDir() || !fiDest.Mode().IsRegular():
+					skip, err := RemoveAllSkipIgnored(destPath)
+					if err != nil {
+						return nil, err
+					}
+					if skip {
+						continue
+					}
+				}
+			}
 			// ... Else, we want to copy over a file
 			exclude, err := copyFile(fullPath, destPath, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList)
 			if err != nil {
@@ -1212,7 +1244,7 @@ func CopyTree(src, dest string, context FileContext, skipIgnoreList bool) error 
 	if err != nil {
 		return err
 	}
-	_, err = copyDirInner(files, src, dest, context, nil, mode.Set{}, true, skipIgnoreList, false, false)
+	_, err = copyDirInner(files, src, dest, context, nil, mode.Set{}, true, skipIgnoreList, false, false, false)
 	return err
 }
 
@@ -1687,7 +1719,7 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 			}
 		}
 	}
-	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false)
+	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false, false)
 	return err
 }
 
