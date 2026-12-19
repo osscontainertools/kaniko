@@ -9,7 +9,7 @@ Read `docs/principles.md` ("The spec is the reference") and check the [Dockerfil
 
 ## 1. Run a minimal repro
 
-Never run `out/executor` on the host. Build the binary with `make out/executor`, start the local registries with `make local-registries`, and run `out/executor` inside `docker run` as "Testing your changes" in `DEVELOPMENT.md` shows. Use `--no-push` when reproducing a build error or log message, or push to `localhost:5000/<name>` when inspecting the resulting image.
+Never run `out/executor` on the host. Build the Linux binary with `GOOS=linux make out/executor`, start the local registries with `make local-registries`, and run `out/executor` inside `docker run` as "Testing your changes" in `DEVELOPMENT.md` shows. Use `--no-push` when reproducing a build error or log message, or push to `localhost:5000/<name>` when inspecting the resulting image.
 
 Reduce the Dockerfile to the fewest stages and instructions that still trigger the bug.
 
@@ -22,7 +22,7 @@ DIFFOCI="$(go -C tools tool -n diffoci)"
 "$DIFFOCI" diff --pull=always --semantic localhost:5000/docker-repro localhost:5000/kaniko-repro
 ```
 
-Add `--extra-ignore-file-content` only when intentionally excluding file content differences, and drop `--semantic` when checking image history or media types. Use `crane config`, `crane manifest`, or `crane export` to inspect config fields, layer tar headers, whiteouts, or ownership directly.
+Add `--extra-ignore-file-content` only when intentionally excluding file content differences, and drop `--semantic` when checking image history or media types. Use `crane config` to inspect image config fields, and `crane manifest` followed by `crane blob` to inspect original layer tar headers, whiteouts, or ownership directly (do not use `crane export`, which flattens the image).
 
 ## 3. Locate the cause
 
