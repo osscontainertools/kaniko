@@ -193,6 +193,14 @@ Set this flag to `true` to fail the build instead.
 Defaults to `true`.
 Will be deprecated in `v1.31.0`.
 
+## Flag `FF_KANIKO_CONFINE_COPY_DEST`
+
+A `COPY` or `ADD` destination that leads through a symlink into the kaniko directory, for example `/app/config -> /kaniko/.docker/config.json`, overwrites kaniko's own files.
+Set this flag to `true` to fail the build instead.
+A file copied into a directory destination then also replaces a symlink in its place instead of writing through it.
+Defaults to `true`.
+Will be deprecated in `v1.31.0`.
+
 ## Flag `FF_KANIKO_CONFINE_COPY_SOURCE`
 
 A `COPY` or `ADD` source that points into the kaniko directory, for example `COPY ../kaniko/.docker/config.json /` or `COPY --from=<stage> /kaniko/executor /`, copies kaniko's own files into the image.

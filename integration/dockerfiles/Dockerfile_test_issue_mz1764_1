@@ -1,0 +1,9 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+
+# mz1764: on v1.29.3 COPY writes through a symlink where a directory destination puts a file.
+# The file should replace the symlink instead. Here both links point into the kaniko directory,
+# so kaniko writes its own files and leaves the links in the image.
+RUN mkdir -p /app/bar && ln -s /kaniko/planted-foo /app/foo && ln -s /kaniko/planted-baz /app/bar/baz
+COPY context/foo /app/
+COPY context/bar/ /app/bar/

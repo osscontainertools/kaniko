@@ -1,0 +1,8 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+
+# mz1764: on v1.29.3 COPY to a destination that is a symlink into the kaniko directory overwrites kaniko's own files.
+# A destination that names the file is written through such a link, so kaniko follows it and fails once it resolves into the kaniko directory.
+# The link stands in for one shipped by a base image or copied in from the build context.
+RUN mkdir /app && echo original > /kaniko/planted && ln -s /kaniko/planted /app/config
+COPY context/foo /app/config

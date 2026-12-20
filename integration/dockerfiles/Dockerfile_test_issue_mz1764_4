@@ -1,0 +1,10 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+
+# mz1764: on v1.29.3 a heredoc COPY writes through a symlinked ancestor directory into the kaniko directory.
+# The heredoc destination is checked against the kaniko directory before its ancestors are resolved.
+# Only a symlink as the immediate parent is refused, so the link sits one level higher.
+RUN mkdir /app && ln -s / /app/r
+COPY <<EOF /app/r/kaniko/planted
+planted
+EOF
