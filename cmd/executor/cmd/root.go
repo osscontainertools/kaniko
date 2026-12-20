@@ -114,7 +114,8 @@ func setupBuild() error {
 			return fmt.Errorf("resolving kaniko dir %s: %w", opts.KanikoDir, err)
 		}
 		dir = absDir
-		config.SetKanikoDir(dir)
+		oldDir := config.SetKanikoDir(dir)
+		util.UpdateKanikoDirIgnore(oldDir, dir)
 	}
 
 	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=
@@ -819,7 +820,10 @@ func checkLocalContext(contextPath string) error {
 		return fmt.Errorf("resolving build context path %s: %w", contextPath, err)
 	}
 
-	link := symlinkOnPath(string(filepath.Separator), strings.TrimPrefix(absPath, string(filepath.Separator)))
+	link, err := util.SymlinkOnPath(string(filepath.Separator), strings.TrimPrefix(absPath, string(filepath.Separator)))
+	if err != nil {
+		return fmt.Errorf("checking build context path %s: %w", contextPath, err)
+	}
 	if link != "" {
 		return fmt.Errorf("context %s leads through a symlink at %s, name the directory it points to instead", contextPath, link)
 	}
@@ -831,30 +835,14 @@ func checkContextSubPath(base, subPath string) error {
 	if err != nil || !filepath.IsLocal(rel) {
 		return fmt.Errorf("context sub path %s escapes build context %s", subPath, base)
 	}
-	link := symlinkOnPath(base, rel)
+	link, err := util.SymlinkOnPath(base, rel)
+	if err != nil {
+		return fmt.Errorf("checking context sub path %s: %w", subPath, err)
+	}
 	if link != "" {
 		return fmt.Errorf("context sub path %s leads through a symlink at %s, name the directory it points to instead", subPath, link)
 	}
 	return nil
-}
-
-// A component that cannot be read ends the walk: the build then fails on reading the context.
-func symlinkOnPath(base, rel string) string {
-	cur := base
-	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
-		if part == "" || part == "." {
-			continue
-		}
-		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if err != nil {
-			return ""
-		}
-		if util.IsSymlink(fi) {
-			return cur
-		}
-	}
-	return ""
 }
 
 func resolveRelativePaths() error {

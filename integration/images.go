@@ -1837,136 +1837,91 @@ func symlinkContextMount(dockerfile string) func(string) []string {
 	}
 }
 
-func symlinkContextMountAtRoot(dockerfile string) func(string) []string {
+func confineTempMount(dockerfile, mountTarget string, setup func(dir string) error, extra ...string) func(string) []string {
 	return func(_ string) []string {
 		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
-		err := writeSymlinkContext(dir)
+		err := os.RemoveAll(dir)
 		if err != nil {
 			panic(err)
 		}
-		return []string{"-v", dir + ":/confine-ctx:ro", "-w", "/"}
+		err = os.MkdirAll(dir, 0o755)
+		if err != nil {
+			panic(err)
+		}
+		err = setup(dir)
+		if err != nil {
+			panic(err)
+		}
+		return append([]string{"-v", dir + ":" + mountTarget + ":ro"}, extra...)
 	}
+}
+
+func symlinkContextMountAtRoot(dockerfile string) func(string) []string {
+	return confineTempMount(dockerfile, "/confine-ctx", writeSymlinkContext, "-w", "/")
 }
 
 func confinedGitRefMount(dockerfile string) func(string) []string {
-	return func(_ string) []string {
-		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
-		err := os.RemoveAll(dir)
+	return confineTempMount(dockerfile, "/confine-git", func(dir string) error {
+		err := os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
 		if err != nil {
-			panic(err)
-		}
-		err = os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
-		if err != nil {
-			panic(err)
+			return err
 		}
 		err = os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: ../../../etc/nsswitch.conf\n"), 0o644)
 		if err != nil {
-			panic(err)
+			return err
 		}
-		err = os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[remote \"origin\"]\n\turl = https://example.com/org/repo.git\n"), 0o644)
-		if err != nil {
-			panic(err)
-		}
-		return []string{"-v", dir + ":/confine-git:ro"}
-	}
+		return os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[remote \"origin\"]\n\turl = https://example.com/org/repo.git\n"), 0o644)
+	})
 }
 
 func confinedGitDirMount(dockerfile string) func(string) []string {
-	return func(_ string) []string {
-		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
-		err := os.RemoveAll(dir)
-		if err != nil {
-			panic(err)
-		}
+	return confineTempMount(dockerfile, "/confine-git", func(dir string) error {
 		for _, sub := range []string{"ctx", "outside"} {
-			err = os.MkdirAll(filepath.Join(dir, sub), 0o755)
+			err := os.MkdirAll(filepath.Join(dir, sub), 0o755)
 			if err != nil {
-				panic(err)
+				return err
 			}
 		}
-		err = os.WriteFile(filepath.Join(dir, "outside", "HEAD"), []byte("0123456789abcdef0123456789abcdef01234567\n"), 0o644)
+		err := os.WriteFile(filepath.Join(dir, "outside", "HEAD"), []byte("0123456789abcdef0123456789abcdef01234567\n"), 0o644)
 		if err != nil {
-			panic(err)
+			return err
 		}
-		err = os.WriteFile(filepath.Join(dir, "ctx", ".git"), []byte("gitdir: ../outside\n"), 0o644)
-		if err != nil {
-			panic(err)
-		}
-		return []string{"-v", dir + ":/confine-git:ro"}
-	}
+		return os.WriteFile(filepath.Join(dir, "ctx", ".git"), []byte("gitdir: ../outside\n"), 0o644)
+	})
 }
 
 func confinedDockerfileMount(dockerfile string) func(string) []string {
-	return func(_ string) []string {
-		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
-		err := os.RemoveAll(dir)
-		if err != nil {
-			panic(err)
-		}
-		err = os.MkdirAll(dir, 0o755)
-		if err != nil {
-			panic(err)
-		}
-		err = os.Symlink("/etc/nsswitch.conf", filepath.Join(dir, "Dockerfile"))
-		if err != nil {
-			panic(err)
-		}
-		return []string{"-v", dir + ":/confine-df:ro"}
-	}
+	return confineTempMount(dockerfile, "/confine-df", func(dir string) error {
+		return os.Symlink("/etc/nsswitch.conf", filepath.Join(dir, "Dockerfile"))
+	})
 }
 
 func confinedTraceOmitMount(dockerfile string) func(string) []string {
-	return func(_ string) []string {
-		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
-		err := os.RemoveAll(dir)
+	return confineTempMount(dockerfile, "/confine-trace-omit", func(dir string) error {
+		err := os.WriteFile(filepath.Join(dir, "a"), []byte("ok\n"), 0o644)
 		if err != nil {
-			panic(err)
-		}
-		err = os.MkdirAll(dir, 0o755)
-		if err != nil {
-			panic(err)
-		}
-		err = os.WriteFile(filepath.Join(dir, "a"), []byte("ok\n"), 0o644)
-		if err != nil {
-			panic(err)
+			return err
 		}
 		err = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\n# SECRET_DF_SENTINEL\nCOPY a /a\n"), 0o644)
 		if err != nil {
-			panic(err)
+			return err
 		}
-		err = os.WriteFile(filepath.Join(dir, ".dockerignore"), []byte("SECRET_IGNORE_SENTINEL\n"), 0o644)
-		if err != nil {
-			panic(err)
-		}
-		return []string{"-v", dir + ":/confine-trace-omit:ro"}
-	}
+		return os.WriteFile(filepath.Join(dir, ".dockerignore"), []byte("SECRET_IGNORE_SENTINEL\n"), 0o644)
+	})
 }
 
 func confinedTraceSymlinkMount(dockerfile string) func(string) []string {
-	return func(_ string) []string {
-		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
-		err := os.RemoveAll(dir)
+	return confineTempMount(dockerfile, "/confine-trace-link", func(dir string) error {
+		err := os.WriteFile(filepath.Join(dir, "a"), []byte("ok\n"), 0o644)
 		if err != nil {
-			panic(err)
-		}
-		err = os.MkdirAll(dir, 0o755)
-		if err != nil {
-			panic(err)
-		}
-		err = os.WriteFile(filepath.Join(dir, "a"), []byte("ok\n"), 0o644)
-		if err != nil {
-			panic(err)
+			return err
 		}
 		err = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\nCOPY a /a\n"), 0o644)
 		if err != nil {
-			panic(err)
+			return err
 		}
-		err = os.Symlink("/etc/nsswitch.conf", filepath.Join(dir, ".dockerignore"))
-		if err != nil {
-			panic(err)
-		}
-		return []string{"-v", dir + ":/confine-trace-link:ro"}
-	}
+		return os.Symlink("/etc/nsswitch.conf", filepath.Join(dir, ".dockerignore"))
+	})
 }
 
 func writeSymlinkContext(dir string) error {

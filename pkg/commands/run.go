@@ -150,15 +150,8 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 						return os.Chmod(m.Target, os.FileMode(0o755))
 					})
 				}
-				if m.UID != nil || m.GID != nil {
-					uid := 0
-					if m.UID != nil {
-						uid = int(*m.UID)
-					}
-					gid := 0
-					if m.GID != nil {
-						gid = int(*m.GID)
-					}
+				uid, gid, ok := mountOwner(m.UID, m.GID)
+				if ok {
 					err = os.Chown(m.Target, uid, gid)
 					if err != nil {
 						return err
@@ -253,15 +246,8 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 						defer assignIfNil(&reterr, func() error {
 							return os.Remove(target)
 						})
-						if m.UID != nil || m.GID != nil {
-							uid := 0
-							if m.UID != nil {
-								uid = int(*m.UID)
-							}
-							gid := 0
-							if m.GID != nil {
-								gid = int(*m.GID)
-							}
+						uid, gid, ok := mountOwner(m.UID, m.GID)
+						if ok {
 							err = os.Chown(target, uid, gid)
 							if err != nil {
 								return err
@@ -865,7 +851,21 @@ func assignIfNil(dst *error, fn func() error) {
 	}
 }
 
-func writeSecretConfined(target string, secretData []byte, mode os.FileMode, uidPtr, gidPtr *uint64) error {
+func mountOwner(uidPtr, gidPtr *uint64) (int, int, bool) {
+	if uidPtr == nil && gidPtr == nil {
+		return 0, 0, false
+	}
+	uid, gid := 0, 0
+	if uidPtr != nil {
+		uid = int(*uidPtr)
+	}
+	if gidPtr != nil {
+		gid = int(*gidPtr)
+	}
+	return uid, gid, true
+}
+
+func writeSecretConfined(target string, secretData []byte, mode os.FileMode, uidPtr, gidPtr *uint64) (reterr error) {
 	fi, lerr := os.Lstat(target)
 	switch {
 	case lerr == nil && util.IsSymlink(fi):
@@ -880,40 +880,28 @@ func writeSecretConfined(target string, secretData []byte, mode os.FileMode, uid
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(secretData)
-	if err != nil {
-		f.Close()
-		os.Remove(target)
-		return err
-	}
-	if uidPtr != nil || gidPtr != nil {
-		uid := 0
-		if uidPtr != nil {
-			uid = int(*uidPtr)
-		}
-		gid := 0
-		if gidPtr != nil {
-			gid = int(*gidPtr)
-		}
-		err = f.Chown(uid, gid)
-		if err != nil {
+	defer func() {
+		if reterr != nil {
 			f.Close()
 			os.Remove(target)
+		}
+	}()
+	_, err = f.Write(secretData)
+	if err != nil {
+		return err
+	}
+	uid, gid, ok := mountOwner(uidPtr, gidPtr)
+	if ok {
+		err = f.Chown(uid, gid)
+		if err != nil {
 			return err
 		}
 	}
 	err = f.Chmod(mode)
 	if err != nil {
-		f.Close()
-		os.Remove(target)
 		return err
 	}
-	err = f.Close()
-	if err != nil {
-		os.Remove(target)
-		return err
-	}
-	return nil
+	return f.Close()
 }
 
 func checkNoSymlinkOnPath(path string, checkLeaf bool) error {
@@ -929,22 +917,12 @@ func checkNoSymlinkOnPath(path string, checkLeaf bool) error {
 	if !checkLeaf {
 		limit = filepath.Dir(cleaned)
 	}
-	cur := string(filepath.Separator)
-	for part := range strings.SplitSeq(strings.TrimPrefix(limit, string(filepath.Separator)), string(filepath.Separator)) {
-		if part == "" || part == "." {
-			continue
-		}
-		cur = filepath.Join(cur, part)
-		fi, err := os.Lstat(cur)
-		if os.IsNotExist(err) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("stat mount target component %s: %w", cur, err)
-		}
-		if util.IsSymlink(fi) {
-			return fmt.Errorf("mount target %s traverses symlink at %s", path, cur)
-		}
+	link, err := util.SymlinkOnPath(string(filepath.Separator), strings.TrimPrefix(limit, string(filepath.Separator)))
+	if err != nil {
+		return fmt.Errorf("checking mount target %s: %w", path, err)
+	}
+	if link != "" {
+		return fmt.Errorf("mount target %s traverses symlink at %s", path, link)
 	}
 	return nil
 }

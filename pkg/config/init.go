@@ -96,16 +96,9 @@ var TiniExec = KanikoDir + "/tini"
 
 var MountInfoPath string
 
-var onKanikoDirChange []func(oldDir, newDir string)
-
-func OnKanikoDirChange(fn func(oldDir, newDir string)) {
-	onKanikoDirChange = append(onKanikoDirChange, fn)
-}
-
-func SetKanikoDir(dir string) {
-	dir = filepath.Clean(dir)
+func SetKanikoDir(dir string) string {
 	oldDir := KanikoDir
-	KanikoDir = dir
+	KanikoDir = filepath.Clean(dir)
 	DockerfilePath = KanikoDir + "/Dockerfile"
 	BuildContextDir = KanikoDir + "/buildcontext/"
 	KanikoBuildContextsDir = KanikoDir + "/buildcontexts/"
@@ -118,9 +111,7 @@ func SetKanikoDir(dir string) {
 	DockerConfigDir = KanikoDir + "/.docker/"
 	KanikoSecretsDir = KanikoDir + "/secrets/"
 	TiniExec = KanikoDir + "/tini"
-	for _, fn := range onKanikoDirChange {
-		fn(oldDir, dir)
-	}
+	return oldDir
 }
 
 func init() {
