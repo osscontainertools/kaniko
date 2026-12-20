@@ -134,6 +134,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			if err != nil {
 				return err
 			}
+			intoDir := util.IsDestDir(dest)
 			download := urlDest
 			if unpackRemote {
 				download = filepath.Join(staging, filepath.Base(urlDest))
@@ -148,6 +149,11 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 					return fmt.Errorf("resolving dest symlink: %w", err)
 				}
 				download = urlDest
+			}
+			if !unpackRemote && kConfig.FF.ConfineCopyDest {
+				if err := util.ConfineDest(urlDest, intoDir); err != nil {
+					return err
+				}
 			}
 			logrus.Infof("Adding remote URL %s to %s", src, urlDest)
 			var dirPerm []os.FileMode
@@ -188,6 +194,11 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 						return fmt.Errorf("materializing link destination: %w", err)
 					}
 				}
+				if kConfig.FF.ConfineCopyDest {
+					if err := util.CheckDest(tarDest); err != nil {
+						return err
+					}
+				}
 				if chownOwner != nil {
 					_, err := os.Stat(tarDest)
 					if os.IsNotExist(err) {
@@ -213,6 +224,11 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 					err = materializeLinkDest(urlDest)
 					if err != nil {
 						return fmt.Errorf("materializing link destination: %w", err)
+					}
+				}
+				if kConfig.FF.ConfineCopyDest {
+					if err := util.ConfineDest(urlDest, true); err != nil {
+						return err
 					}
 				}
 				parent := filepath.Dir(urlDest)
@@ -252,6 +268,11 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				err = materializeLinkDest(tarDest)
 				if err != nil {
 					return fmt.Errorf("materializing link destination: %w", err)
+				}
+			}
+			if kConfig.FF.ConfineCopyDest {
+				if err := util.CheckDest(tarDest); err != nil {
+					return err
 				}
 			}
 			if chownOwner != nil {

@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+
+# mz1764: on v1.29.3 ADD extracts a local archive through a symlinked destination into the kaniko directory.
+RUN mkdir -p /kaniko/planted && ln -s /kaniko/planted /app
+ADD context/mz1122.tar.gz /app/

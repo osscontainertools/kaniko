@@ -123,6 +123,38 @@ func CheckSource(src string, context FileContext) error {
 	return fmt.Errorf("source %s resolves to %s in the kaniko directory", src, resolved)
 }
 
+// A write follows every symlink on the way, a dangling last one included.
+func CheckDest(dest string) error {
+	resolved, err := containedJoin("/", filepath.Clean(dest))
+	if err != nil {
+		return err
+	}
+	if hasCleanedFilepathPrefix(resolved, filepath.Clean(config.KanikoDir), false) {
+		return fmt.Errorf("destination %s resolves to %s in the kaniko directory", dest, resolved)
+	}
+	return nil
+}
+
+// A file placed into a directory replaces a symlink in its place, a destination that names the file is written through.
+func ConfineDest(dest string, intoDir bool) error {
+	if !intoDir {
+		return CheckDest(dest)
+	}
+	if err := CheckDest(filepath.Dir(dest)); err != nil {
+		return err
+	}
+	fi, err := os.Lstat(dest)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return err
+	case IsSymlink(fi):
+		return os.Remove(dest)
+	}
+	return nil
+}
+
 type ExtractFunction func(string, *tar.Header, string, io.Reader) error
 
 type FSConfig struct {
@@ -1052,6 +1084,12 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			logrus.Debugf("Skipping copy for ignored path: %s", destPath)
 			continue
 		}
+		if fi.IsDir() && !skipIgnoreList && config.FF.ConfineCopyDest {
+			// MkdirAll replaces a symlink at destPath but follows those above it
+			if err := CheckDest(filepath.Dir(destPath)); err != nil {
+				return nil, err
+			}
+		}
 		if file == "." && fi.IsDir() {
 			logrus.Tracef("Creating directory %s", destPath)
 
@@ -1094,6 +1132,11 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			if config.FF.CopyChmodOnImplicitDirs {
 				dirPerm = append(dirPerm, chmod.Apply(0o755))
 			}
+			if !skipIgnoreList && config.FF.ConfineCopyDest {
+				if err := CheckDest(filepath.Dir(destPath)); err != nil {
+					return nil, err
+				}
+			}
 			if err := createParentDirectory(destPath, &linkOwner, dirPerm...); err != nil {
 				return nil, err
 			}
@@ -1114,7 +1157,7 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			continue
 		} else {
 			// ... Else, we want to copy over a file
-			exclude, err := copyFile(fullPath, destPath, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList)
+			exclude, err := copyFile(fullPath, destPath, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList, true)
 			if err != nil {
 				return nil, err
 			}
@@ -1151,6 +1194,11 @@ func CreateFifo(src, dest string, fi os.FileInfo, context FileContext, owner *Ow
 	if src == dest {
 		// Recreating the fifo in place would drop it and take its readers with it.
 		return false, nil
+	}
+	if !skipIgnoreList && config.FF.ConfineCopyDest {
+		if err := CheckDest(filepath.Dir(dest)); err != nil {
+			return false, err
+		}
 	}
 	fifoOwner := DetermineTargetFileOwnership(fi, owner)
 	var dirPerm []os.FileMode
@@ -1273,6 +1321,11 @@ func copySymlink(src, dest string, fi os.FileInfo, context FileContext, owner *O
 	if !config.FF.CopySymlinkOwner {
 		owner = nil
 	}
+	if !skipIgnoreList && config.FF.ConfineCopyDest {
+		if err := CheckDest(filepath.Dir(dest)); err != nil {
+			return false, err
+		}
+	}
 	if FilepathExists(dest) {
 		if err := os.RemoveAll(dest); err != nil {
 			return false, err
@@ -1298,17 +1351,17 @@ func copySymlink(src, dest string, fi os.FileInfo, context FileContext, owner *O
 
 // CopyFile copies the file at src to dest. fi is the Lstat of src, so a symlink
 // handed here would be written with its own mode and times rather than its target's.
-func CopyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool) (bool, error) {
+func CopyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, intoDir bool) (bool, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
 			return false, err
 		}
 	}
-	return copyFile(src, dest, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList)
+	return copyFile(src, dest, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList, intoDir)
 }
 
-func copyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool) (bool, error) {
+func copyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, intoDir bool) (bool, error) {
 	if context.ExcludesFile(src) {
 		logrus.Debugf("%s found in .dockerignore, ignoring", src)
 		return true, nil
@@ -1324,6 +1377,11 @@ func copyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owne
 		// We have to make sure we do this so we don't overwrite our own file.
 		// See iusse #904 for an example.
 		return false, nil
+	}
+	if !skipIgnoreList && config.FF.ConfineCopyDest {
+		if err := ConfineDest(dest, intoDir); err != nil {
+			return false, err
+		}
 	}
 	logrus.Debugf("Copying file %s to %s", src, dest)
 	srcFile, err := FSys.Open(src)

@@ -134,6 +134,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 
 		var destPath string
 		excludePrefix := ""
+		intoDir := true
 		if kConfig.FF.CopyParents && c.cmd.Parents {
 			destPath = filepath.Join(dest, kept[i])
 			if !filepath.IsAbs(dest) {
@@ -145,6 +146,11 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			if err != nil {
 				return fmt.Errorf("find destination path: %w", err)
 			}
+			named := dest
+			if !filepath.IsAbs(named) {
+				named = filepath.Join(cwd, named)
+			}
+			intoDir = filepath.Clean(destPath) != filepath.Clean(named)
 		}
 
 		if kConfig.FF.CopyLink && c.cmd.Link {
@@ -203,7 +209,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			continue
 		} else {
 			// ... Else, we want to copy over a file
-			exclude, err := util.CopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false)
+			exclude, err := util.CopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false, intoDir)
 			if err != nil {
 				return fmt.Errorf("copying file: %w", err)
 			}
@@ -230,6 +236,15 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			logrus.Info("Writes to the kaniko directory are blocked to prevent overwriting the executor.")
 			logrus.Info("To copy files there, relocate kaniko with KANIKO_DIR: https://github.com/osscontainertools/kaniko#bootstrapping-kaniko")
 			return nil
+		}
+		if kConfig.FF.ConfineCopyDest {
+			named := dest
+			if !filepath.IsAbs(named) {
+				named = filepath.Join(cwd, named)
+			}
+			if err := util.ConfineDest(destPath, filepath.Clean(destPath) != filepath.Clean(named)); err != nil {
+				return err
+			}
 		}
 
 		data := src.Data
