@@ -244,6 +244,11 @@ If you don't specify a prefix, kaniko will assume a local directory. For
 example, to use a GCS bucket called `kaniko-bucket`, you would pass in
 `--context=gs://kaniko-bucket/path/to/context.tar.gz`.
 
+A local context below the working directory cannot be reached through a
+symlink, and one elsewhere cannot be a symlink itself. Pass the directory the
+link points to instead; see
+[`FF_KANIKO_CONFINE_CONTEXT_ROOT`](docs/feature-flags.md#flag-ff_kaniko_confine_context_root).
+
 ### Using Azure Blob Storage
 
 If you are using Azure Blob Storage for context file, you will need to pass

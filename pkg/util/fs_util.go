@@ -113,11 +113,9 @@ func CheckSource(src string, context FileContext) error {
 	if !hasCleanedFilepathPrefix(resolved, filepath.Clean(config.KanikoDir), false) {
 		return nil
 	}
-	if context.Root != "" {
-		root, err := filepath.EvalSymlinks(context.Root)
-		if err == nil && hasCleanedFilepathPrefix(resolved, root, false) {
-			return nil
-		}
+	// Compared unresolved: a root that is a symlink into the kaniko directory does not vouch for it.
+	if context.Root != "" && hasCleanedFilepathPrefix(resolved, filepath.Clean(context.Root), false) {
+		return nil
 	}
 	if context.AllowedPath != "" && HasFilepathPrefix(resolved, context.AllowedPath, false) {
 		return nil

@@ -1,0 +1,3 @@
+# mz1760: --context-sub-path is a symlink to a directory outside the dir:// context.
+FROM scratch
+COPY config /etc/service/config

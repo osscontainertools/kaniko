@@ -1,0 +1,3 @@
+# mz1760: the context is a dangling symlink below the working directory.
+FROM scratch
+COPY config.json /copied

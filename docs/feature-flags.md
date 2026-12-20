@@ -184,6 +184,13 @@ When `WORKDIR` creates a directory whose parents do not exist yet, kaniko create
 Set this flag to `true` to chown every implicitly created directory to the active user, matching buildkit. Defaults to `false`.
 Currently no plans to activate.
 
+## Flag `FF_KANIKO_CONFINE_CONTEXT_ROOT`
+
+A local build context that is a symlink is followed, and so is a symlink on `--context-sub-path`. When the context is part of a checkout, a merge request can replace the directory with a symlink, for example `services/api -> ../.git` or `services/api -> /kaniko/.docker`, and a `COPY config /etc/` of a Dockerfile that is not part of the context copies a file of that directory into the image.
+Set this flag to `true` to fail the build instead: the path of a local context below the working directory cannot contain a symlink, a local context elsewhere cannot be a symlink itself, and `--context-sub-path` cannot contain a symlink or escape the context directory. Name the directory the symlink points to instead.
+Defaults to `true`.
+Will be deprecated in `v1.31.0`.
+
 ## Flag `FF_KANIKO_CONFINE_COPY_SOURCE`
 
 A `COPY` or `ADD` source that points into the kaniko directory, for example `COPY ../kaniko/.docker/config.json /` or `COPY --from=<stage> /kaniko/executor /`, copies kaniko's own files into the image.

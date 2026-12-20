@@ -127,6 +127,10 @@ Set a sub path within the given `--context`.
 Its particularly useful when your context is, for example, a git repository, and
 you want to build one of its subfolders instead of the root folder.
 
+The sub path cannot contain a symlink or escape the context directory: a context
+is not trusted to choose another directory than the one that is named (see
+`FF_KANIKO_CONFINE_CONTEXT_ROOT`).
+
 ## Flag `--credential-helpers`
 
 Use these credential helpers automatically, select from (env, google, ecr, acr, gitlab). Set it repeatedly for multiple helpers, defaults to all, set it to empty string to deactivate.

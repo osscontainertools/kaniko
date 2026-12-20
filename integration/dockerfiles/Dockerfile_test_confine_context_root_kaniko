@@ -1,0 +1,4 @@
+# mz1760: the context is a symlink to the kaniko directory. With FF_KANIKO_CONFINE_CONTEXT_ROOT=0
+# the build still fails, because FF_KANIKO_CONFINE_COPY_SOURCE refuses the source.
+FROM scratch
+COPY executor /copied
