@@ -996,9 +996,11 @@ var expectedWarnings = map[string]string{
 	// The buildkit linter warns on every MAINTAINER instruction.
 	"Dockerfile_test_maintainer": "Maintainer instruction is deprecated in favor of using label",
 	// 1599: a fifo COPY into /kaniko must warn and be skipped like any other file.
-	"Dockerfile_test_issue_1599_2": "Skipping copy targeting kaniko directory",
-	"Dockerfile_test_issue_cg533":  "Skipping hardlink probe",
-	"Dockerfile_test_digest_retry": "Retrying operation",
+	"Dockerfile_test_issue_1599_2":                 "Skipping copy targeting kaniko directory",
+	"Dockerfile_test_issue_cg533":                  "Skipping hardlink probe",
+	"Dockerfile_test_digest_retry":                 "Retrying operation",
+	"Dockerfile_test_mounted_symlink_kaniko":       "which leads into an ignored path",
+	"Dockerfile_test_mounted_symlink_below_target": "which leads into an ignored path",
 }
 
 func checkNoWarnings(dockerfile string, out []byte) error {
@@ -1652,6 +1654,10 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 	},
 	"Dockerfile_test_mounted_symlink_kaniko": func(ctx string) []string {
 		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/lib.so:ro"}
+	},
+	"Dockerfile_test_mounted_symlink_below_target": func(ctx string) []string {
+		lib := filepath.Join(ctx, "testdata/Dockerfile.trivial")
+		return []string{"-v", lib + ":/data/sub/a/lib.so:ro", "-v", lib + ":/e/sub/a/lib.so:ro"}
 	},
 	"Dockerfile_test_issue_mz1702": func(ctx string) []string {
 		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/lib.so:ro"}

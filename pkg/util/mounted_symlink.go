@@ -19,8 +19,10 @@ package util
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	securejoin "github.com/cyphar/filepath-securejoin"
@@ -44,7 +46,33 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("cannot restore symlink %s -> %s: %w", path, linkname, err)
 	}
-	if target == path || CheckCleanedPathAgainstIgnoreList(target) {
+	if target == path {
+		return false, nil
+	}
+	protected := false
+	err = fs.WalkDir(FSys, path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		moved := target + strings.TrimPrefix(p, path)
+		resolved, err := containedJoin(dest, strings.TrimPrefix(moved, dest))
+		if err != nil {
+			return err
+		}
+		if CheckCleanedPathAgainstIgnoreList(resolved) {
+			protected = true
+			return filepath.SkipAll
+		}
+		if d.IsDir() && CheckCleanedPathAgainstIgnoreList(p) {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if protected {
+		logrus.Warnf("Not moving the mounts under %s to %s, which leads into an ignored path", path, target)
 		return false, nil
 	}
 	logrus.Debugf("Moving the mounts under %s to %s, %s is the name the base image ships as a symlink", path, target, path)
