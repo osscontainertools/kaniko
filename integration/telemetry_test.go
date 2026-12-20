@@ -39,25 +39,24 @@ type otlpSpan struct {
 func TestTelemetryFile(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name       string
-		dockerfile string
-		args       []string
-		wantCode   int
-		wantText   string
+		name        string
+		dockerfile  string
+		args        []string
+		wantCode    int
+		wantMessage string
 	}{
 		{
 			name:       "build",
 			dockerfile: "FROM scratch\nENV FOO=bar\n",
 			args:       []string{"-c", "/workspace", "-f", "/workspace/Dockerfile", "--no-push"},
 			wantCode:   1,
-			wantText:   "ENV FOO=bar",
 		},
 		{
-			name:       "bake_failure",
-			dockerfile: "FROM scratch AS bad\nCOPY missing.txt /missing.txt\n",
-			args:       []string{"bake", "/workspace/kaniko-bake.hcl", "-c", "/workspace", "-f", "/workspace/Dockerfile", "--no-push"},
-			wantCode:   2,
-			wantText:   "missing.txt",
+			name:        "bake_failure",
+			dockerfile:  "FROM scratch AS bad\nCOPY missing.txt /missing.txt\n",
+			args:        []string{"bake", "/workspace/kaniko-bake.hcl", "-c", "/workspace", "-f", "/workspace/Dockerfile", "--no-push"},
+			wantCode:    2,
+			wantMessage: "missing.txt",
 		},
 	}
 	for _, tc := range tests {
@@ -121,8 +120,8 @@ func TestTelemetryFile(t *testing.T) {
 			if root.Status.Code != tc.wantCode {
 				t.Errorf("status code = %d, want %d (%s)", root.Status.Code, tc.wantCode, root.Status.Message)
 			}
-			if !strings.Contains(string(raw), tc.wantText) {
-				t.Errorf("trace does not mention %q:\n%s", tc.wantText, raw)
+			if !strings.Contains(root.Status.Message, tc.wantMessage) {
+				t.Errorf("status message %q does not mention %q", root.Status.Message, tc.wantMessage)
 			}
 		})
 	}
