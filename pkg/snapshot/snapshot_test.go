@@ -188,6 +188,9 @@ func TestSnapshotFSChangePermissions(t *testing.T) {
 }
 
 func TestSnapshotFSReplaceDirWithLink(t *testing.T) {
+	previous := config.FF.SnapshotSkipLinkTargets
+	config.FF.SnapshotSkipLinkTargets = false
+	t.Cleanup(func() { config.FF.SnapshotSkipLinkTargets = previous })
 	testDir, snapshotter, cleanup, err := setUpTest(t)
 	defer cleanup()
 	if err != nil {
