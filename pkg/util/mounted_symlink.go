@@ -73,7 +73,7 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 		return false, err
 	}
 	if protected {
-		logrus.Debugf("Not moving the mounts under %s to %s, which leads into an ignored path", path, target)
+		logrus.Warnf("Not moving the mounts under %s to %s, which leads into an ignored path", path, target)
 		return false, nil
 	}
 	logrus.Debugf("Moving the mounts under %s to %s, %s is the name the base image ships as a symlink", path, target, path)
