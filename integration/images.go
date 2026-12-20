@@ -205,6 +205,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_cg574":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz1702":                {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_mz1178_3":              {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz1133_2":              {"FF_KANIKO_COPY_AS_ROOT=0"},
 	"Dockerfile_test_issue_mz881":                 {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 	"Dockerfile_test_confine_context_root_kaniko": {"FF_KANIKO_CONFINE_CONTEXT_ROOT=0"},
@@ -515,6 +516,7 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz1133_2": 1,
 	"Dockerfile_test_issue_mz1178_1": 1,
 	"Dockerfile_test_issue_mz1178_2": 1,
+	"Dockerfile_test_issue_mz1178_3": 1,
 
 	"Dockerfile_test_issue_mz1230_no_index":            1,
 	"Dockerfile_test_issue_mz1230_no_push_tar":         1,
@@ -560,6 +562,7 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1133_2":                   "--link needs a numeric USER or --chown",
 	"Dockerfile_test_issue_mz1178_1":                   "cannot remove /etc: contains an ignored path",
 	"Dockerfile_test_issue_mz1178_2":                   "cannot remove /proc: path is ignored",
+	"Dockerfile_test_issue_mz1178_3":                   "cannot remove /data/vol: contains an ignored path",
 	"Dockerfile_test_issue_mz1230_no_index":            "--index-file requires --provenance",
 	"Dockerfile_test_issue_mz1230_no_push_tar":         "--provenance with --no-push stores the attestation only in --oci-layout-path",
 	"Dockerfile_test_issue_mz1230_tar_no_index":        "--tar-path with --provenance requires --index-file",

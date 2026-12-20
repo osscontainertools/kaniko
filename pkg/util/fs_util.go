@@ -291,7 +291,7 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []st
 				logrus.Tracef("Not deleting %s, as it's ignored", path)
 				continue
 			}
-			if ChildDirInIgnoreList(path) {
+			if childDirInIgnoreList(path) {
 				logrus.Tracef("Not deleting %s, as it contains a ignored path", path)
 				continue
 			}
@@ -348,7 +348,7 @@ func DeleteFilesystem() error {
 			logrus.Debugf("Not deleting %s, as it's ignored", path)
 			return nil
 		}
-		if ChildDirInIgnoreList(path) {
+		if childDirInIgnoreList(path) {
 			logrus.Debugf("Not deleting %s, as it contains a ignored path", path)
 			return nil
 		}
@@ -367,8 +367,8 @@ func isExist(path string) bool {
 	return false
 }
 
-// ChildDirInIgnoreList returns true if there is a child file or directory of the path in the ignorelist
-func ChildDirInIgnoreList(path string) bool {
+// childDirInIgnoreList returns true if there is a child file or directory of the path in the ignorelist
+func childDirInIgnoreList(path string) bool {
 	for _, d := range ignorelist {
 		if HasFilepathPrefix(d.Path, path, d.PrefixMatchOnly) {
 			return true
@@ -377,8 +377,18 @@ func ChildDirInIgnoreList(path string) bool {
 	return false
 }
 
+// ContainsIgnoredPath also holds for a volume's own directory, whose contents are ignored.
+func ContainsIgnoredPath(path string) bool {
+	for _, d := range ignorelist {
+		if HasFilepathPrefix(d.Path, path, false) {
+			return true
+		}
+	}
+	return false
+}
+
 func removeAllSkipIgnored(path string) (skip bool, err error) {
-	if !ChildDirInIgnoreList(path) {
+	if !childDirInIgnoreList(path) {
 		return false, os.RemoveAll(path)
 	}
 	logrus.Debugf("Not removing %s, as it contains an ignored path", path)
@@ -395,7 +405,7 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 			}
 			return nil
 		}
-		if ChildDirInIgnoreList(p) {
+		if childDirInIgnoreList(p) {
 			return nil
 		}
 		rmErr := os.RemoveAll(p)
@@ -1161,7 +1171,7 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 				case err != nil:
 					return nil, err
 				default:
-					if ChildDirInIgnoreList(destPath) {
+					if ContainsIgnoredPath(destPath) {
 						return nil, fmt.Errorf("cannot remove %s: contains an ignored path", destPath)
 					}
 					err = os.RemoveAll(destPath)
@@ -1193,7 +1203,7 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 				case err != nil:
 					return nil, err
 				case fiDest.IsDir() || !fiDest.Mode().IsRegular():
-					if ChildDirInIgnoreList(destPath) {
+					if ContainsIgnoredPath(destPath) {
 						return nil, fmt.Errorf("cannot remove %s: contains an ignored path", destPath)
 					}
 					err = os.RemoveAll(destPath)

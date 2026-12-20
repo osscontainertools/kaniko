@@ -527,7 +527,7 @@ func materializeLinkDest(destPath string, isDir bool) error {
 				if util.CheckIgnoreList(p) {
 					return fmt.Errorf("cannot remove %s: path is ignored", p)
 				}
-				if util.ChildDirInIgnoreList(p) {
+				if util.ContainsIgnoredPath(p) {
 					return fmt.Errorf("cannot remove %s: contains an ignored path", p)
 				}
 				logrus.Debugf("Removing %s for a --link copy", p)
