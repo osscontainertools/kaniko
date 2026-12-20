@@ -279,6 +279,7 @@ Each novel finding writes an artifact directory: the seed, the minimal Dockerfil
 - Corpus session: `go test ./integration -fuzz=FuzzDockerfile`.
 - Aimed at the swap: `FUZZ_SYMLINK_BASE_ONLY=1` draws every case from the symlink base, so a campaign spends all of its cases on mounted paths instead of a third of them.
 - Aimed at the docker oracle: `FUZZ_NOCACHE=1` drops the cache oracle, which is two of the four builds a case makes, so more cases per minute reach a docker comparison.
+- `TestFuzz` mirrors its base images with `crane` and mints the OCI base with `skopeo`, so both must be on `PATH`: `go install github.com/google/go-containerregistry/cmd/crane@$(go list -m -f '{{.Version}}' github.com/google/go-containerregistry)` and `sudo apt-get install skopeo`.
 - Rootful docker: campaigns compare against a rootful daemon (see Known issues). An agent does not start one itself. Before the campaign it asks the user to start it and grant access to the socket:
   ```bash
   sudo systemctl start docker.socket docker.service
