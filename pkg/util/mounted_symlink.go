@@ -49,7 +49,6 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 	if target == path {
 		return false, nil
 	}
-	// childDirInIgnoreList misses / unless FF_KANIKO_LITERAL_PATH_PREFIX is set
 	protected := false
 	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -60,7 +59,7 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 		if err != nil {
 			return err
 		}
-		if resolved == "/" || CheckCleanedPathAgainstIgnoreList(resolved) || childDirInIgnoreList(resolved) {
+		if CheckCleanedPathAgainstIgnoreList(resolved) {
 			protected = true
 			return filepath.SkipAll
 		}
