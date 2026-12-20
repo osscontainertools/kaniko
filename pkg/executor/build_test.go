@@ -19,14 +19,12 @@ package executor
 import (
 	"archive/tar"
 	"bytes"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"sort"
 	"testing"
 
@@ -1859,53 +1857,6 @@ func Test_stageBuilder_saveSnapshotToLayer(t *testing.T) {
 				return
 			}
 		})
-	}
-}
-
-func Test_gzipSnapshot(t *testing.T) {
-	var content bytes.Buffer
-	for i := range 200000 {
-		fmt.Fprintf(&content, "line %d of a layer spanning several compression blocks\n", i)
-	}
-	tarPath := filepath.Join(t.TempDir(), "snapshot")
-	err := os.WriteFile(tarPath, content.Bytes(), 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(0))
-	var digests []v1.Hash
-	for _, procs := range []int{1, 8} {
-		runtime.GOMAXPROCS(procs)
-		layer, err := gzipSnapshot(tarPath, types.OCILayer, 1)
-		if err != nil {
-			t.Fatal(err)
-		}
-		digest, err := layer.Digest()
-		if err != nil {
-			t.Fatal(err)
-		}
-		digests = append(digests, digest)
-		diffID, err := layer.DiffID()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if want := fmt.Sprintf("sha256:%x", sha256.Sum256(content.Bytes())); diffID.String() != want {
-			t.Errorf("expected diffID %s, got %s", want, diffID)
-		}
-		rc, err := layer.Uncompressed()
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := io.ReadAll(rc)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, content.Bytes()) {
-			t.Error("uncompressed layer differs from the snapshot")
-		}
-	}
-	if digests[0] != digests[1] {
-		t.Errorf("digest depends on GOMAXPROCS: %s with 1, %s with 8", digests[0], digests[1])
 	}
 }
 

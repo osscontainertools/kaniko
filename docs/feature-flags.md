@@ -486,7 +486,7 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_PARALLEL_GZIP`
 
 kaniko gzip-compresses each new layer on a single thread, which is slow for large layers.
-Set this flag to `true` to compress them on all cores and keep the compressed layer on disk instead of in memory. Layer digests differ from those without the flag.
+Set this flag to `true` to compress them on all cores. Layer digests differ from those without the flag.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

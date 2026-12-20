@@ -1230,7 +1230,7 @@ func saveSnapshotToImage(image v1.Image, createdBy string, tarPath string, opts 
 	return saveLayerToImage(image, layer, createdBy, opts)
 }
 
-// storedLayer serves a compressed blob on disk under a descriptor computed when it was written
+// storedLayer serves a blob copied to disk byte for byte, under the descriptor of the layer it was copied from
 type storedLayer struct {
 	path      string
 	digest    v1.Hash
@@ -1302,7 +1302,7 @@ func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *c
 			level = opts.CompressionLevel
 		}
 		t := timing.Start("Compressing layer")
-		layer, err := gzipSnapshot(tarPath, mediaType, level)
+		layer, err := gzipSnapshot(tarPath, mediaType, level, opts.CompressedCaching && reread, reread)
 		t.End()
 		return layer, err
 	}
@@ -1323,39 +1323,77 @@ func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *c
 	return layer, err
 }
 
-func gzipSnapshot(tarPath string, mediaType types.MediaType, level int) (v1.Layer, error) {
-	in, err := os.Open(tarPath)
+type pgzipLayer struct {
+	tarPath   string
+	level     int
+	reread    bool
+	cached    []byte
+	digest    v1.Hash
+	diffID    v1.Hash
+	size      int64
+	mediaType types.MediaType
+}
+
+func (l *pgzipLayer) Digest() (v1.Hash, error)             { return l.digest, nil }
+func (l *pgzipLayer) DiffID() (v1.Hash, error)             { return l.diffID, nil }
+func (l *pgzipLayer) Size() (int64, error)                 { return l.size, nil }
+func (l *pgzipLayer) MediaType() (types.MediaType, error)  { return l.mediaType, nil }
+func (l *pgzipLayer) Uncompressed() (io.ReadCloser, error) { return os.Open(l.tarPath) }
+
+func (l *pgzipLayer) Compressed() (io.ReadCloser, error) {
+	if l.cached != nil {
+		return io.NopCloser(bytes.NewReader(l.cached)), nil
+	}
+	assert.Assert("executor.snapshot.no-reread", l.reread, "snapshot layer read again, its stage was planned not to read it")
+	pr, pw := io.Pipe()
+	go func() {
+		pw.CloseWithError(l.compress(pw, io.Discard))
+	}()
+	return pr, nil
+}
+
+func (l *pgzipLayer) compress(compressed io.Writer, uncompressed io.Writer) error {
+	in, err := os.Open(l.tarPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer in.Close()
-	out, err := os.CreateTemp(filepath.Dir(tarPath), "")
+	zw, err := pgzip.NewWriterLevel(compressed, l.level)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	_, err = io.Copy(zw, io.TeeReader(in, uncompressed))
+	return errors.Join(err, zw.Close())
+}
+
+type byteCounter int64
+
+func (c *byteCounter) Write(p []byte) (int, error) {
+	*c += byteCounter(len(p))
+	return len(p), nil
+}
+
+func gzipSnapshot(tarPath string, mediaType types.MediaType, level int, cache bool, reread bool) (v1.Layer, error) {
+	l := &pgzipLayer{tarPath: tarPath, level: level, reread: reread, mediaType: mediaType}
 	diffID := sha256.New()
 	digest := sha256.New()
-	zw, err := pgzip.NewWriterLevel(io.MultiWriter(out, digest), level)
-	if err != nil {
-		return nil, errors.Join(err, out.Close())
+	var size byteCounter
+	var buf bytes.Buffer
+	compressed := io.MultiWriter(digest, &size)
+	if cache {
+		compressed = io.MultiWriter(digest, &size, &buf)
 	}
-	_, err = io.Copy(zw, io.TeeReader(in, diffID))
-	err = errors.Join(err, zw.Close())
-	if err != nil {
-		return nil, errors.Join(err, out.Close())
-	}
-	fi, err := out.Stat()
-	err = errors.Join(err, out.Close())
+	err := l.compress(compressed, diffID)
 	if err != nil {
 		return nil, err
 	}
-	return partial.CompressedToLayer(&storedLayer{
-		path:      out.Name(),
-		digest:    v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(digest.Sum(nil))},
-		diffID:    v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(diffID.Sum(nil))},
-		size:      fi.Size(),
-		mediaType: mediaType,
-	})
+	if cache {
+		l.cached = buf.Bytes()
+	}
+	l.digest = v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(digest.Sum(nil))}
+	l.diffID = v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(diffID.Sum(nil))}
+	l.size = int64(size)
+	return l, nil
 }
 
 func getLayerOptionsForImage(imageMediaType types.MediaType, opts *config.KanikoOptions) []tarball.LayerOption {
