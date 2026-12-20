@@ -1817,7 +1817,7 @@ func CopyOwnership(src string, destDir string, root string) error {
 		}
 		destPath := filepath.Join(destDir, relPath)
 
-		if CheckCleanedPathAgainstIgnoreList(src) && CheckCleanedPathAgainstIgnoreList(destPath) {
+		if !savingRoot && CheckCleanedPathAgainstIgnoreList(src) && CheckCleanedPathAgainstIgnoreList(destPath) {
 			if !isExist(destPath) {
 				logrus.Debugf("Path %s ignored, but not exists", destPath)
 				return nil
@@ -1828,7 +1828,7 @@ func CopyOwnership(src string, destDir string, root string) error {
 			logrus.Debugf("Not copying ownership for %s, as it's ignored", destPath)
 			return nil
 		}
-		if CheckIgnoreList(destDir) && CheckCleanedPathAgainstIgnoreList(path) {
+		if !savingRoot && CheckIgnoreList(destDir) && CheckCleanedPathAgainstIgnoreList(path) {
 			if !isExist(path) {
 				logrus.Debugf("Path %s ignored, but not exists", path)
 				return nil
