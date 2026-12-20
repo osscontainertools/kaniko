@@ -22,6 +22,7 @@ FF_KANIKO_COPY_KEEP_DEST_OWNER=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_COPY_PARENTS=true
 FF_KANIKO_COPY_SUBDIR_MODE=true
+FF_KANIKO_COPY_SYMLINK_OWNER=true
 FF_KANIKO_DEFER_CACHE_PUSH=true
 FF_KANIKO_DOCKERFILE_UNSET=true
 FF_KANIKO_ENV_OVERRIDE_ARG=true
@@ -265,6 +266,12 @@ Will be deprecated in `v1.30.0`.
 ## Flag `FF_KANIKO_COPY_SUBDIR_MODE`
 
 When a directory COPY lands on a subdirectory that already exists, kaniko keeps its old mode. Set this flag to `true` to give it the mode of the source subdirectory. Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_COPY_SYMLINK_OWNER`
+
+`COPY` and `ADD` leave symlinks owned by root, even with `--chown`.
+Set this flag to `true` to give them the same owner as regular files. Without `--chown`, symlinks from the build context then belong to the current user, set `FF_KANIKO_COPY_AS_ROOT=true` to keep them owned by root. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_CROSS_REPO_MOUNT`

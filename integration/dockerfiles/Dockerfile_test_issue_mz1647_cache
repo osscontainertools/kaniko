@@ -1,0 +1,9 @@
+# mz1647: a cached COPY --chown restores symlinks owned by root.
+# Breaks on main@78e529f67 with FF_KANIKO_COPY_SYMLINK_OWNER=1.
+# The uncached RUN checks the owner after the cached COPY is replayed.
+FROM busybox AS s
+RUN mkdir /st && echo a > /st/a && ln -s a /st/l
+
+FROM busybox
+COPY --chown=1234:1234 --from=s /st /st/
+RUN test "$(stat -c %u:%g /st/l)" = 1234:1234

@@ -53,6 +53,7 @@ type FeatureFlags struct {
 	CopyParents                    bool
 	CopySkipSpecialFiles           bool
 	CopySubdirMode                 bool
+	CopySymlinkOwner               bool
 	CrossRepoMount                 bool
 	DeferCachePush                 bool
 	DeprecateLayerlessCacheEntries bool
@@ -195,6 +196,7 @@ func InitFeatureFlags() {
 		CopyParents:                    featureFlag("FF_KANIKO_COPY_PARENTS", false),
 		CopySkipSpecialFiles:           featureFlag("FF_KANIKO_COPY_SKIP_SPECIAL_FILES", true),
 		CopySubdirMode:                 featureFlag("FF_KANIKO_COPY_SUBDIR_MODE", false),
+		CopySymlinkOwner:               featureFlag("FF_KANIKO_COPY_SYMLINK_OWNER", false),
 		CrossRepoMount:                 featureFlag("FF_KANIKO_CROSS_REPO_MOUNT", true),
 		DeferCachePush:                 featureFlag("FF_KANIKO_DEFER_CACHE_PUSH", false),
 		DeprecateLayerlessCacheEntries: featureFlag("FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES", true),

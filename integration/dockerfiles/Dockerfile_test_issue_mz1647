@@ -1,0 +1,12 @@
+# mz1647: COPY leaves symlinks owned by root, even with --chown.
+# Breaks on v1.29.3 and earlier.
+# Without --chown a symlink keeps its owner from the source stage,
+# but the directories created for it belong to root.
+FROM busybox AS s
+RUN mkdir /st && echo a > /st/a && ln -s a /st/l && chown -h 1234:1234 /st/l
+
+FROM busybox
+COPY --chown=65534:65534 --from=s /st /chown/
+COPY --chown=65534:65534 --from=s /st/l /chown-single/dir/l
+COPY --from=s /st /plain/
+COPY --from=s /st/l /plain-single/dir/l
