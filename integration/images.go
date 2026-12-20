@@ -208,6 +208,8 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1133_2":                     {"FF_KANIKO_COPY_AS_ROOT=0"},
 	"Dockerfile_test_issue_mz881":                        {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 	"Dockerfile_test_confine_context_root_kaniko":        {"FF_KANIKO_CONFINE_CONTEXT_ROOT=0"},
+	"Dockerfile_test_confine_git_ref":                    {"GITHUB_ACTIONS=", "GITLAB_CI="},
+	"Dockerfile_test_confine_git_dir":                    {"GITHUB_ACTIONS=", "GITLAB_CI="},
 	"Dockerfile_test_confine_run_secret_symlink":         {"SECRET=super-secret-value"},
 	"Dockerfile_test_confine_run_secret_parent":          {"SECRET=super-secret-value"},
 	"Dockerfile_test_confine_mounted_symlink_nonmount":   {"KANIKO_DIR=/opt/kaniko"},
