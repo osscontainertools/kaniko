@@ -41,18 +41,8 @@ var (
 	copyLinkIntoDir = regexp.MustCompile(`\blkdir[0-9]+/|\blk[0-9]+/[pt]\b`)
 	// a directory the --link shape writes under, its owner rows only
 	copyLinkParentOwner = regexp.MustCompile(`\blk(s|[0-9]+)/(\S*/)?\s+(Uid|Gid) `)
-	// a directory under the --parents shape, its mode row only
-	copyParentsDirMode = regexp.MustCompile(`^File\s+parents[0-9]+/\S*/\s+Mode `)
-	// the file the uid-only USER shape writes, its group row only
-	userUIDWithoutGroup = regexp.MustCompile(`^File\s+tmp/u[0-9]+\s+Gid `)
-	// a context file under the ARG-name shape's destination
-	argNameExpanded = regexp.MustCompile(`^File\s+argname[0-9]+/.* only appears in input 0`)
 	// a path under the relative WorkingDir of the relwd base
 	relativeBaseWorkdir = regexp.MustCompile(`^File\s+relwd(/.*)? only appears in input [01]`)
-	// the stage symlink a --chown COPY of /stage carries, its owner rows only
-	chownSymlinkOwner = regexp.MustCompile(`^File\s+\S+/alink\s+(Uid|Gid) `)
-	// the fifo of a fifo stage, missing on the kaniko side
-	extractedFifo = regexp.MustCompile(`^File\s+\S*/fifo(-[0-9]+)?\s+only appears in input 0`)
 	// a runtime path of the executor under a copied stage root
 	stageRootRuntimePath = regexp.MustCompile(`^File\s+(ex|sd)[0-9]+/(\.dockerenv|dev|proc|sys|var/run|etc/(hostname|hosts|mtab|resolv\.conf|nsswitch\.conf))(/\S*)? only appears`)
 	// the same paths as a layer entry, which the bake oracle compares
@@ -84,46 +74,6 @@ var dockerKnownDivergences = []knownDivergence{
 		},
 	},
 	{
-		name: "copy-parents-dir-mode",
-		why:  "mz1639: COPY --parents creates the kept parent directories as 755 where docker keeps their source mode",
-		flag: "",
-		match: func(row string) bool {
-			return copyParentsDirMode.MatchString(row)
-		},
-	},
-	{
-		name: "user-uid-without-group",
-		why:  "mz1641: USER with a uid without passwd entry runs with the uid as gid, docker with gid 0",
-		flag: "",
-		match: func(row string) bool {
-			return userUIDWithoutGroup.MatchString(row)
-		},
-	},
-	{
-		name: "arg-name-expanded",
-		why:  "mz1642: ARG expands variables in its name, docker keeps it and the COPY takes the whole context",
-		flag: "",
-		match: func(row string) bool {
-			return argNameExpanded.MatchString(row)
-		},
-	},
-	{
-		name: "copy-chown-symlink-owner",
-		why:  "mz1647: COPY --chown leaves symlinks owned by root, docker applies the owner to them",
-		flag: "",
-		match: func(row string) bool {
-			return chownSymlinkOwner.MatchString(row)
-		},
-	},
-	{
-		name: "extract-drops-fifo",
-		why:  "mz1648: extracting a layer skips fifo entries, so a stage rebuilt from another stage's image loses its fifo",
-		flag: "",
-		match: func(row string) bool {
-			return extractedFifo.MatchString(row)
-		},
-	},
-	{
 		name: "relative-base-workdir",
 		why:  "a base image with a relative WorkingDir: kaniko resolves it against /, buildkit nests a relative WORKDIR under it (accepted, see test_issue_mz725 in images.go)",
 		flag: "",
@@ -147,14 +97,6 @@ var dockerKnownDivergences = []knownDivergence{
 			// Both the array-level "History: length mismatch" row and the
 			// per-index "History[N]" rows are the same class.
 			return strings.HasPrefix(row, "Cfg") && strings.Contains(row, "History")
-		},
-	},
-	{
-		name: "copy-symlink-dereference",
-		why:  "COPY of a symlink source: kaniko preserves the symlink, docker dereferences it, so the copied entry differs by Linkname (diffArgsMap copy_symlink, kaniko considered correct)",
-		flag: "",
-		match: func(row string) bool {
-			return strings.HasPrefix(row, "File") && strings.Contains(row, "Linkname")
 		},
 	},
 	{
@@ -201,22 +143,6 @@ var knownBuildFailures = []knownDivergence{
 		flag: "",
 		match: func(out string) bool {
 			return strings.Contains(out, "is not a uid and does not exist on the system")
-		},
-	},
-	{
-		name: "copy-relative-dest-relative-workdir",
-		why:  "mz1645: COPY to a relative destination on a base with a relative WorkingDir fails, the joined destination stays relative",
-		flag: "",
-		match: func(out string) bool {
-			return strings.Contains(out, "resolving dest symlink: dest path must be abs")
-		},
-	},
-	{
-		name: "cached-layer-drops-fifo",
-		why:  "mz1648: a cached layer is extracted without its fifo, so a later COPY --from of it finds nothing",
-		flag: "",
-		match: func(out string) bool {
-			return strings.Contains(out, "lstat /kaniko/deps/") && strings.Contains(out, "/fifo: no such file or directory")
 		},
 	},
 	{

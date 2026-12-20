@@ -84,6 +84,13 @@ var chaosFlags = []string{
 	"FF_KANIKO_SKIP_RELABEL_RECOMPRESS", "FF_KANIKO_SKIP_WRITE_WHITEOUTS",
 	"FF_KANIKO_UNPACK_XZ", "FF_KANIKO_UNPACK_ZSTD",
 	"FF_KANIKO_UNTAR_SKIP_ROOT",
+	"FF_KANIKO_ARG_LITERAL_NAME", "FF_KANIKO_CONFINE_CONTEXT_ROOT",
+	"FF_KANIKO_CONFINE_COPY_DEST", "FF_KANIKO_COPY_FOLLOW_SYMLINK",
+	"FF_KANIKO_COPY_SYMLINK_OWNER", "FF_KANIKO_DOCKERFILE_UNSET",
+	"FF_KANIKO_ENV_OVERRIDE_ARG", "FF_KANIKO_EXTRACT_FIFOS",
+	"FF_KANIKO_FROM_RESET", "FF_KANIKO_INHERIT_COMPRESSION",
+	"FF_KANIKO_RUN_NETWORK_NONE", "FF_KANIKO_UNESCAPE_MOUNT_PATHS",
+	"FF_KANIKO_USER_DEFAULT_ROOT_GROUP",
 }
 
 // fixedFuzzEpoch is a constant mtime used for generated context files and touch
@@ -475,7 +482,7 @@ func generate(s *source, bases []string) genResult {
 				ignoreStages[stage] = true
 			}
 			if s.chance(4) {
-				fmt.Fprintf(&b, "RUN ln -s artifact /stage/alink\n")
+				fmt.Fprintf(&b, "RUN ln -s artifact /stage/alink && ln -sfn alink /stage/achain && mkdir -p /stage/adir && echo d%d > /stage/adir/f && ln -sfn adir /stage/adirlink\n", stage)
 				linkStages[stage] = true
 			}
 			if s.chance(6) {
@@ -533,7 +540,15 @@ func generate(s *source, bases []string) genResult {
 				fmt.Fprintf(&b, "COPY --from=%s%s /stage/[[]g] /dest/glob-%d\n", ref, opt, j)
 			}
 			if linkStages[j] && s.chance(2) {
-				fmt.Fprintf(&b, "COPY --from=%s%s /stage/alink /dest/alink-%d\n", ref, opt, j)
+				// a link source is followed: to a file, through a chain, or into a directory
+				switch s.intn(3) {
+				case 0:
+					fmt.Fprintf(&b, "COPY --from=%s%s /stage/alink /dest/alink-%d\n", ref, opt, j)
+				case 1:
+					fmt.Fprintf(&b, "COPY --from=%s%s /stage/achain /dest/achain-%d\n", ref, opt, j)
+				default:
+					fmt.Fprintf(&b, "COPY --from=%s%s /stage/adirlink /dest/adirlink-%d/\n", ref, opt, j)
+				}
 			}
 			if fifoStages[j] && s.chance(2) {
 				fmt.Fprintf(&b, "COPY --from=%s%s /stage/fifo /dest/fifo-%d\n", ref, opt, j)
@@ -1320,7 +1335,12 @@ func generate(s *source, bases []string) genResult {
 				}
 			case 57:
 				// An ARG whose name is a variable, read back as the COPY source.
-				fmt.Fprintf(&b, "ENV AN%d=an%d\nARG ${AN%d}=%s\nCOPY $an%d /argname%d/\n", i, i, i, srcPick(s, regulars), i, i)
+				if s.chance(2) {
+					fmt.Fprintf(&b, "ENV AN%d=an%d\nARG ${AN%d}=%s\nCOPY $an%d /argname%d/\n", i, i, i, srcPick(s, regulars), i, i)
+					break
+				}
+				// An ENV whose name is a variable overrides the build argument it names.
+				fmt.Fprintf(&b, "ARG EN%d=ev%d\nARG ev%d=old\nENV ${EN%d}=new\nRUN touch \"/envarg%d-$ev%d\"\n", i, i, i, i, i, i)
 			case 58:
 				// A uid without a passwd entry writes where it can. Without a group the
 				// file's group comes from the user database, so it is 0.
@@ -1481,6 +1501,11 @@ func generate(s *source, bases []string) genResult {
 		"FF_KANIKO_RESUME_BLOB_DOWNLOADS",             // continue a dropped layer download with a Range request
 		"FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES",      // trust each --registry-certificate only for its registry
 		"FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE",    // --reproducible rewrites only the layers kaniko added
+		"FF_KANIKO_REUSE_SNAPSHOT_LAYER",              // push the image's compressed layer to the cache too
+		"FF_KANIKO_SHARED_LAYER_CACHE",                // a cached layer two stages share is stored under /kaniko/layers once
+		"FF_KANIKO_SKIP_UNREAD_LAYER_CACHE",           // --compressed-caching keeps only layers something reads again
+		"FF_KANIKO_SNAPSHOT_FILE_STATE",               // compare file metadata directly instead of hashing its text
+		"FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS",        // a changed symlink no longer drags its unchanged target into the layer
 	} {
 		switch s.intn(4) {
 		case 0:
