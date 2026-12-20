@@ -420,6 +420,16 @@ func Shutdown(err error) {
 	}
 	if rootSpan != nil {
 		rootSpan.SetAttributes(registryAttrs(connstats.Snapshot())...)
+		for _, h := range connstats.Hosts() {
+			rootSpan.AddEvent("kaniko.registry.host", trace.WithAttributes(
+				attribute.String("kaniko.registry.host", h.Host),
+				attribute.Int64("kaniko.registry.host.sockets", h.Conns),
+				attribute.Int64("kaniko.registry.host.requests", h.Requests),
+				attribute.Int64("kaniko.registry.host.requests.reused", h.Reused),
+				attribute.Int64("kaniko.registry.host.bytes.read", h.BytesRead),
+				attribute.Int64("kaniko.registry.host.bytes.written", h.BytesWritten),
+			))
+		}
 		rootSpan.SetAttributes(timing.CounterTotals()...)
 		rootSpan.SetAttributes(resourceAttrs()...)
 		if err != nil {

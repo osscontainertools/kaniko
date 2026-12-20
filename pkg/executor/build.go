@@ -145,7 +145,10 @@ func (m *memoizedLayerCache) RetrieveLayer(key string) (v1.Image, error) {
 	if ok {
 		return img, nil
 	}
+	t := timing.Start("Looking up cached layer")
 	img, err := m.inner.RetrieveLayer(key)
+	t.SetAttributes(attribute.Bool("kaniko.cache.hit", err == nil))
+	t.End()
 	if err != nil {
 		return nil, err
 	}
@@ -499,15 +502,7 @@ func redirectCacheKey(inferredKey CompositeCache, layerCache cache.LayerCache) (
 	if err != nil {
 		return nil, err
 	}
-	var ptrImg v1.Image
-	memo, ok := layerCache.(*memoizedLayerCache)
-	if ok && memo.has(inferredCk) {
-		ptrImg, err = layerCache.RetrieveLayer(inferredCk)
-	} else {
-		t := timing.Start("Resolving cache pointer")
-		ptrImg, err = layerCache.RetrieveLayer(inferredCk)
-		t.End()
-	}
+	ptrImg, err := layerCache.RetrieveLayer(inferredCk)
 	if err != nil {
 		logrus.Debugf("Failed to retrieve pointer: %s", err)
 		logrus.Debugf("Key missing was: %s", inferredKey.Key())

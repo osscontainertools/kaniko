@@ -25,6 +25,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -68,13 +70,16 @@ func WrapDial(dial DialFunc) DialFunc {
 				break
 			}
 		}
-		return &countedConn{Conn: conn}, nil
+		h := hostFor(addr)
+		h.conns.Add(1)
+		return &countedConn{Conn: conn, host: h}, nil
 	}
 }
 
 type countedConn struct {
 	net.Conn
 	once sync.Once
+	host *hostCounters
 }
 
 func (c *countedConn) Close() error {
@@ -88,13 +93,43 @@ func (c *countedConn) Close() error {
 func (c *countedConn) Read(b []byte) (int, error) {
 	n, err := c.Conn.Read(b)
 	bytesRead.Add(int64(n))
+	c.host.read.Add(int64(n))
 	return n, err
 }
 
 func (c *countedConn) Write(b []byte) (int, error) {
 	n, err := c.Conn.Write(b)
 	bytesWritten.Add(int64(n))
+	c.host.written.Add(int64(n))
 	return n, err
+}
+
+type hostCounters struct {
+	conns    atomic.Int64
+	requests atomic.Int64
+	reused   atomic.Int64
+	read     atomic.Int64
+	written  atomic.Int64
+}
+
+var (
+	hostsMu sync.Mutex
+	hosts   = map[string]*hostCounters{}
+)
+
+func hostFor(addr string) *hostCounters {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	hostsMu.Lock()
+	defer hostsMu.Unlock()
+	h := hosts[host]
+	if h == nil {
+		h = &hostCounters{}
+		hosts[host] = h
+	}
+	return h
 }
 
 // Trace records whether a request reused its connection, how long that
@@ -109,6 +144,8 @@ type tracedTransport struct {
 
 func (t *tracedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	requests.Add(1)
+	host := hostFor(r.URL.Host)
+	host.requests.Add(1)
 	// both handshake hooks run on the goroutine doing the dial
 	var start time.Time
 	trace := &httptrace.ClientTrace{
@@ -125,6 +162,7 @@ func (t *tracedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		GotConn: func(info httptrace.GotConnInfo) {
 			if info.Reused {
 				reused.Add(1)
+				host.reused.Add(1)
 			}
 			if info.WasIdle {
 				idleTime.Add(int64(info.IdleTime))
@@ -165,4 +203,31 @@ func Snapshot() Stats {
 		BytesRead:     bytesRead.Load(),
 		BytesWritten:  bytesWritten.Load(),
 	}
+}
+
+type HostStats struct {
+	Host         string
+	Conns        int64
+	Requests     int64
+	Reused       int64
+	BytesRead    int64
+	BytesWritten int64
+}
+
+func Hosts() []HostStats {
+	hostsMu.Lock()
+	defer hostsMu.Unlock()
+	out := make([]HostStats, 0, len(hosts))
+	for host, h := range hosts {
+		out = append(out, HostStats{
+			Host:         host,
+			Conns:        h.conns.Load(),
+			Requests:     h.requests.Load(),
+			Reused:       h.reused.Load(),
+			BytesRead:    h.read.Load(),
+			BytesWritten: h.written.Load(),
+		})
+	}
+	slices.SortFunc(out, func(a, b HostStats) int { return strings.Compare(a.Host, b.Host) })
+	return out
 }
