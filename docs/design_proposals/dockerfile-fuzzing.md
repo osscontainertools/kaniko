@@ -279,6 +279,12 @@ Each novel finding writes an artifact directory: the seed, the minimal Dockerfil
 - Corpus session: `go test ./integration -fuzz=FuzzDockerfile`.
 - Aimed at the swap: `FUZZ_SYMLINK_BASE_ONLY=1` draws every case from the symlink base, so a campaign spends all of its cases on mounted paths instead of a third of them.
 - Aimed at the docker oracle: `FUZZ_NOCACHE=1` drops the cache oracle, which is two of the four builds a case makes, so more cases per minute reach a docker comparison.
+- Rootful docker: campaigns compare against a rootful daemon (see Known issues). An agent does not start one itself. Before the campaign it asks the user to start it and grant access to the socket:
+  ```bash
+  sudo systemctl start docker.socket docker.service
+  sudo setfacl -m u:$USER:rw /var/run/docker.sock
+  ```
+  The agent then runs the campaign with `DOCKER_HOST=unix:///var/run/docker.sock`, which also overrides a `DOCKER_HOST` exported for a rootless daemon. When the campaign ends, the agent asks the user to stop it again with `sudo systemctl stop docker.socket docker.service`.
 - Long campaigns on a laptop: wrap the run in `systemd-inhibit --what=sleep:idle:handle-lid-switch --who=kaniko-fuzz --why="fuzz campaign" <command>`, so neither idling nor closing the lid suspends it. The lock ends with the command.
 - CI: a scheduled job, not a per-PR gate at first. Container builds are too slow to fuzz on every PR. The scheduled job runs a fixed seed range so a regression is reproducible, uploads artifacts on any novel finding, and does not fail the build on known classes.
 
@@ -286,7 +292,7 @@ Throughput is roughly one case every few seconds to a minute depending on RUN mo
 
 ### Known issues
 
-- Rootless docker drops setuid and setgid from context files on COPY. BuildKit sets the file mode before it writes the data, and the kernel clears both bits on that write because a rootless daemon has no CAP_FSETID in the init user namespace. The diff shows as a novel file mode row where only kaniko has the bits. Run campaigns against a rootful daemon, for example with `DOCKER_CONTEXT=default`.
+- Rootless docker drops setuid and setgid from context files on COPY. BuildKit sets the file mode before it writes the data, and the kernel clears both bits on that write because a rootless daemon has no CAP_FSETID in the init user namespace. The diff shows as a novel file mode row where only kaniko has the bits. Run campaigns against a rootful daemon, as described in Running it.
 
 ## Phased implementation
 
