@@ -1644,6 +1644,9 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 	"Dockerfile_test_mounted_symlink_kaniko": func(ctx string) []string {
 		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/lib.so:ro"}
 	},
+	"Dockerfile_test_mounted_symlink_below_target": func(ctx string) []string {
+		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/sub/a/lib.so:ro"}
+	},
 	"Dockerfile_test_issue_mz1702": func(ctx string) []string {
 		return []string{"-v", filepath.Join(ctx, "testdata/Dockerfile.trivial") + ":/data/lib.so:ro"}
 	},

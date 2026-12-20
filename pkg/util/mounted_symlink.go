@@ -19,6 +19,7 @@ package util
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -45,6 +46,41 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 		return false, fmt.Errorf("cannot restore symlink %s -> %s: %w", path, linkname, err)
 	}
 	if target == path || CheckCleanedPathAgainstIgnoreList(target) {
+		return false, nil
+	}
+	// moveMounts follows symlinks the base image ships below target, which could carry a mount anywhere
+	redirected := false
+	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(path, p)
+		if err != nil {
+			return err
+		}
+		moved := filepath.Join(target, rel)
+		inDest, err := filepath.Rel(dest, moved)
+		if err != nil {
+			return err
+		}
+		resolved, err := securejoin.SecureJoin(dest, inDest)
+		if err != nil {
+			return err
+		}
+		if resolved != moved {
+			redirected = true
+			return filepath.SkipAll
+		}
+		if d.IsDir() && p != path && CheckCleanedPathAgainstIgnoreList(p) {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if redirected {
+		logrus.Debugf("Not moving the mounts under %s, %s holds a symlink they would follow", path, target)
 		return false, nil
 	}
 	logrus.Debugf("Moving the mounts under %s to %s, %s is the name the base image ships as a symlink", path, target, path)

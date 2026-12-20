@@ -1,0 +1,7 @@
+# The harness mounts a file at /data/sub/a/lib.so, and the base ships /data as a symlink to /b, which holds a symlink /b/sub to /kaniko.
+ARG IMAGE_REPO
+FROM busybox AS base
+RUN mkdir /b && ln -s /kaniko /b/sub && ln -s /b /data
+
+FROM ${IMAGE_REPO}mounted-symlink-below-target-base:latest
+RUN test ! -e /kaniko/a
