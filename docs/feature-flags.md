@@ -186,7 +186,7 @@ Currently no plans to activate.
 
 ## Flag `FF_KANIKO_CONFINE_CONTEXT_ROOT`
 
-A `--context` or `--context-sub-path` that leads through a symlink, for example a checked-out `services/api -> /kaniko/.docker`, builds from the directory the symlink points to.
+A `--context` or `--context-sub-path` that leads through a symlink builds from the directory the symlink points to, so a checkout can make `COPY` put files from outside the context, such as kaniko's registry credentials, into the image.
 Set this flag to `true` to fail the build instead.
 Defaults to `true`.
 Will be deprecated in `v1.31.0`.
