@@ -122,10 +122,12 @@ with an out of memory error. Defaults to true.
 
 ## Flag `--context-sub-path`
 
-Set a sub path within the given `--context`.
+Set a sub path within the given remote `--context`. A local `--context` ignores it.
 
 Its particularly useful when your context is, for example, a git repository, and
 you want to build one of its subfolders instead of the root folder.
+
+The sub path cannot contain a symlink or leave the context directory, see [`FF_KANIKO_CONFINE_CONTEXT_ROOT`](feature-flags.md#flag-ff_kaniko_confine_context_root).
 
 ## Flag `--credential-helpers`
 

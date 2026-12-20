@@ -186,6 +186,13 @@ When `WORKDIR` creates a directory whose parents do not exist yet, kaniko create
 Set this flag to `true` to chown every implicitly created directory to the active user, matching buildkit. Defaults to `false`.
 Currently no plans to activate.
 
+## Flag `FF_KANIKO_CONFINE_CONTEXT_ROOT`
+
+A `--context` or `--context-sub-path` that leads through a symlink builds from the directory the symlink points to, so a checkout can make `COPY` put files from outside the context, such as kaniko's registry credentials, into the image.
+Set this flag to `true` to fail the build instead.
+Defaults to `true`.
+Will be deprecated in `v1.31.0`.
+
 ## Flag `FF_KANIKO_CONFINE_COPY_SOURCE`
 
 A `COPY` or `ADD` source that points into the kaniko directory, for example `COPY ../kaniko/.docker/config.json /` or `COPY --from=<stage> /kaniko/executor /`, copies kaniko's own files into the image.

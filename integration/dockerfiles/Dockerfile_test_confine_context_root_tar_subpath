@@ -1,0 +1,3 @@
+# mz1760: --context-sub-path is a symlink in a tar context to .., the kaniko directory.
+FROM scratch
+COPY executor /copied

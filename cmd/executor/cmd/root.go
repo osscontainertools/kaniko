@@ -724,6 +724,9 @@ func resolveSourceContext(opts *config.KanikoOptions) error {
 		return errors.New("please specify a path to the build context with the --context flag or a bucket with the --bucket flag")
 	}
 	if opts.SrcContext != "" && !strings.Contains(opts.SrcContext, "://") {
+		if config.FF.ConfineContextRoot {
+			return checkLocalContext(opts.SrcContext)
+		}
 		return nil
 	}
 	if opts.Bucket != "" {
@@ -756,7 +759,17 @@ func resolveSourceContext(opts *config.KanikoOptions) error {
 	if err != nil {
 		return err
 	}
+	if _, ok := contextExecutor.(*buildcontext.Dir); ok && config.FF.ConfineContextRoot {
+		if err := checkLocalContext(opts.SrcContext); err != nil {
+			return err
+		}
+	}
 	if opts.ContextSubPath != "" {
+		if config.FF.ConfineContextRoot {
+			if err := checkContextSubPath(opts.SrcContext, opts.ContextSubPath); err != nil {
+				return err
+			}
+		}
 		opts.SrcContext = filepath.Join(opts.SrcContext, opts.ContextSubPath)
 		if _, err := os.Stat(opts.SrcContext); os.IsNotExist(err) {
 			return err
@@ -764,6 +777,60 @@ func resolveSourceContext(opts *config.KanikoOptions) error {
 	}
 	logrus.Debugf("Build context located at %s", opts.SrcContext)
 	return nil
+}
+
+// Outside the working directory kaniko cannot tell where the checkout begins, so only the directory itself is checked.
+func checkLocalContext(contextPath string) error {
+	absPath, err := filepath.Abs(contextPath)
+	if err != nil {
+		return fmt.Errorf("resolving build context path %s: %w", contextPath, err)
+	}
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		return fmt.Errorf("getting working directory: %w", err)
+	}
+	base, rel := filepath.Dir(absPath), filepath.Base(absPath)
+	below, err := filepath.Rel(cwd, absPath)
+	if err == nil && cwd != string(filepath.Separator) && filepath.IsLocal(below) {
+		base, rel = cwd, below
+	}
+	link := symlinkOnPath(base, rel)
+	if link != "" {
+		return fmt.Errorf("context %s leads through a symlink at %s, name the directory it points to instead", contextPath, link)
+	}
+	return nil
+}
+
+func checkContextSubPath(base, subPath string) error {
+	rel, err := filepath.Rel(base, filepath.Join(base, subPath))
+	if err != nil || !filepath.IsLocal(rel) {
+		return fmt.Errorf("context sub path %s escapes build context %s", subPath, base)
+	}
+	link := symlinkOnPath(base, rel)
+	if link != "" {
+		return fmt.Errorf("context sub path %s leads through a symlink at %s, name the directory it points to instead", subPath, link)
+	}
+	return nil
+}
+
+// A component that cannot be read ends the walk: the build then fails on reading the context.
+func symlinkOnPath(base, rel string) string {
+	cur := base
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		if part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			return ""
+		}
+		if util.IsSymlink(fi) {
+			return cur
+		}
+	}
+	return ""
 }
 
 func resolveRelativePaths() error {
