@@ -62,6 +62,7 @@ expect - see [Known Issues](#known-issues).
       - [Caching Layers](#caching-layers)
       - [Caching Base Images](#caching-base-images)
     - [Pushing to Different Registries](#pushing-to-different-registries)
+    - [Custom Root Certificates](#custom-root-certificates)
     - [Subcommands](#subcommands)
       - [Subcommand `login`](#subcommand-login)
       - [Subcommand `push`](#subcommand-push)
@@ -599,6 +600,10 @@ for how to use with kubernetes clusters and persistent cache volumes.
 
 For registry-specific setup instructions (Docker Hub, GCR, ECR, ACR, JFrog,
 registry mirrors and maps) see **[docs/registries.md](docs/registries.md)**.
+
+### Custom Root Certificates
+
+You can add or replace trusted root CAs at runtime using volume mounts (`/kaniko/ssl/certs/`), `SSL_CERT_DIR`/`SSL_CERT_FILE`, or per-registry `--registry-certificate` flags without rebuilding the kaniko image. See [Custom root certificates](docs/certificates.md).
 
 ### Subcommands
 
