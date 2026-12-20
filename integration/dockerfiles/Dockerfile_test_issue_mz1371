@@ -1,0 +1,8 @@
+# The harness mounts a file at /data/kaniko/lib.so, and the base ships /data as a symlink to /.
+ARG IMAGE_REPO
+FROM busybox AS base
+RUN ln -s / /data
+
+FROM ${IMAGE_REPO}test-issue-mz1371-base:latest
+# Forces kaniko to unpack the base, a bare FROM reuses its layers untouched.
+RUN true

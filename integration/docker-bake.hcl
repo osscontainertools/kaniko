@@ -84,6 +84,7 @@ target "base" {
       { name = "nvidia-operator-base", file = "Dockerfile_test_issue_mz753", target = "base" },
       { name = "test-issue-mz1073-base", file = "Dockerfile_test_issue_mz1073", target = "base" },
       { name = "mounted-symlink-kaniko-base", file = "Dockerfile_test_mounted_symlink_kaniko", target = "base" },
+      { name = "test-issue-mz1371-base", file = "Dockerfile_test_issue_mz1371", target = "base" },
       { name = "mounted-symlink-below-target-base", file = "Dockerfile_test_mounted_symlink_below_target", target = "base" },
       { name = "test-issue-mz1113-base", file = "Dockerfile_test_issue_mz1113", target = "base" },
       { name = "test-issue-mz1172-base", file = "Dockerfile_test_issue_mz1172", target = "base" },
