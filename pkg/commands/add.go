@@ -75,13 +75,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 
 	link := kConfig.FF.CopyLink && a.cmd.Link
 
-	var srcs []string
-	var dest string
-	if link {
-		srcs, dest, err = util.ResolveLinkEnvAndWildcards(a.cmd.SourcesAndDest, a.fileContext, replacementEnvs)
-	} else {
-		srcs, dest, err = util.ResolveEnvAndWildcards(a.cmd.SourcesAndDest, a.fileContext, replacementEnvs)
-	}
+	srcs, dest, err := util.ResolveEnvAndWildcards(a.cmd.SourcesAndDest, a.fileContext, replacementEnvs, link)
 	if err != nil {
 		return err
 	}
@@ -138,12 +132,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			return fmt.Errorf("checksum requires HTTP(S) sources, got %s", src)
 		}
 		if util.IsSrcRemoteFileURL(src) {
-			var urlDest string
-			if link {
-				urlDest, err = util.LinkURLDestinationFilepath(src, dest, cwd, replacementEnvs)
-			} else {
-				urlDest, err = util.URLDestinationFilepath(src, dest, cwd, replacementEnvs)
-			}
+			urlDest, err := util.URLDestinationFilepath(src, dest, cwd, replacementEnvs, link)
 			if err != nil {
 				return err
 			}
@@ -197,7 +186,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			case !unpackRemote:
 				a.snapshotFiles = append(a.snapshotFiles, urlDest)
 			case util.IsFileTarArchive(download):
-				tarDest, err := util.DestinationFilepath("", dest, cwd)
+				tarDest, err := util.DestinationFilepath("", dest, cwd, link)
 				if err != nil {
 					return fmt.Errorf("determining dest for tar: %w", err)
 				}
@@ -273,7 +262,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 					return err
 				}
 			}
-			tarDest, err := util.DestinationFilepath("", dest, cwd)
+			tarDest, err := util.DestinationFilepath("", dest, cwd, link)
 			if err != nil {
 				return fmt.Errorf("determining dest for tar: %w", err)
 			}
@@ -357,13 +346,7 @@ func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, che
 }
 
 func RequireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {
-	var srcs []string
-	var err error
-	if kConfig.FF.CopyLink && cmd.Link {
-		srcs, _, err = util.ResolveLinkEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
-	} else {
-		srcs, _, err = util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
-	}
+	srcs, _, err := util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs, kConfig.FF.CopyLink && cmd.Link)
 	if err != nil {
 		return err
 	}
@@ -488,13 +471,7 @@ func addCmdFilesUsedFromContext(config *v1.Config, buildArgs *dockerfile.BuildAr
 ) ([]string, error) {
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
 
-	var srcs []string
-	var err error
-	if kConfig.FF.CopyLink && cmd.Link {
-		srcs, _, err = util.ResolveLinkEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
-	} else {
-		srcs, _, err = util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
-	}
+	srcs, _, err := util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs, kConfig.FF.CopyLink && cmd.Link)
 	if err != nil {
 		return nil, err
 	}

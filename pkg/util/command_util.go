@@ -109,7 +109,8 @@ func ResolveEnvironmentReplacementRaw(value string, envs []string) (string, erro
 	return fp, err
 }
 
-func ResolveLinkDest(value string, envs []string) (string, error) {
+// ResolveDest keeps the trailing slash of a destination that names a directory, which cleaning drops.
+func ResolveDest(value string, envs []string) (string, error) {
 	fp, err := ResolveEnvironmentReplacement(value, envs, false)
 	if err != nil {
 		return "", err
@@ -117,7 +118,7 @@ func ResolveLinkDest(value string, envs []string) (string, error) {
 	if IsSrcRemoteFileURL(fp) {
 		return fp, nil
 	}
-	isDir := isLexicalDestDir(fp)
+	isDir := isDirSyntax(fp)
 	fp = filepath.Clean(fp)
 	if isDir && !strings.HasSuffix(fp, pathSeparator) {
 		fp = fp + pathSeparator
@@ -125,33 +126,15 @@ func ResolveLinkDest(value string, envs []string) (string, error) {
 	return fp, nil
 }
 
-func ResolveEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileContext, envs []string) ([]string, string, error) {
-	return resolveEnvAndWildcards(sd, fileContext, envs, false)
-}
-
-func ResolveLinkEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileContext, envs []string) ([]string, string, error) {
-	return resolveEnvAndWildcards(sd, fileContext, envs, true)
-}
-
-func resolveEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileContext, envs []string, link bool) ([]string, string, error) {
+func ResolveEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileContext, envs []string, link bool) ([]string, string, error) {
 	// First, resolve any environment replacement
 	resolvedEnvs, err := ResolveEnvironmentReplacementList(sd.SourcePaths, envs, true)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve environment: %w", err)
 	}
-	var dest string
-	if link {
-		dest, err = ResolveLinkDest(sd.DestPath, envs)
-		if err != nil {
-			return nil, "", fmt.Errorf("failed to resolve environment for dest path: %w", err)
-		}
-	} else {
-		dests, err := ResolveEnvironmentReplacementList([]string{sd.DestPath}, envs, true)
-		if err != nil {
-			return nil, "", fmt.Errorf("failed to resolve environment for dest path: %w", err)
-		}
-		assert.Assert("util.resolve-dest.single", len(dests) == 1, "ResolveEnvironmentReplacementList returned %d results for a single dest path input", len(dests))
-		dest = dests[0]
+	dest, err := ResolveDest(sd.DestPath, envs)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to resolve environment for dest path: %w", err)
 	}
 	sd.DestPath = dest
 	// Resolve wildcards and get a list of resolved sources
@@ -159,11 +142,7 @@ func resolveEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileCont
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve sources: %w", err)
 	}
-	if link {
-		err = IsLinkSrcsValid(sd, srcs, fileContext)
-	} else {
-		err = IsSrcsValid(sd, srcs, fileContext)
-	}
+	err = IsSrcsValid(sd, srcs, fileContext, link)
 	return srcs, dest, err
 }
 
@@ -223,18 +202,23 @@ func matchSources(srcs, files []string) ([]string, error) {
 }
 
 func IsDestDir(path string) bool {
-	// try to stat the path
-	fileInfo, err := os.Stat(path)
-	if err != nil {
-		// fall back to string-based determination
-		return strings.HasSuffix(path, pathSeparator) || path == "."
-	}
-	// if it's a real path, check the fs response
-	return fileInfo.IsDir()
+	return isDestDir(path, false)
 }
 
-func isLexicalDestDir(path string) bool {
-	return strings.HasSuffix(path, pathSeparator) || path == "." || strings.HasSuffix(path, pathSeparator+".")
+// a --link copy lands on an empty filesystem, so what lower layers put at path does not count
+func isDestDir(path string, link bool) bool {
+	if !link {
+		fileInfo, err := os.Stat(path)
+		if err == nil {
+			return fileInfo.IsDir()
+		}
+	}
+	return isDirSyntax(path)
+}
+
+func isDirSyntax(path string) bool {
+	base := filepath.Base(path)
+	return strings.HasSuffix(path, pathSeparator) || base == "." || base == ".."
 }
 
 // DestinationFilepath returns the destination filepath from the build context to the image filesystem
@@ -248,32 +232,18 @@ func isLexicalDestDir(path string) bool {
 //	Assume dest is also a dir, and copy to dest/
 //
 // If dest is not an absolute filepath, add /cwd to the beginning
-func DestinationFilepath(src, dest, cwd string) (string, error) {
-	return destinationFilepath(src, dest, cwd, IsDestDir, func(d string) bool {
-		return strings.HasSuffix(d, pathSeparator) || strings.HasSuffix(d, ".")
-	})
-}
-
-func LinkDestinationFilepath(src, dest, cwd string) (string, error) {
-	return destinationFilepath(src, dest, cwd, isLexicalDestDir, isLinkRelativeDir)
-}
-
-func isLinkRelativeDir(dest string) bool {
-	return isLexicalDestDir(dest) || dest == ".." || strings.HasSuffix(dest, pathSeparator+"..")
-}
-
-func destinationFilepath(src, dest, cwd string, isDir, isRelDir func(string) bool) (string, error) {
+func DestinationFilepath(src, dest, cwd string, link bool) (string, error) {
 	_, srcFileName := filepath.Split(src)
 	newDest := dest
 
 	if !filepath.IsAbs(newDest) {
 		newDest = filepath.Join(cwd, newDest)
 		// join call clean on all results.
-		if isRelDir(dest) && !strings.HasSuffix(newDest, pathSeparator) {
+		if isDirSyntax(dest) && !strings.HasSuffix(newDest, pathSeparator) {
 			newDest += pathSeparator
 		}
 	}
-	if isDir(newDest) {
+	if isDestDir(newDest, link) {
 		newDest = filepath.Join(newDest, srcFileName)
 	}
 
@@ -285,16 +255,8 @@ func destinationFilepath(src, dest, cwd string, isDir, isRelDir func(string) boo
 }
 
 // URLDestinationFilepath gives the destination a file from a remote URL should be saved to
-func URLDestinationFilepath(rawurl, dest, cwd string, envs []string) (string, error) {
-	return urlDestinationFilepath(rawurl, dest, cwd, envs, IsDestDir)
-}
-
-func LinkURLDestinationFilepath(rawurl, dest, cwd string, envs []string) (string, error) {
-	return urlDestinationFilepath(rawurl, dest, cwd, envs, isLexicalDestDir)
-}
-
-func urlDestinationFilepath(rawurl, dest, cwd string, envs []string, isDir func(string) bool) (string, error) {
-	if !isDir(dest) {
+func URLDestinationFilepath(rawurl, dest, cwd string, envs []string, link bool) (string, error) {
+	if !isDestDir(dest, link) {
 		if !filepath.IsAbs(dest) {
 			return filepath.Join(cwd, dest), nil
 		}
@@ -319,15 +281,7 @@ func urlDestinationFilepath(rawurl, dest, cwd string, envs []string, isDir func(
 	return destPath, nil
 }
 
-func IsSrcsValid(srcsAndDest instructions.SourcesAndDest, resolvedSources []string, fileContext FileContext) error {
-	return isSrcsValid(srcsAndDest, resolvedSources, fileContext, IsDestDir)
-}
-
-func IsLinkSrcsValid(srcsAndDest instructions.SourcesAndDest, resolvedSources []string, fileContext FileContext) error {
-	return isSrcsValid(srcsAndDest, resolvedSources, fileContext, isLexicalDestDir)
-}
-
-func isSrcsValid(srcsAndDest instructions.SourcesAndDest, resolvedSources []string, fileContext FileContext, isDir func(string) bool) error {
+func IsSrcsValid(srcsAndDest instructions.SourcesAndDest, resolvedSources []string, fileContext FileContext, link bool) error {
 	srcs := srcsAndDest.SourcePaths
 	dest := srcsAndDest.DestPath
 
@@ -339,7 +293,7 @@ func isSrcsValid(srcsAndDest instructions.SourcesAndDest, resolvedSources []stri
 			}
 			totalSrcs++
 		}
-		if totalSrcs > 1 && !isDir(dest) {
+		if totalSrcs > 1 && !isDestDir(dest, link) {
 			return errors.New("when specifying multiple sources in a COPY command, destination must be a directory and end in '/'")
 		}
 	}
@@ -379,7 +333,7 @@ func isSrcsValid(srcsAndDest instructions.SourcesAndDest, resolvedSources []stri
 	}
 	// If there are wildcards, and the destination is a file, there must be exactly one file to copy over,
 	// Otherwise, return an error
-	if !isDir(dest) && totalFiles > 1 {
+	if !isDestDir(dest, link) && totalFiles > 1 {
 		return errors.New("when specifying multiple sources in a COPY command, destination must be a directory and end in '/'")
 	}
 	return nil
