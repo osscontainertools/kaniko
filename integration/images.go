@@ -1709,15 +1709,18 @@ func writeSymlinkContextTar(dst string) error {
 	if err != nil {
 		return err
 	}
+	defer f.Close()
 	gw := gzip.NewWriter(f)
 	tw := tar.NewWriter(gw)
-	err = tw.WriteHeader(&tar.Header{
+	if err := tw.WriteHeader(&tar.Header{
 		Name:     "app",
 		Typeflag: tar.TypeSymlink,
 		Linkname: "..",
 		Mode:     0o777,
-	})
-	return errors.Join(err, tw.Close(), gw.Close(), f.Close())
+	}); err != nil {
+		return err
+	}
+	return errors.Join(tw.Close(), gw.Close())
 }
 
 func gitlabJob(ctx string) []string {
