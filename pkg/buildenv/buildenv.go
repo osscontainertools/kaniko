@@ -17,6 +17,7 @@ limitations under the License.
 package buildenv
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/url"
@@ -47,17 +48,27 @@ type Source struct {
 var errPathEscapesContext = errors.New("path escapes build context")
 
 func GitSource(dir, cloneURL string) Source {
-	absDir, err := filepath.Abs(dir)
+	return gitSource(dir, cloneURL, true)
+}
+
+func GitSourceUnconfined(dir, cloneURL string) Source {
+	return gitSource(dir, cloneURL, false)
+}
+
+func gitSource(dir, cloneURL string, confine bool) Source {
+	root, err := filepath.Abs(dir)
 	if err != nil {
 		logrus.Debugf("Not reading the source of the build context from git: %v", err)
 		return Source{}
 	}
-	realRoot, err := filepath.EvalSymlinks(absDir)
-	if err != nil {
-		logrus.Debugf("Not reading the source of the build context from git: %v", err)
-		return Source{}
+	if confine {
+		root, err = filepath.EvalSymlinks(root)
+		if err != nil {
+			logrus.Debugf("Not reading the source of the build context from git: %v", err)
+			return Source{}
+		}
 	}
-	gitDir, confineRoot, err := findGitDir(realRoot)
+	gitDir, confineRoot, err := findGitDir(root, confine)
 	if err != nil {
 		logrus.Debugf("Not reading the source of the build context from git: %v", err)
 		return Source{}
@@ -67,7 +78,7 @@ func GitSource(dir, cloneURL string) Source {
 	_, lerr := os.Lstat(filepath.Join(gitDir, "commondir"))
 	switch {
 	case lerr == nil:
-		commonDirFile, err := confinedPath(gitDir, gitDir, "commondir")
+		commonDirFile, err := resolveGitPath(gitDir, gitDir, "commondir", confine)
 		if err != nil {
 			logrus.Warnf("Not reading the source of the build context from git, resolving commondir: %v", err)
 			return Source{}
@@ -78,11 +89,7 @@ func GitSource(dir, cloneURL string) Source {
 			return Source{}
 		}
 		commonTarget := strings.TrimSpace(string(data))
-		if confineRoot != "" {
-			commonDir, err = confinedPath(confineRoot, gitDir, commonTarget)
-		} else {
-			commonDir, err = filepath.EvalSymlinks(resolve(gitDir, commonTarget))
-		}
+		commonDir, err = resolveGitPath(confineRoot, gitDir, commonTarget, confine)
 		if err != nil {
 			logrus.Warnf("Not reading the source of the build context from git, resolving commondir target: %v", err)
 			return Source{}
@@ -91,14 +98,14 @@ func GitSource(dir, cloneURL string) Source {
 		logrus.Warnf("Not reading the source of the build context from git, checking commondir: %v", lerr)
 		return Source{}
 	}
-	head, err := checkedOutCommit(gitDir, commonDir)
+	head, err := checkedOutCommit(gitDir, commonDir, confine)
 	if err != nil {
 		logrus.Warnf("Not reading the source of the build context from git, resolving HEAD: %v", err)
 		return Source{}
 	}
 	url := cloneURL
 	if url == "" {
-		url = originURL(commonDir)
+		url = originURL(commonDir, confine)
 	}
 	return Source{URL: withoutCredentials(url), Revision: head}
 }
@@ -154,96 +161,11 @@ func withoutCredentials(raw string) string {
 	return u.String()
 }
 
-func GitSourceUnconfined(dir, cloneURL string) Source {
-	gitDir, err := findGitDirUnconfined(dir)
-	if err != nil {
-		logrus.Debugf("Not reading the source of the build context from git: %v", err)
-		return Source{}
-	}
-	commonDir := gitDir
-	data, err := os.ReadFile(filepath.Join(gitDir, "commondir"))
-	if err == nil {
-		commonDir = resolve(gitDir, strings.TrimSpace(string(data)))
-	}
-	head, err := checkedOutCommitUnconfined(gitDir, commonDir)
-	if err != nil {
-		logrus.Warnf("Not reading the source of the build context from git, resolving HEAD: %v", err)
-		return Source{}
-	}
-	url := cloneURL
-	if url == "" {
-		url = originURLFromPath(filepath.Join(commonDir, "config"))
-	}
-	return Source{URL: withoutCredentials(url), Revision: head}
-}
-
-func findGitDirUnconfined(dir string) (string, error) {
-	dir, err := filepath.Abs(dir)
-	if err != nil {
-		return "", err
-	}
-	for {
-		dotGit := filepath.Join(dir, ".git")
-		fi, err := os.Stat(dotGit)
-		switch {
-		case err == nil && fi.IsDir():
-			return dotGit, nil
-		case err == nil:
-			data, err := os.ReadFile(dotGit)
-			if err != nil {
-				return "", err
-			}
-			gitDir, ok := strings.CutPrefix(strings.TrimSpace(string(data)), "gitdir: ")
-			if !ok {
-				return "", fmt.Errorf("%s is not a gitdir file", dotGit)
-			}
-			return resolve(dir, gitDir), nil
-		case !errors.Is(err, os.ErrNotExist):
-			return "", err
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", errors.New("not inside a git repository")
-		}
-		dir = parent
-	}
-}
-
-func checkedOutCommitUnconfined(gitDir, commonDir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
-	if err != nil {
-		return "", err
-	}
-	ref, symbolic := strings.CutPrefix(strings.TrimSpace(string(data)), "ref: ")
-	if !symbolic {
-		return ref, nil
-	}
-	data, err = os.ReadFile(filepath.Join(commonDir, ref))
-	if err == nil {
-		return strings.TrimSpace(string(data)), nil
-	}
-	packed, err := os.ReadFile(filepath.Join(commonDir, "packed-refs"))
-	if err != nil {
-		return "", fmt.Errorf("resolving %s: %w", ref, err)
-	}
-	for line := range strings.SplitSeq(string(packed), "\n") {
-		sha, name, ok := strings.Cut(line, " ")
-		if ok && name == ref {
-			return sha, nil
-		}
-	}
-	return "", fmt.Errorf("resolving %s: not found", ref)
-}
-
-func originURL(commonDir string) string {
-	configPath, err := confinedPath(commonDir, commonDir, "config")
+func originURL(commonDir string, confine bool) string {
+	configPath, err := resolveGitPath(commonDir, commonDir, "config", confine)
 	if err != nil {
 		return ""
 	}
-	return originURLFromPath(configPath)
-}
-
-func originURLFromPath(configPath string) string {
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		return ""
@@ -272,8 +194,8 @@ func scpToURL(remote string) string {
 	return "ssh://" + host + "/" + strings.TrimPrefix(path, "/")
 }
 
-func checkedOutCommit(gitDir, commonDir string) (string, error) {
-	headPath, err := confinedPath(gitDir, gitDir, "HEAD")
+func checkedOutCommit(gitDir, commonDir string, confine bool) (string, error) {
+	headPath, err := resolveGitPath(gitDir, gitDir, "HEAD", confine)
 	if err != nil {
 		return "", fmt.Errorf("resolving HEAD: %w", err)
 	}
@@ -284,20 +206,20 @@ func checkedOutCommit(gitDir, commonDir string) (string, error) {
 	head := strings.TrimSpace(string(data))
 	ref, symbolic := strings.CutPrefix(head, "ref: ")
 	if !symbolic {
-		if !isValidGitSHA(head) {
+		if confine && !isValidGitSHA(head) {
 			return "", fmt.Errorf("invalid commit SHA in HEAD")
 		}
 		return head, nil
 	}
-	if filepath.IsAbs(ref) || !filepath.IsLocal(ref) || !strings.HasPrefix(filepath.Clean(ref), "refs/") {
+	if confine && (filepath.IsAbs(ref) || !filepath.IsLocal(ref) || !strings.HasPrefix(filepath.Clean(ref), "refs/")) {
 		return "", fmt.Errorf("invalid ref %q: %w", ref, errPathEscapesContext)
 	}
-	refPath, err := confinedPath(commonDir, commonDir, ref)
+	refPath, err := resolveGitPath(commonDir, commonDir, ref, confine)
 	if err == nil {
 		data, err = os.ReadFile(refPath)
 		if err == nil {
 			sha := strings.TrimSpace(string(data))
-			if !isValidGitSHA(sha) {
+			if confine && !isValidGitSHA(sha) {
 				return "", fmt.Errorf("invalid commit SHA in %s", ref)
 			}
 			return sha, nil
@@ -305,7 +227,7 @@ func checkedOutCommit(gitDir, commonDir string) (string, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", fmt.Errorf("resolving %s: %w", ref, err)
 	}
-	packedPath, err := confinedPath(commonDir, commonDir, "packed-refs")
+	packedPath, err := resolveGitPath(commonDir, commonDir, "packed-refs", confine)
 	if err != nil {
 		return "", fmt.Errorf("resolving %s: %w", ref, err)
 	}
@@ -316,7 +238,7 @@ func checkedOutCommit(gitDir, commonDir string) (string, error) {
 	for line := range strings.SplitSeq(string(packed), "\n") {
 		sha, name, ok := strings.Cut(line, " ")
 		if ok && name == ref {
-			if !isValidGitSHA(sha) {
+			if confine && !isValidGitSHA(sha) {
 				return "", fmt.Errorf("invalid commit SHA for %s in packed-refs", ref)
 			}
 			return sha, nil
@@ -325,12 +247,10 @@ func checkedOutCommit(gitDir, commonDir string) (string, error) {
 	return "", fmt.Errorf("resolving %s: not found", ref)
 }
 
-// findGitDir locates the git directory for contextRoot. When .git lives inside
-// contextRoot it is untrusted context content, so gitdir: and commondir targets
-// are confined to contextRoot (returned as confineRoot). An ancestor .git above
-// contextRoot (monorepo sub-context or harness-mounted /.git) is not inside the
-// context; its HEAD, refs, packed-refs, and config are still confined to gitDir/commonDir.
-func findGitDir(contextRoot string) (gitDir, confineRoot string, err error) {
+// A .git inside contextRoot is untrusted context content, so gitdir: and commondir
+// targets stay within contextRoot; an ancestor .git above contextRoot returns an empty
+// confineRoot while HEAD, refs, packed-refs, and config remain confined to gitDir/commonDir.
+func findGitDir(contextRoot string, confine bool) (gitDir, confineRoot string, err error) {
 	dir := contextRoot
 	for {
 		dotGit := filepath.Join(dir, ".git")
@@ -347,13 +267,11 @@ func findGitDir(contextRoot string) (gitDir, confineRoot string, err error) {
 			return "", "", lerr
 		}
 
-		inContext := dir == contextRoot
-		var resolvedDotGit string
-		if inContext {
-			resolvedDotGit, err = confinedPath(contextRoot, contextRoot, ".git")
-		} else {
-			resolvedDotGit, err = filepath.EvalSymlinks(dotGit)
+		root := ""
+		if confine && dir == contextRoot {
+			root = contextRoot
 		}
+		resolvedDotGit, err := resolveGitPath(root, dir, ".git", confine)
 		if err != nil {
 			return "", "", err
 		}
@@ -362,10 +280,7 @@ func findGitDir(contextRoot string) (gitDir, confineRoot string, err error) {
 			return "", "", err
 		}
 		if fi.IsDir() {
-			if inContext {
-				return resolvedDotGit, contextRoot, nil
-			}
-			return resolvedDotGit, "", nil
+			return resolvedDotGit, root, nil
 		}
 		data, err := os.ReadFile(resolvedDotGit)
 		if err != nil {
@@ -375,27 +290,31 @@ func findGitDir(contextRoot string) (gitDir, confineRoot string, err error) {
 		if !ok {
 			return "", "", fmt.Errorf("%s is not a gitdir file", dotGit)
 		}
-		var resolved string
-		if inContext {
-			resolved, err = confinedPath(contextRoot, contextRoot, target)
-		} else {
-			resolved, err = filepath.EvalSymlinks(resolve(dir, target))
-		}
+		resolved, err := resolveGitPath(root, dir, target, confine)
 		if err != nil {
 			return "", "", fmt.Errorf("resolving gitdir %q: %w", target, err)
 		}
-		resolvedInfo, err := os.Stat(resolved)
-		if err != nil {
-			return "", "", err
+		if confine {
+			resolvedInfo, err := os.Stat(resolved)
+			if err != nil {
+				return "", "", err
+			}
+			if !resolvedInfo.IsDir() {
+				return "", "", fmt.Errorf("gitdir %q is not a directory", target)
+			}
 		}
-		if !resolvedInfo.IsDir() {
-			return "", "", fmt.Errorf("gitdir %q is not a directory", target)
-		}
-		if inContext {
-			return resolved, contextRoot, nil
-		}
-		return resolved, "", nil
+		return resolved, root, nil
 	}
+}
+
+func resolveGitPath(root, base, target string, confine bool) (string, error) {
+	if !confine {
+		return resolve(base, target), nil
+	}
+	if root == "" {
+		return filepath.EvalSymlinks(resolve(base, target))
+	}
+	return confinedPath(root, base, target)
 }
 
 func confinedPath(root, base, target string) (string, error) {
@@ -422,13 +341,8 @@ func isValidGitSHA(s string) bool {
 	if len(s) != 40 && len(s) != 64 {
 		return false
 	}
-	for i := range len(s) {
-		c := s[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
-			return false
-		}
-	}
-	return true
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
 func resolve(base, path string) string {

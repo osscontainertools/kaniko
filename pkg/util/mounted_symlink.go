@@ -31,32 +31,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func hasProtectedNonMountEntry(cleanedPath string) bool {
-	if HasFilepathPrefix(filepath.Clean(config.KanikoDir), cleanedPath, false) {
-		return true
-	}
-	for _, entry := range defaultIgnoreList {
-		if HasFilepathPrefix(entry.Path, cleanedPath, false) {
-			return true
-		}
-	}
-	for _, v := range volumes {
-		if HasFilepathPrefix(filepath.Clean(v), cleanedPath, false) {
-			return true
-		}
-	}
-	return false
-}
-
 // A mount can be neither unlinked nor renamed, but a directory holding one can be renamed and the
 // mount travels with it. That frees the name for the base image symlink, and since the two are one
 // directory the mount stays reachable at the path the runtime gave it.
 func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 	cleanedPath := filepath.Clean(path)
-	if hasProtectedNonMountEntry(cleanedPath) {
-		logrus.Warnf("Not moving paths under %s to %s: contains a non-mount ignored path", path, linkname)
-		return false, nil
-	}
 	mountPoints, err := readMountPoints(config.MountInfoPath)
 	if err != nil {
 		return false, fmt.Errorf("reading mountinfo before relocating %s: %w", path, err)
@@ -72,6 +51,18 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 	if !hasMountUnderPath {
 		logrus.Warnf("Not moving paths under %s to %s: no mounted filesystem resides under %s", path, linkname, path)
 		return false, nil
+	}
+	for _, entry := range defaultIgnoreList {
+		if HasFilepathPrefix(entry.Path, cleanedPath, false) {
+			logrus.Warnf("Not moving paths under %s to %s: contains a non-mount ignored path %s", path, linkname, entry.Path)
+			return false, nil
+		}
+	}
+	for _, v := range volumes {
+		if HasFilepathPrefix(filepath.Clean(v), cleanedPath, false) {
+			logrus.Warnf("Not moving paths under %s to %s: contains a non-mount ignored path %s", path, linkname, v)
+			return false, nil
+		}
 	}
 	for _, entry := range ignorelist {
 		entryPath := filepath.Clean(entry.Path)

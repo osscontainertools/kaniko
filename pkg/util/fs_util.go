@@ -94,25 +94,44 @@ var defaultIgnoreList = []IgnoreListEntry{
 
 var ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
 
-func init() {
-	config.OnKanikoDirChange(func(oldDir, newDir string) {
-		oldClean := filepath.Clean(oldDir)
-		newClean := filepath.Clean(newDir)
-		updated := false
-		for i := range defaultIgnoreList {
-			if defaultIgnoreList[i].Path == oldClean {
-				defaultIgnoreList[i].Path = newClean
-				updated = true
-			}
+func UpdateKanikoDirIgnore(oldDir, newDir string) {
+	oldClean := filepath.Clean(oldDir)
+	newClean := filepath.Clean(newDir)
+	updated := false
+	for i := range defaultIgnoreList {
+		if defaultIgnoreList[i].Path == oldClean {
+			defaultIgnoreList[i].Path = newClean
+			updated = true
 		}
-		if !updated {
-			defaultIgnoreList = append([]IgnoreListEntry{{
-				Path:            newClean,
-				PrefixMatchOnly: false,
-			}}, defaultIgnoreList...)
+	}
+	if !updated {
+		defaultIgnoreList = append([]IgnoreListEntry{{
+			Path:            newClean,
+			PrefixMatchOnly: false,
+		}}, defaultIgnoreList...)
+	}
+	ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
+}
+
+func SymlinkOnPath(base, rel string) (string, error) {
+	cur := base
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
 		}
-		ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
-	})
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if IsSymlink(fi) {
+			return cur, nil
+		}
+	}
+	return "", nil
 }
 
 var volumes = []string{}
