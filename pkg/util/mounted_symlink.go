@@ -22,6 +22,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	securejoin "github.com/cyphar/filepath-securejoin"
@@ -45,33 +46,26 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("cannot restore symlink %s -> %s: %w", path, linkname, err)
 	}
-	if target == path || CheckCleanedPathAgainstIgnoreList(target) {
+	if target == path {
 		return false, nil
 	}
-	// moveMounts follows symlinks the base image ships below target, which could carry a mount anywhere
-	redirected := false
+	// moveMounts follows symlinks the base image ships below target, so every path it reaches is checked.
+	// childDirInIgnoreList misses / unless FF_KANIKO_LITERAL_PATH_PREFIX is set
+	protected := false
 	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(path, p)
+		moved := target + strings.TrimPrefix(p, path)
+		resolved, err := containedJoin(dest, strings.TrimPrefix(moved, dest))
 		if err != nil {
 			return err
 		}
-		moved := filepath.Join(target, rel)
-		inDest, err := filepath.Rel(dest, moved)
-		if err != nil {
-			return err
-		}
-		resolved, err := securejoin.SecureJoin(dest, inDest)
-		if err != nil {
-			return err
-		}
-		if resolved != moved {
-			redirected = true
+		if resolved == "/" || CheckCleanedPathAgainstIgnoreList(resolved) || childDirInIgnoreList(resolved) {
+			protected = true
 			return filepath.SkipAll
 		}
-		if d.IsDir() && p != path && CheckCleanedPathAgainstIgnoreList(p) {
+		if d.IsDir() && CheckCleanedPathAgainstIgnoreList(p) {
 			return filepath.SkipDir
 		}
 		return nil
@@ -79,8 +73,8 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if redirected {
-		logrus.Debugf("Not moving the mounts under %s, %s holds a symlink they would follow", path, target)
+	if protected {
+		logrus.Debugf("Not moving the mounts under %s to %s, which leads into an ignored path", path, target)
 		return false, nil
 	}
 	logrus.Debugf("Moving the mounts under %s to %s, %s is the name the base image ships as a symlink", path, target, path)
