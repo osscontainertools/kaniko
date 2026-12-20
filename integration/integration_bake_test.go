@@ -17,6 +17,7 @@ limitations under the License.
 package integration
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path"
@@ -24,6 +25,7 @@ import (
 	"testing"
 
 	"github.com/osscontainertools/kaniko/pkg/bake"
+	"github.com/osscontainertools/kaniko/pkg/tracing"
 )
 
 // Each image ships its fixture at /ctx, a mount would hide it.
@@ -37,6 +39,18 @@ var bakeSelectedTargets = map[string][]string{
 
 var bakefileDirs = map[string]string{
 	"test_issue_mz1418": "sub",
+}
+
+var bakeEnvs = map[string][]string{
+	"test_issue_mz1679": {tracing.EndpointEnv + "=file:///dev/stdout"},
+}
+
+var bakeExpectErr = map[string]int{
+	"test_issue_mz1679": 1,
+}
+
+var bakeOutputChecks = map[string]func(string, []byte) error{
+	"test_issue_mz1679": checkTrace(otlpStatusError, "missing.txt"),
 }
 
 // TestBake is a smoke test for the bake subcommand. For each folder under
@@ -86,6 +100,9 @@ func TestBake(t *testing.T) {
 			kanikoFlags = addAuthFlags(kanikoFlags)
 			kanikoFlags = addCoverageFlags(kanikoFlags)
 			kanikoFlags = addKanikoEnvFlags(kanikoFlags, t.Name())
+			for _, env := range bakeEnvs[name] {
+				kanikoFlags = append(kanikoFlags, "-e", env)
+			}
 			// Match buildx's OCI registry output; Kaniko otherwise inherits the base image format.
 			kanikoFlags = append(kanikoFlags, executorImage, "bake", path.Join("/ctx", bakefileDir, "kaniko-bake.hcl"), "-c", "/ctx", "--image-format=oci")
 			dockerFlags := []string{"buildx", "bake", "-f", filepath.Join(bakefileDir, "docker-bake.hcl")}
@@ -108,8 +125,23 @@ func TestBake(t *testing.T) {
 			kanikoFlags = append(kanikoFlags, selected...)
 
 			kanikoCmd := exec.Command("docker", kanikoFlags...)
-			if out, err := RunCommandWithoutTest(kanikoCmd); err != nil {
+			out, err := RunCommandWithoutTest(kanikoCmd)
+			wantCode, expectErr := bakeExpectErr[name]
+			if expectErr {
+				var exitErr *exec.ExitError
+				if !errors.As(err, &exitErr) || exitErr.ExitCode() != wantCode {
+					t.Fatalf("%v: want exit code %d, got %v\n%s", kanikoCmd.Args, wantCode, err, string(out))
+				}
+			} else if err != nil {
 				t.Fatalf("%v: %v\n%s", kanikoCmd.Args, err, string(out))
+			}
+			if check := bakeOutputChecks[name]; check != nil {
+				if err := check(name, out); err != nil {
+					t.Fatalf("%v\n%s", err, string(out))
+				}
+			}
+			if expectErr {
+				return
 			}
 
 			dockerCmd := exec.Command("docker", dockerFlags...)

@@ -684,17 +684,18 @@ Multiple names can be passed as a comma-separated list.
 
 Kaniko can export an OpenTelemetry trace of each build so you can track build times, cache hits and misses, and which Dockerfile instructions keep busting the cache. With the [GitLab components](#running-kaniko-in-gitlab-ci) and the [GitHub action](#running-kaniko-in-github-actions), set `telemetry: firn` or `telemetry: custom` with the endpoint, and they request the job's ID token themselves. On GitHub, the job needs the permission `id-token: write`.
 
-Without them, telemetry is off by default and a no-op unless you point it at a collector:
+Without them, telemetry is off by default and a no-op unless you point it at a collector or a local file:
 
 ```sh
 KANIKO_TELEMETRY_ENDPOINT=http://otel-collector:4318
+KANIKO_TELEMETRY_ENDPOINT=file:///traces/build.json
 ```
 
 Each build becomes a trace, with a span per build phase and Dockerfile command. Telemetry is best effort and never fails a build.
 
 **What leaves the machine**: traces carry build details unredacted, including the text of every instruction, listed in [What leaves the machine](docs/telemetry.md#what-leaves-the-machine). `KANIKO_TELEMETRY_OMIT_DOCKERFILE=true` withholds the full Dockerfile source, the build plan and the arguments of `RUN`, `ENV` and `ARG`. The value behind a `RUN --mount=type=secret` and the contents of a `--mount=type=cache` are never sent. If your Dockerfile or `RUN` commands contain credentials, treat the collector as part of your secret boundary.
 
-Spans are sent over OTLP/**HTTP(S)**, OTLP/**gRPC** is not supported. The endpoint URL must include a scheme, and only `KANIKO_TELEMETRY_ENDPOINT` enables tracing, the standard `OTEL_EXPORTER_OTLP_ENDPOINT` alone does not.
+Spans are sent over OTLP/**HTTP(S)** or written as OTLP/JSON to a `file://` path; OTLP/**gRPC** is not supported. The endpoint URL must include a scheme, and only `KANIKO_TELEMETRY_ENDPOINT` enables tracing, the standard `OTEL_EXPORTER_OTLP_ENDPOINT` alone does not.
 
 See [Telemetry attributes](docs/telemetry.md) for the full list of exported span attributes.
 

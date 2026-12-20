@@ -2,13 +2,21 @@
 
 With the [GitLab components](../README.md#running-kaniko-in-gitlab-ci) or the [GitHub action](../README.md#running-kaniko-in-github-actions), set `telemetry: firn`, or `telemetry: custom` with the endpoint. They request the job's ID token and set the variables below. On GitHub, the job needs the permission `id-token: write`. The rest of this page is for running kaniko without them, and lists what a trace contains.
 
-kaniko can export an OpenTelemetry trace of each build. It is off by default and enabled by pointing it at an OTLP collector:
+kaniko can export an OpenTelemetry trace of each build. It is off by default and enabled by setting `KANIKO_TELEMETRY_ENDPOINT` to an OTLP collector URL or a local file URL:
 
 ```sh
 KANIKO_TELEMETRY_ENDPOINT=http://otel-collector:4318
 ```
 
-Spans are sent over OTLP/HTTP (`http://` or `https://`, collector port 4318 by default). OTLP/gRPC (port 4317) is not supported. The endpoint URL must include a scheme. `OTEL_EXPORTER_OTLP_HEADERS` authenticates to the collector and `OTEL_RESOURCE_ATTRIBUTES` adds fleet labels of your own.
+or, to keep the trace without running a collector:
+
+```sh
+KANIKO_TELEMETRY_ENDPOINT=file:///traces/build.json
+```
+
+For `http://` and `https://` endpoints, spans are sent over OTLP/HTTP (collector port 4318 by default). OTLP/gRPC (port 4317) is not supported. The endpoint URL must include a scheme. `OTEL_EXPORTER_OTLP_HEADERS` authenticates to the collector and `OTEL_RESOURCE_ATTRIBUTES` adds fleet labels of your own.
+
+For `file://` endpoints, kaniko writes the trace as one line of OTLP/JSON when it exits, also when the build fails. Put the file on a mounted volume outside the build context, so it outlives the container and is not copied into a later image.
 
 Each build is one trace: a root `build` span, a `Stage` span per build stage, and under each stage a span per build phase and Dockerfile command. Stage and command spans are named `Stage` and `Command` (low cardinality, so backends can aggregate on the name). The full instruction text is in the `kaniko.command` attribute. The build phases keep their descriptive names.
 
@@ -119,7 +127,7 @@ Never put a tenant, customer or account identifier here. A multi-tenant collecto
 | Attribute | Value |
 | --- | --- |
 | `kaniko.version` | kaniko version |
-| `kaniko.telemetry.auth` | how the exporter authenticated: `exchange`, `env` or `none` |
+| `kaniko.telemetry.auth` | how the exporter authenticated: `exchange`, `env` or `none` (HTTP endpoints only) |
 | `kaniko.dockerfile` | Dockerfile path |
 | `kaniko.dockerfile.content` | full Dockerfile source (absent for URL Dockerfiles) |
 | `kaniko.dockerignore.content` | the applied `.dockerignore`, resolved as `<dockerfile>.dockerignore` then `<context>/.dockerignore` |

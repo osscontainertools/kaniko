@@ -58,6 +58,7 @@ var (
 	deferred *deferredProcessor
 	opts     *config.KanikoOptions
 	exported chan struct{}
+	filePath string
 )
 
 const shutdownFlushTimeout = 5 * time.Second
@@ -93,7 +94,16 @@ func Init(ctx context.Context, o *config.KanikoOptions) {
 	if endpoint == "" {
 		return
 	}
-	if strings.HasPrefix(endpoint, "http://") {
+	var path string
+	if p, ok := strings.CutPrefix(endpoint, "file://"); ok {
+		// resolved now: the build chdirs to "/" before the trace is written
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			logrus.Warnf("tracing disabled: resolving %s: %v", EndpointEnv, err)
+			return
+		}
+		path = abs
+	} else if strings.HasPrefix(endpoint, "http://") {
 		logrus.Warnf("%s uses plaintext http: spans (including Dockerfile content) are sent unencrypted", EndpointEnv)
 	}
 	dp := &deferredProcessor{}
@@ -108,7 +118,7 @@ func Init(ctx context.Context, o *config.KanikoOptions) {
 	sctx, span := tracer.Start(ctx, "build")
 
 	mu.Lock()
-	provider, rootSpan, deferred, opts = tp, span, dp, o
+	provider, rootSpan, deferred, opts, filePath = tp, span, dp, o, path
 	mu.Unlock()
 
 	timing.SetTracer(sctx, tracer)
@@ -158,8 +168,16 @@ func exportLocked(ctx context.Context) {
 		}
 	}
 
-	envHeaders, req := exportAuth()
 	o := *opts
+	if filePath != "" {
+		res, err := buildResource(ctx, &o, content)
+		if err != nil {
+			logrus.Debugf("tracing: partial resource, continuing: %v", err)
+		}
+		dp.attach(&fileProcessor{path: filePath}, res)
+		return
+	}
+	envHeaders, req := exportAuth()
 	done := make(chan struct{})
 	exported = done
 	go func() {

@@ -26,6 +26,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/buildenv"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/logging"
+	"github.com/osscontainertools/kaniko/pkg/tracing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/spf13/cobra"
 )
@@ -97,7 +98,8 @@ The bakefile is HCL and looks like this:
 It is the analogue of a docker-bake.hcl, expressed in kaniko's commands rather
 than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 	Args: cobra.MinimumNArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
+	RunE: func(cmd *cobra.Command, args []string) (retErr error) {
+		defer func() { tracing.Shutdown(retErr) }()
 		if err := logging.Configure(logLevel, logFormat, logTimestamp); err != nil {
 			return err
 		}
