@@ -11,12 +11,12 @@ KANIKO_TELEMETRY_ENDPOINT=http://otel-collector:4318
 or, to keep the trace without running a collector:
 
 ```sh
-KANIKO_TELEMETRY_ENDPOINT=file:///workspace/trace.json
+KANIKO_TELEMETRY_ENDPOINT=file:///traces/build.json
 ```
 
 For `http://` and `https://` endpoints, spans are sent over OTLP/HTTP (collector port 4318 by default). OTLP/gRPC (port 4317) is not supported. The endpoint URL must include a scheme. `OTEL_EXPORTER_OTLP_HEADERS` authenticates to the collector and `OTEL_RESOURCE_ATTRIBUTES` adds fleet labels of your own.
 
-For `file://` endpoints, kaniko buffers the build's spans in memory and writes one single-line OTLP/JSON document (`ExportTraceServiceRequest`) when the executor exits — on success and on handled failures once build setup has started (early CLI flag or bakefile validation errors exit before tracing is initialized) — creating parent directories if needed. Writing only on exit keeps the current run's trace out of image snapshots and safe from filesystem cleanups between stages; however, a trace file left behind by a previous run inside a reused build context can still be copied into the image, so place traces outside the build context or exclude the trace path in `.dockerignore`. Point the path at a mounted volume so the file is preserved outside the container and is not removed by `--cleanup`. The single-line OTLP/JSON format is valid JSON (for `jq`, scripts, or later replay to an OTLP/HTTP collector with `Content-Type: application/json`) as well as valid single-line OTLP JSONL (multiple build traces can be concatenated). Collector authentication variables (`OTEL_EXPORTER_OTLP_HEADERS`, `KANIKO_TELEMETRY_TOKEN_EXCHANGE_ENDPOINT`) do not apply to `file://` endpoints.
+For `file://` endpoints, kaniko writes the trace as one line of OTLP/JSON when it exits, also when the build fails. Put the file on a mounted volume outside the build context, so it outlives the container and is not copied into a later image.
 
 Each build is one trace: a root `build` span, a `Stage` span per build stage, and under each stage a span per build phase and Dockerfile command. Stage and command spans are named `Stage` and `Command` (low cardinality, so backends can aggregate on the name). The full instruction text is in the `kaniko.command` attribute. The build phases keep their descriptive names.
 

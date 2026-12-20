@@ -688,8 +688,7 @@ Without them, telemetry is off by default and a no-op unless you point it at a c
 
 ```sh
 KANIKO_TELEMETRY_ENDPOINT=http://otel-collector:4318
-# or write a single-line OTLP/JSON trace on exit without a collector:
-KANIKO_TELEMETRY_ENDPOINT=file:///workspace/trace.json
+KANIKO_TELEMETRY_ENDPOINT=file:///traces/build.json
 ```
 
 Each build becomes a trace, with a span per build phase and Dockerfile command. Telemetry is best effort and never fails a build.

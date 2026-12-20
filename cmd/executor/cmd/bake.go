@@ -99,11 +99,7 @@ It is the analogue of a docker-bake.hcl, expressed in kaniko's commands rather
 than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) (retErr error) {
-		defer func() {
-			if retErr != nil {
-				tracing.Shutdown(retErr)
-			}
-		}()
+		defer func() { tracing.Shutdown(retErr) }()
 		if err := logging.Configure(logLevel, logFormat, logTimestamp); err != nil {
 			return err
 		}
