@@ -18,6 +18,7 @@ package integration
 
 import (
 	"archive/tar"
+	"errors"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -1638,21 +1639,11 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 	"Dockerfile_test_issue_mz1230_tar": func(_ string) []string {
 		return indexFileMount("Dockerfile_test_issue_mz1230_tar")
 	},
-	"Dockerfile_test_confine_context_root_local": func(_ string) []string {
-		return symlinkContextMount("Dockerfile_test_confine_context_root_local")
-	},
-	"Dockerfile_test_confine_context_root_subpath": func(_ string) []string {
-		return symlinkContextMount("Dockerfile_test_confine_context_root_subpath")
-	},
-	"Dockerfile_test_confine_context_root_tar_subpath": func(_ string) []string {
-		return symlinkContextMount("Dockerfile_test_confine_context_root_tar_subpath")
-	},
-	"Dockerfile_test_confine_context_root_dangling": func(_ string) []string {
-		return symlinkContextMount("Dockerfile_test_confine_context_root_dangling")
-	},
-	"Dockerfile_test_confine_context_root_kaniko": func(_ string) []string {
-		return symlinkContextMount("Dockerfile_test_confine_context_root_kaniko")
-	},
+	"Dockerfile_test_confine_context_root_local":       symlinkContextMount("Dockerfile_test_confine_context_root_local"),
+	"Dockerfile_test_confine_context_root_subpath":     symlinkContextMount("Dockerfile_test_confine_context_root_subpath"),
+	"Dockerfile_test_confine_context_root_tar_subpath": symlinkContextMount("Dockerfile_test_confine_context_root_tar_subpath"),
+	"Dockerfile_test_confine_context_root_dangling":    symlinkContextMount("Dockerfile_test_confine_context_root_dangling"),
+	"Dockerfile_test_confine_context_root_kaniko":      symlinkContextMount("Dockerfile_test_confine_context_root_kaniko"),
 }
 
 var historyDockerfiles = map[string]string{
@@ -1678,21 +1669,27 @@ func indexFileMount(dockerfile string) []string {
 	return []string{"-v", dir + ":/index"}
 }
 
-func symlinkContextMount(dockerfile string) []string {
-	dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
-	err := os.RemoveAll(dir)
-	if err != nil {
-		panic(err)
-	}
-	for _, sub := range []string{"secret", "services"} {
-		err = os.MkdirAll(filepath.Join(dir, sub), 0o755)
-		if err != nil {
+func symlinkContextMount(dockerfile string) func(string) []string {
+	return func(_ string) []string {
+		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
+		if err := writeSymlinkContext(dir); err != nil {
 			panic(err)
 		}
+		return []string{"-v", dir + ":/confine-ctx:ro", "-w", "/confine-ctx"}
 	}
-	err = os.WriteFile(filepath.Join(dir, "secret", "config"), []byte("secret\n"), 0o644)
-	if err != nil {
-		panic(err)
+}
+
+func writeSymlinkContext(dir string) error {
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	for _, sub := range []string{"secret", "services"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "secret", "config"), []byte("secret\n"), 0o644); err != nil {
+		return err
 	}
 	links := map[string]string{
 		"services/api":      "../secret",
@@ -1700,19 +1697,17 @@ func symlinkContextMount(dockerfile string) []string {
 		"services/kaniko":   "/kaniko",
 	}
 	for name, target := range links {
-		err = os.Symlink(target, filepath.Join(dir, name))
-		if err != nil {
-			panic(err)
+		if err := os.Symlink(target, filepath.Join(dir, name)); err != nil {
+			return err
 		}
 	}
-	writeSymlinkContextTar(filepath.Join(dir, "ctx.tar.gz"))
-	return []string{"-v", dir + ":/confine-ctx:ro", "-w", "/confine-ctx"}
+	return writeSymlinkContextTar(filepath.Join(dir, "ctx.tar.gz"))
 }
 
-func writeSymlinkContextTar(dst string) {
+func writeSymlinkContextTar(dst string) error {
 	f, err := os.Create(dst)
 	if err != nil {
-		panic(err)
+		return err
 	}
 	gw := gzip.NewWriter(f)
 	tw := tar.NewWriter(gw)
@@ -1722,21 +1717,7 @@ func writeSymlinkContextTar(dst string) {
 		Linkname: "..",
 		Mode:     0o777,
 	})
-	if err != nil {
-		panic(err)
-	}
-	err = tw.Close()
-	if err != nil {
-		panic(err)
-	}
-	err = gw.Close()
-	if err != nil {
-		panic(err)
-	}
-	err = f.Close()
-	if err != nil {
-		panic(err)
-	}
+	return errors.Join(err, tw.Close(), gw.Close(), f.Close())
 }
 
 func gitlabJob(ctx string) []string {
