@@ -73,7 +73,15 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 		chownOwner = owner
 	}
 
-	srcs, dest, err := util.ResolveEnvAndWildcards(a.cmd.SourcesAndDest, a.fileContext, replacementEnvs)
+	link := kConfig.FF.CopyLink && a.cmd.Link
+
+	var srcs []string
+	var dest string
+	if link {
+		srcs, dest, err = util.ResolveLinkEnvAndWildcards(a.cmd.SourcesAndDest, a.fileContext, replacementEnvs)
+	} else {
+		srcs, dest, err = util.ResolveEnvAndWildcards(a.cmd.SourcesAndDest, a.fileContext, replacementEnvs)
+	}
 	if err != nil {
 		return err
 	}
@@ -130,7 +138,12 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			return fmt.Errorf("checksum requires HTTP(S) sources, got %s", src)
 		}
 		if util.IsSrcRemoteFileURL(src) {
-			urlDest, err := util.URLDestinationFilepath(src, dest, cwd, replacementEnvs)
+			var urlDest string
+			if link {
+				urlDest, err = util.LinkURLDestinationFilepath(src, dest, cwd, replacementEnvs)
+			} else {
+				urlDest, err = util.URLDestinationFilepath(src, dest, cwd, replacementEnvs)
+			}
 			if err != nil {
 				return err
 			}
@@ -138,8 +151,8 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			download := urlDest
 			if unpackRemote {
 				download = filepath.Join(staging, filepath.Base(urlDest))
-			} else if kConfig.FF.CopyLink && a.cmd.Link {
-				err = materializeLinkDest(urlDest)
+			} else if link {
+				err = materializeLinkDest(urlDest, false)
 				if err != nil {
 					return fmt.Errorf("materializing link destination: %w", err)
 				}
@@ -188,8 +201,8 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				if err != nil {
 					return fmt.Errorf("determining dest for tar: %w", err)
 				}
-				if kConfig.FF.CopyLink && a.cmd.Link {
-					err = materializeLinkDest(tarDest)
+				if link {
+					err = materializeLinkDest(tarDest, true)
 					if err != nil {
 						return fmt.Errorf("materializing link destination: %w", err)
 					}
@@ -220,8 +233,8 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			default:
 				// docker places a download that turns out not to be an archive, --unpack is not an assertion
 				// an existing parent is left alone, MkdirAllWithPermissions would replace a symlink with a directory
-				if kConfig.FF.CopyLink && a.cmd.Link {
-					err = materializeLinkDest(urlDest)
+				if link {
+					err = materializeLinkDest(urlDest, false)
 					if err != nil {
 						return fmt.Errorf("materializing link destination: %w", err)
 					}
@@ -264,8 +277,8 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			if err != nil {
 				return fmt.Errorf("determining dest for tar: %w", err)
 			}
-			if kConfig.FF.CopyLink && a.cmd.Link {
-				err = materializeLinkDest(tarDest)
+			if link {
+				err = materializeLinkDest(tarDest, true)
 				if err != nil {
 					return fmt.Errorf("materializing link destination: %w", err)
 				}
@@ -344,7 +357,13 @@ func copyCachedSource(src, dest string, owner *util.Owner, perm os.FileMode, che
 }
 
 func RequireAddChecksum(cmd *instructions.AddCommand, fileContext util.FileContext, replacementEnvs []string) error {
-	srcs, _, err := util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
+	var srcs []string
+	var err error
+	if kConfig.FF.CopyLink && cmd.Link {
+		srcs, _, err = util.ResolveLinkEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
+	} else {
+		srcs, _, err = util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
+	}
 	if err != nil {
 		return err
 	}
@@ -469,7 +488,13 @@ func addCmdFilesUsedFromContext(config *v1.Config, buildArgs *dockerfile.BuildAr
 ) ([]string, error) {
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
 
-	srcs, _, err := util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
+	var srcs []string
+	var err error
+	if kConfig.FF.CopyLink && cmd.Link {
+		srcs, _, err = util.ResolveLinkEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
+	} else {
+		srcs, _, err = util.ResolveEnvAndWildcards(cmd.SourcesAndDest, fileContext, replacementEnvs)
+	}
 	if err != nil {
 		return nil, err
 	}

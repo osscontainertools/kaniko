@@ -513,6 +513,8 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz1764_6": 1,
 	"Dockerfile_test_issue_mz881":    1,
 	"Dockerfile_test_issue_mz1133_2": 1,
+	"Dockerfile_test_issue_mz1178_1": 1,
+	"Dockerfile_test_issue_mz1178_2": 1,
 
 	"Dockerfile_test_issue_mz1230_no_index":            1,
 	"Dockerfile_test_issue_mz1230_no_push_tar":         1,
@@ -556,6 +558,8 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_issue_mz1764_6":                   "in the kaniko directory",
 	"Dockerfile_test_issue_mz881":                      "x509: certificate signed by unknown authority",
 	"Dockerfile_test_issue_mz1133_2":                   "--link needs a numeric USER or --chown",
+	"Dockerfile_test_issue_mz1178_1":                   "cannot remove /etc: contains an ignored path",
+	"Dockerfile_test_issue_mz1178_2":                   "cannot remove /proc: path is ignored",
 	"Dockerfile_test_issue_mz1230_no_index":            "--index-file requires --provenance",
 	"Dockerfile_test_issue_mz1230_no_push_tar":         "--provenance with --no-push stores the attestation only in --oci-layout-path",
 	"Dockerfile_test_issue_mz1230_tar_no_index":        "--tar-path with --provenance requires --index-file",

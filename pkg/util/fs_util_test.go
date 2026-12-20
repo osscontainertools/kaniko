@@ -1332,8 +1332,8 @@ func Test_childDirInSkiplist(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			ignorelist = tt.args.ignorelist
-			if got := childDirInIgnoreList(tt.args.path); got != tt.want {
-				t.Errorf("childDirInIgnoreList() = %v, want %v", got, tt.want)
+			if got := ChildDirInIgnoreList(tt.args.path); got != tt.want {
+				t.Errorf("ChildDirInIgnoreList() = %v, want %v", got, tt.want)
 			}
 		})
 	}

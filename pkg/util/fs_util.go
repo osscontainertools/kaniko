@@ -291,7 +291,7 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []st
 				logrus.Tracef("Not deleting %s, as it's ignored", path)
 				continue
 			}
-			if childDirInIgnoreList(path) {
+			if ChildDirInIgnoreList(path) {
 				logrus.Tracef("Not deleting %s, as it contains a ignored path", path)
 				continue
 			}
@@ -348,7 +348,7 @@ func DeleteFilesystem() error {
 			logrus.Debugf("Not deleting %s, as it's ignored", path)
 			return nil
 		}
-		if childDirInIgnoreList(path) {
+		if ChildDirInIgnoreList(path) {
 			logrus.Debugf("Not deleting %s, as it contains a ignored path", path)
 			return nil
 		}
@@ -367,8 +367,8 @@ func isExist(path string) bool {
 	return false
 }
 
-// childDirInIgnoreList returns true if there is a child file or directory of the path in the ignorelist
-func childDirInIgnoreList(path string) bool {
+// ChildDirInIgnoreList returns true if there is a child file or directory of the path in the ignorelist
+func ChildDirInIgnoreList(path string) bool {
 	for _, d := range ignorelist {
 		if HasFilepathPrefix(d.Path, path, d.PrefixMatchOnly) {
 			return true
@@ -378,7 +378,7 @@ func childDirInIgnoreList(path string) bool {
 }
 
 func removeAllSkipIgnored(path string) (skip bool, err error) {
-	if !childDirInIgnoreList(path) {
+	if !ChildDirInIgnoreList(path) {
 		return false, os.RemoveAll(path)
 	}
 	logrus.Debugf("Not removing %s, as it contains an ignored path", path)
@@ -395,7 +395,7 @@ func removeAllSkipIgnored(path string) (skip bool, err error) {
 			}
 			return nil
 		}
-		if childDirInIgnoreList(p) {
+		if ChildDirInIgnoreList(p) {
 			return nil
 		}
 		rmErr := os.RemoveAll(p)
@@ -1037,9 +1037,8 @@ type timestampUpdate struct {
 	dest string
 }
 
-// CopyDir copies the file or directory at src to dest
-// It returns a list of files it copied over
-func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
+// DirFiles returns the entries under src that survive .dockerignore and exclude filtering.
+func DirFiles(src string, context FileContext, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
@@ -1048,7 +1047,7 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 	}
 	files, err := RelativeFiles("", src)
 	if err != nil {
-		return nil, fmt.Errorf("copying dir: %w", err)
+		return nil, err
 	}
 	if exclude != nil {
 		var kept []string
@@ -1062,10 +1061,25 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 		}
 		files = kept
 	}
-	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner)
+	var included []string
+	for _, file := range files {
+		fullPath := filepath.Join(src, file)
+		if context.ExcludesFile(fullPath) {
+			logrus.Debugf("%s found in .dockerignore, ignoring", src)
+			continue
+		}
+		included = append(included, file)
+	}
+	return included, nil
 }
 
-func copyDirInner(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, collect bool, keepDestOwner bool) ([]string, error) {
+// CopyDirFiles copies the filtered entries from src to dest.
+// It returns a list of files it copied over.
+func CopyDirFiles(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, replaceDest bool) ([]string, error) {
+	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner, replaceDest)
+}
+
+func copyDirInner(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, collect bool, keepDestOwner bool, replaceDest bool) ([]string, error) {
 	var copiedFiles []string
 	var updates []timestampUpdate
 	hardlinksSeen := make(map[hardlinkKey]string)
@@ -1140,6 +1154,22 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			if err := createParentDirectory(destPath, &linkOwner, dirPerm...); err != nil {
 				return nil, err
 			}
+			if replaceDest {
+				_, err := os.Lstat(destPath)
+				switch {
+				case os.IsNotExist(err):
+				case err != nil:
+					return nil, err
+				default:
+					if ChildDirInIgnoreList(destPath) {
+						return nil, fmt.Errorf("cannot remove %s: contains an ignored path", destPath)
+					}
+					err = os.RemoveAll(destPath)
+					if err != nil {
+						return nil, err
+					}
+				}
+			}
 			if err := os.Link(linkDst, destPath); err != nil {
 				return nil, err
 			}
@@ -1156,6 +1186,22 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			logrus.Warnf("Ignoring special file %s, not copying to %s", fullPath, destPath)
 			continue
 		} else {
+			if replaceDest {
+				fiDest, err := os.Lstat(destPath)
+				switch {
+				case os.IsNotExist(err):
+				case err != nil:
+					return nil, err
+				case fiDest.IsDir() || !fiDest.Mode().IsRegular():
+					if ChildDirInIgnoreList(destPath) {
+						return nil, fmt.Errorf("cannot remove %s: contains an ignored path", destPath)
+					}
+					err = os.RemoveAll(destPath)
+					if err != nil {
+						return nil, err
+					}
+				}
+			}
 			// ... Else, we want to copy over a file
 			exclude, err := copyFile(fullPath, destPath, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList, true)
 			if err != nil {
@@ -1258,7 +1304,7 @@ func CopyTree(src, dest string, context FileContext, skipIgnoreList bool) error 
 	if err != nil {
 		return err
 	}
-	_, err = copyDirInner(files, src, dest, context, nil, mode.Set{}, true, skipIgnoreList, false, false)
+	_, err = copyDirInner(files, src, dest, context, nil, mode.Set{}, true, skipIgnoreList, false, false, false)
 	return err
 }
 
@@ -1761,7 +1807,7 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 			}
 		}
 	}
-	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false)
+	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false, false)
 	return err
 }
 
