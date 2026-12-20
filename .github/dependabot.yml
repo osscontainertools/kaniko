@@ -51,6 +51,7 @@ updates:
     directories:
       - /deploy
       - /.devcontainer
+      - /.oss-scanner
     open-pull-requests-limit: 50
     schedule:
       interval: daily
