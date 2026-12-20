@@ -18,11 +18,11 @@ package integration
 
 import (
 	"archive/tar"
-	"errors"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
