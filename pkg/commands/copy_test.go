@@ -29,6 +29,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/testutil"
@@ -274,6 +275,9 @@ func Test_resolveIfSymlink(t *testing.T) {
 }
 
 func Test_CopyEnvAndWildcards(t *testing.T) {
+	previous := kConfig.FF.CopyFollowSymlink
+	kConfig.FF.CopyFollowSymlink = false
+	t.Cleanup(func() { kConfig.FF.CopyFollowSymlink = previous })
 	setupDirs := func(t *testing.T) (string, string) {
 		testDir := t.TempDir()
 
@@ -376,6 +380,9 @@ func Test_CopyEnvAndWildcards(t *testing.T) {
 }
 
 func TestCopyCommand_ExecuteCommand_Extended(t *testing.T) {
+	previous := kConfig.FF.CopyFollowSymlink
+	kConfig.FF.CopyFollowSymlink = false
+	t.Cleanup(func() { kConfig.FF.CopyFollowSymlink = previous })
 	_original := util.FSys
 	util.FSys = util.OSFS{}
 	defer func() { util.FSys = _original }()

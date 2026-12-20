@@ -244,6 +244,9 @@ func Test_ParentDirectories(t *testing.T) {
 }
 
 func Test_CheckIgnoreList(t *testing.T) {
+	previous := config.FF.LiteralPathPrefix
+	config.FF.LiteralPathPrefix = false
+	t.Cleanup(func() { config.FF.LiteralPathPrefix = previous })
 	type args struct {
 		path       string
 		ignorelist []IgnoreListEntry
@@ -660,6 +663,9 @@ func Test_UnTar(t *testing.T) {
 }
 
 func TestExtractFile(t *testing.T) {
+	previous := config.FF.CopySymlinkOwner
+	config.FF.CopySymlinkOwner = false
+	t.Cleanup(func() { config.FF.CopySymlinkOwner = previous })
 	type tc struct {
 		name     string
 		hdrs     []*tar.Header
@@ -804,6 +810,9 @@ func TestExtractFile(t *testing.T) {
 }
 
 func TestExtractFile_PathTraversal(t *testing.T) {
+	previous := config.FF.CopySymlinkOwner
+	config.FF.CopySymlinkOwner = false
+	t.Cleanup(func() { config.FF.CopySymlinkOwner = previous })
 	defaultTestTime, err := time.Parse(time.RFC3339, "1912-06-23T00:00:00Z")
 	if err != nil {
 		t.Fatal(err)
@@ -1081,6 +1090,9 @@ func TestExtractFile_PathTraversal(t *testing.T) {
 }
 
 func TestUnTar_PathTraversal(t *testing.T) {
+	previous := config.FF.CopySymlinkOwner
+	config.FF.CopySymlinkOwner = false
+	t.Cleanup(func() { config.FF.CopySymlinkOwner = previous })
 	makeTar := func(t *testing.T, hdrs ...tar.Header) *bytes.Buffer {
 		t.Helper()
 		var buf bytes.Buffer

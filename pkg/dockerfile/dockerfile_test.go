@@ -23,6 +23,7 @@ import (
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/testutil"
 )
 
@@ -366,6 +367,9 @@ func Test_baseImageIndex(t *testing.T) {
 }
 
 func Test_ResolveStagesArgs(t *testing.T) {
+	previous := config.FF.GlobalBuildArgs
+	config.FF.GlobalBuildArgs = false
+	t.Cleanup(func() { config.FF.GlobalBuildArgs = previous })
 	dockerfile := `
 	ARG IMAGE="ubuntu:16.04"
 	ARG LAST_STAGE_VARIANT
