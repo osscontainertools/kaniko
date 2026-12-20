@@ -86,6 +86,7 @@ target "base" {
       { name = "mounted-symlink-kaniko-base", file = "Dockerfile_test_mounted_symlink_kaniko", target = "base" },
       { name = "test-issue-mz1371-base", file = "Dockerfile_test_issue_mz1371", target = "base" },
       { name = "mounted-symlink-below-target-base", file = "Dockerfile_test_mounted_symlink_below_target", target = "base" },
+      { name = "mounted-symlink-nonmount-base", file = "Dockerfile_test_confine_mounted_symlink_nonmount", target = "base" },
       { name = "test-issue-mz1113-base", file = "Dockerfile_test_issue_mz1113", target = "base" },
       { name = "test-issue-mz1172-base", file = "Dockerfile_test_issue_mz1172", target = "base" },
       { name = "test-issue-mz1564-dotdot", file = "Dockerfile_test_issue_mz1564_1", target = "base" },
