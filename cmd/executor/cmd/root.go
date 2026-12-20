@@ -791,10 +791,12 @@ func checkLocalContext(contextPath string) error {
 		return fmt.Errorf("getting working directory: %w", err)
 	}
 	base, rel := filepath.Dir(absPath), filepath.Base(absPath)
-	if r, err := filepath.Rel(cwd, absPath); err == nil && cwd != string(filepath.Separator) && filepath.IsLocal(r) {
-		base, rel = cwd, r
+	below, err := filepath.Rel(cwd, absPath)
+	if err == nil && cwd != string(filepath.Separator) && filepath.IsLocal(below) {
+		base, rel = cwd, below
 	}
-	if link := symlinkOnPath(base, rel); link != "" {
+	link := symlinkOnPath(base, rel)
+	if link != "" {
 		return fmt.Errorf("context %s leads through a symlink at %s, name the directory it points to instead", contextPath, link)
 	}
 	return nil
@@ -805,7 +807,8 @@ func checkContextSubPath(base, subPath string) error {
 	if err != nil || !filepath.IsLocal(rel) {
 		return fmt.Errorf("context sub path %s escapes build context %s", subPath, base)
 	}
-	if link := symlinkOnPath(base, rel); link != "" {
+	link := symlinkOnPath(base, rel)
+	if link != "" {
 		return fmt.Errorf("context sub path %s leads through a symlink at %s, name the directory it points to instead", subPath, link)
 	}
 	return nil
