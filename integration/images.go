@@ -22,7 +22,6 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -1711,16 +1710,15 @@ func writeSymlinkContextTar(dst string) error {
 	}
 	defer f.Close()
 	gw := gzip.NewWriter(f)
+	defer gw.Close()
 	tw := tar.NewWriter(gw)
-	if err := tw.WriteHeader(&tar.Header{
+	defer tw.Close()
+	return tw.WriteHeader(&tar.Header{
 		Name:     "app",
 		Typeflag: tar.TypeSymlink,
 		Linkname: "..",
 		Mode:     0o777,
-	}); err != nil {
-		return err
-	}
-	return errors.Join(tw.Close(), gw.Close())
+	})
 }
 
 func gitlabJob(ctx string) []string {
