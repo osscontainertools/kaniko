@@ -50,7 +50,7 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 		return false, nil
 	}
 	protected := false
-	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+	err = fs.WalkDir(FSys, path, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
