@@ -49,7 +49,6 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 	if target == path {
 		return false, nil
 	}
-	// moveMounts follows symlinks the base image ships below target, so every path it reaches is checked.
 	// childDirInIgnoreList misses / unless FF_KANIKO_LITERAL_PATH_PREFIX is set
 	protected := false
 	err = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
