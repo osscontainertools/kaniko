@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+# mz1178: COPY --link over a volume fails explicitly instead of deleting the volume's contents.
+RUN mkdir -p /data/vol && echo keep > /data/vol/keep
+VOLUME /data/vol
+COPY --link context/foo /data/vol
