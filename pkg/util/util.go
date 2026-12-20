@@ -161,9 +161,11 @@ func CacheHasher() func(string) (string, error) {
 			buf := copyBufPool.Get().(*[]byte)
 			defer copyBufPool.Put(buf)
 			// hide f's WriterTo, otherwise CopyBuffer ignores buf
-			if _, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf); err != nil {
+			n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf)
+			if err != nil {
 				return "", err
 			}
+			timing.KeyBytesHashed.Add(n)
 		} else if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
 			linkPath, err := os.Readlink(p)
 			if err != nil {
@@ -172,6 +174,7 @@ func CacheHasher() func(string) (string, error) {
 			h.Write([]byte(linkPath))
 		}
 
+		timing.KeyFilesHashed.Add(1)
 		return hex.EncodeToString(h.Sum(nil)), nil
 	}
 	return hasher

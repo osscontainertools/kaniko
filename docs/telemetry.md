@@ -159,6 +159,19 @@ Never put a tenant, customer or account identifier here. A multi-tenant collecto
 
 The build span also carries the totals of the [counters](#counters) for the whole run.
 
+Each registry host the build talked to is a `kaniko.registry.host` event on the build span:
+
+| Attribute | Value |
+| --- | --- |
+| `kaniko.registry.host` | registry host name |
+| `kaniko.registry.host.sockets` | TCP connections to that host |
+| `kaniko.registry.host.requests` | HTTP requests to that host |
+| `kaniko.registry.host.requests.reused` | how many of those reused a connection |
+| `kaniko.registry.host.bytes.read` | bytes read from that host |
+| `kaniko.registry.host.bytes.written` | bytes written to that host |
+
+Behind a proxy, connections and bytes count against the proxy host, requests against the registry.
+
 ## Stage spans
 
 | Attribute | Value |
@@ -191,6 +204,8 @@ Each [layer hint](layer-hints.md) is a `kaniko.hint` event on the command span, 
 
 `kaniko.phase` is `network`, `build` or `kaniko`, and follows the span name.
 
+Each `Looking up cached layer` span is one lookup in the layer cache, with `kaniko.cache.hit` set to whether it found the layer.
+
 `Snapshotting FS` and `Snapshotting context` spans carry what the snapshot found:
 
 | Attribute | Value |
@@ -210,3 +225,5 @@ Work done per file is too frequent for a span of its own and is counted instead.
 | `kaniko.hash.bytes` | file content read for those hashes |
 | `kaniko.extract.entries` | tar entries extracted from layers |
 | `kaniko.extract.bytes` | file content extracted from layers |
+| `kaniko.cache_key.hash.files` | context files hashed for cache keys |
+| `kaniko.cache_key.hash.bytes` | file content read for those hashes |

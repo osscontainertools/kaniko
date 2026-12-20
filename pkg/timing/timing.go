@@ -91,6 +91,8 @@ var (
 	BytesHashed      atomic.Int64
 	ExtractedEntries atomic.Int64
 	ExtractedBytes   atomic.Int64
+	KeyFilesHashed   atomic.Int64
+	KeyBytesHashed   atomic.Int64
 )
 
 var counters = [...]struct {
@@ -102,6 +104,8 @@ var counters = [...]struct {
 	{"kaniko.hash.bytes", &BytesHashed},
 	{"kaniko.extract.entries", &ExtractedEntries},
 	{"kaniko.extract.bytes", &ExtractedBytes},
+	{"kaniko.cache_key.hash.files", &KeyFilesHashed},
+	{"kaniko.cache_key.hash.bytes", &KeyBytesHashed},
 }
 
 func counterAttributes(base [len(counters)]int64) []attribute.KeyValue {
@@ -155,7 +159,7 @@ var networkCategories = map[string]bool{
 	"Downloading base image":     true,
 	"Pushing cached layer":       true,
 	"Pushing cache pointer":      true,
-	"Resolving cache pointer":    true,
+	"Looking up cached layer":    true,
 	"Pushing image":              true,
 	"Awaiting cache uploads":     true,
 	"Total Push Time":            true,
