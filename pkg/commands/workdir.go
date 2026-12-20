@@ -24,7 +24,6 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/osscontainertools/kaniko/pkg/assert"
-	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -72,7 +71,7 @@ func (w *WorkdirCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile
 		return err
 	}
 	logrus.Infof("Changed working directory to %s", config.WorkingDir)
-	if kConfig.FF.LayerHints && util.CheckIgnoreList(config.WorkingDir) {
+	if util.CheckIgnoreList(config.WorkingDir) {
 		hint.Report(hint.WorkdirIgnored, "%s is ignored, files written there are not added to the image", config.WorkingDir)
 	}
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
@@ -143,7 +142,7 @@ func (wr *CachingWorkdirCommand) ExecuteCommand(config *v1.Config, buildArgs *do
 	}
 	config.WorkingDir = ToAbsPath(resolvedWorkingDir, config.WorkingDir)
 	logrus.Infof("Changed working directory to %s", config.WorkingDir)
-	if kConfig.FF.LayerHints && util.CheckIgnoreList(config.WorkingDir) {
+	if util.CheckIgnoreList(config.WorkingDir) {
 		hint.Report(hint.WorkdirIgnored, "%s is ignored, files written there are not added to the image", config.WorkingDir)
 	}
 	return nil

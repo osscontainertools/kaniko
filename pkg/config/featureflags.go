@@ -27,116 +27,81 @@ import (
 )
 
 type FeatureFlags struct {
-	AddChecksum                    bool
-	AddChownTar                    bool
-	AddFollowSymlink               bool
-	AddResolveOnce                 bool
-	AddUnpack                      bool
-	AlignHistory                   bool
-	ArgLiteralName                 bool
-	CacheAddSources                bool
-	CacheCopyFrom                  bool
-	CacheHashBlake3                bool
-	CacheImageIndex                bool
-	CacheLookahead                 bool
-	CacheProbeAfterMiss            bool
-	ChownOnImplicitDirs            bool
-	ConfineContextRoot             bool
-	ConfineCopyDest                bool
-	ConfineCopySource              bool
-	ConfineHardlinkTarget          bool
-	CopyAsRoot                     bool
-	CopyChmodOnImplicitDirs        bool
-	CopyExclude                    bool
-	CopyFollowSymlink              bool
-	CopyFromSkipDockerignore       bool
-	CopyKeepDestOwner              bool
-	CopyLink                       bool
-	CopyParents                    bool
-	CopySkipSpecialFiles           bool
-	CopySubdirMode                 bool
-	CopySymlinkOwner               bool
-	CrossRepoMount                 bool
-	DeferCachePush                 bool
-	DeprecateLayerlessCacheEntries bool
-	DisableHTTP2                   bool
-	DockerfileUnset                bool
-	EnvOverrideArg                 bool
-	ExpandHeredoc                  bool
-	ExtractFifos                   bool
-	FastSecureJoin                 bool
-	FormatIndependentCacheKey      bool
-	FromLexOnce                    bool
-	FromPlatform                   bool
-	FromPredefinedArgs             bool
-	FromReset                      bool
-	GlobCharPaths                  bool
-	GlobalBuildArgs                bool
-	HashDirFraming                 bool
-	IgnoreCacheDir                 bool
-	ImageStages                    bool
-	InferCrossStageCacheKey        bool
-	InheritCompression             bool
-	IsolateCachePush               bool
-	LayerHints                     bool
-	LiteralPathPrefix              bool
-	LocalUnpackRequiresTar         bool
-	Maintainer                     bool
-	NativeCopy                     bool
-	NativeInit                     bool
-	NewRunDeletes                  bool
-	OCIScratchBase                 bool
-	ParallelGunzip                 bool
-	ParallelHash                   bool
-	PathScopedRegistryAuth         bool
-	PeekArchiveHeader              bool
-	PlatformCacheKey               bool
-	PoolRegistryConnections        bool
-	PrecompileDockerignore         bool
-	PreserveMountedSymlinks        bool
-	ProbeCredentials               bool
-	RegistryMapPathPrefix          bool
-	RejectForwardStageRefs         bool
-	ReproduciblePreserveBaseLayers bool
-	ReproduciblePreserveFormat     bool
-	ReproducibleSkipBaseRewrite    bool
-	ResolveCacheKey                bool
-	ResumeBlobDownloads            bool
-	ReuseSnapshotLayer             bool
-	RollingCacheKey                bool
-	RunCrossStageBindMount         bool
-	RunHeredocScript               bool
-	RunHonorGroup                  bool
-	RunMountBindRelative           bool
-	RunMountBindResolveSymlink     bool
-	RunMountTmpfs                  bool
-	RunNetworkNone                 bool
-	RunViaTini                     bool
-	ScopedDockerignore             bool
-	ScopedRegistryCertificates     bool
-	ShallowSubmodules              bool
-	SharedBaseCache                bool
-	SharedLayerCache               bool
-	SkipCachedStages               bool
-	SkipRelabelRecompress          bool
-	SkipUnreadLayerCache           bool
-	SkipUnsetBuildArgs             bool
-	SkipWriteWhiteouts             bool
-	SnapshotFileState              bool
-	SnapshotSkipLinkTargets        bool
-	SnapshotTrackCachedLayers      bool
-	SnapshotVolumes                bool
-	StrictWhiteouts                bool
-	UnescapeMountPaths             bool
-	UnpackXz                       bool
-	UnpackZstd                     bool
-	UntarSkipRoot                  bool
-	UserDefaultRootGroup           bool
-	VerifyLayerDigest              bool
-	WarmerBuildArgs                bool
-	WarmerExecutorParity           bool
-	WarmerFailOnError              bool
-	WarmerPredefinedArgs           bool
+	AddChownTar                 bool
+	AddFollowSymlink            bool
+	AddResolveOnce              bool
+	AlignHistory                bool
+	ArgLiteralName              bool
+	CacheAddSources             bool
+	CacheCopyFrom               bool
+	CacheImageIndex             bool
+	CacheProbeAfterMiss         bool
+	ChownOnImplicitDirs         bool
+	ConfineContextRoot          bool
+	ConfineCopyDest             bool
+	CopyAsRoot                  bool
+	CopyChmodOnImplicitDirs     bool
+	CopyExclude                 bool
+	CopyFollowSymlink           bool
+	CopyFromSkipDockerignore    bool
+	CopyKeepDestOwner           bool
+	CopyLink                    bool
+	CopyParents                 bool
+	CopySubdirMode              bool
+	CopySymlinkOwner            bool
+	DeferCachePush              bool
+	DisableHTTP2                bool
+	DockerfileUnset             bool
+	EnvOverrideArg              bool
+	ExtractFifos                bool
+	FastSecureJoin              bool
+	FormatIndependentCacheKey   bool
+	FromLexOnce                 bool
+	FromPlatform                bool
+	FromPredefinedArgs          bool
+	FromReset                   bool
+	GlobCharPaths               bool
+	GlobalBuildArgs             bool
+	IgnoreCacheDir              bool
+	InheritCompression          bool
+	IsolateCachePush            bool
+	LiteralPathPrefix           bool
+	LocalUnpackRequiresTar      bool
+	Maintainer                  bool
+	NativeInit                  bool
+	NewRunDeletes               bool
+	OCIScratchBase              bool
+	ParallelGunzip              bool
+	ParallelHash                bool
+	ProbeCredentials            bool
+	RegistryMapPathPrefix       bool
+	RejectForwardStageRefs      bool
+	ReproducibleSkipBaseRewrite bool
+	ResumeBlobDownloads         bool
+	ReuseSnapshotLayer          bool
+	RunCrossStageBindMount      bool
+	RunHeredocScript            bool
+	RunMountBindRelative        bool
+	RunMountBindResolveSymlink  bool
+	RunMountTmpfs               bool
+	RunNetworkNone              bool
+	ScopedDockerignore          bool
+	ShallowSubmodules           bool
+	SharedLayerCache            bool
+	SkipUnreadLayerCache        bool
+	SkipUnsetBuildArgs          bool
+	SnapshotFileState           bool
+	SnapshotSkipLinkTargets     bool
+	SnapshotTrackCachedLayers   bool
+	SnapshotVolumes             bool
+	StrictWhiteouts             bool
+	UnescapeMountPaths          bool
+	UnpackXz                    bool
+	UserDefaultRootGroup        bool
+	WarmerBuildArgs             bool
+	WarmerExecutorParity        bool
+	WarmerFailOnError           bool
+	WarmerPredefinedArgs        bool
 }
 
 var FF FeatureFlags
@@ -172,116 +137,81 @@ func InitFeatureFlags() {
 	disabledFeatureFlags = nil
 
 	FF = FeatureFlags{
-		AddChecksum:                    featureFlag("FF_KANIKO_ADD_CHECKSUM", true),
-		AddChownTar:                    featureFlag("FF_KANIKO_ADD_CHOWN_TAR", false),
-		AddFollowSymlink:               featureFlag("FF_KANIKO_ADD_FOLLOW_SYMLINK", false),
-		AddResolveOnce:                 featureFlag("FF_KANIKO_ADD_RESOLVE_ONCE", false),
-		AddUnpack:                      featureFlag("FF_KANIKO_ADD_UNPACK", true),
-		AlignHistory:                   featureFlag("FF_KANIKO_ALIGN_HISTORY", false),
-		ArgLiteralName:                 featureFlag("FF_KANIKO_ARG_LITERAL_NAME", false),
-		CacheAddSources:                featureFlag("FF_KANIKO_CACHE_ADD_SOURCES", false),
-		CacheCopyFrom:                  featureFlag("FF_KANIKO_CACHE_COPY_FROM", false),
-		CacheHashBlake3:                featureFlag("FF_KANIKO_CACHE_HASH_BLAKE3", true),
-		CacheImageIndex:                featureFlag("FF_KANIKO_CACHE_IMAGE_INDEX", false),
-		CacheLookahead:                 featureFlag("FF_KANIKO_CACHE_LOOKAHEAD", true),
-		CacheProbeAfterMiss:            featureFlag("FF_KANIKO_CACHE_PROBE_AFTER_MISS", false),
-		ChownOnImplicitDirs:            featureFlag("FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS", false),
-		ConfineContextRoot:             featureFlag("FF_KANIKO_CONFINE_CONTEXT_ROOT", true),
-		ConfineCopyDest:                featureFlag("FF_KANIKO_CONFINE_COPY_DEST", true),
-		ConfineCopySource:              featureFlag("FF_KANIKO_CONFINE_COPY_SOURCE", true),
-		ConfineHardlinkTarget:          featureFlag("FF_KANIKO_CONFINE_HARDLINK_TARGET", true),
-		CopyAsRoot:                     featureFlag("FF_KANIKO_COPY_AS_ROOT", false),
-		CopyChmodOnImplicitDirs:        featureFlag("FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS", false),
-		CopyExclude:                    featureFlag("FF_KANIKO_COPY_EXCLUDE", false),
-		CopyFollowSymlink:              featureFlag("FF_KANIKO_COPY_FOLLOW_SYMLINK", false),
-		CopyFromSkipDockerignore:       featureFlag("FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE", false),
-		CopyKeepDestOwner:              featureFlag("FF_KANIKO_COPY_KEEP_DEST_OWNER", false),
-		CopyLink:                       featureFlag("FF_KANIKO_COPY_LINK", false),
-		CopyParents:                    featureFlag("FF_KANIKO_COPY_PARENTS", false),
-		CopySkipSpecialFiles:           featureFlag("FF_KANIKO_COPY_SKIP_SPECIAL_FILES", true),
-		CopySubdirMode:                 featureFlag("FF_KANIKO_COPY_SUBDIR_MODE", false),
-		CopySymlinkOwner:               featureFlag("FF_KANIKO_COPY_SYMLINK_OWNER", false),
-		CrossRepoMount:                 featureFlag("FF_KANIKO_CROSS_REPO_MOUNT", true),
-		DeferCachePush:                 featureFlag("FF_KANIKO_DEFER_CACHE_PUSH", false),
-		DeprecateLayerlessCacheEntries: featureFlag("FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES", true),
-		DisableHTTP2:                   featureFlag("FF_KANIKO_DISABLE_HTTP2", false),
-		DockerfileUnset:                featureFlag("FF_KANIKO_DOCKERFILE_UNSET", false),
-		EnvOverrideArg:                 featureFlag("FF_KANIKO_ENV_OVERRIDE_ARG", false),
-		ExpandHeredoc:                  featureFlag("FF_KANIKO_EXPAND_HEREDOC", true),
-		ExtractFifos:                   featureFlag("FF_KANIKO_EXTRACT_FIFOS", false),
-		FastSecureJoin:                 featureFlag("FF_KANIKO_FAST_SECUREJOIN", false),
-		FormatIndependentCacheKey:      featureFlag("FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY", false),
-		FromLexOnce:                    featureFlag("FF_KANIKO_FROM_LEX_ONCE", false),
-		FromPlatform:                   featureFlag("FF_KANIKO_FROM_PLATFORM", false),
-		FromPredefinedArgs:             featureFlag("FF_KANIKO_FROM_PREDEFINED_ARGS", false),
-		FromReset:                      featureFlag("FF_KANIKO_FROM_RESET", false),
-		GlobCharPaths:                  featureFlag("FF_KANIKO_GLOB_CHAR_PATHS", false),
-		GlobalBuildArgs:                featureFlag("FF_KANIKO_GLOBAL_BUILD_ARGS", false),
-		HashDirFraming:                 featureFlag("FF_KANIKO_HASH_DIR_FRAMING", true),
-		IgnoreCacheDir:                 featureFlag("FF_KANIKO_IGNORE_CACHE_DIR", false),
-		ImageStages:                    featureFlag("FF_KANIKO_IMAGE_STAGES", true),
-		InferCrossStageCacheKey:        featureFlag("FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY", true),
-		InheritCompression:             featureFlag("FF_KANIKO_INHERIT_COMPRESSION", false),
-		IsolateCachePush:               featureFlag("FF_KANIKO_ISOLATE_CACHE_PUSH", false),
-		LayerHints:                     featureFlag("FF_KANIKO_LAYER_HINTS", true),
-		LiteralPathPrefix:              featureFlag("FF_KANIKO_LITERAL_PATH_PREFIX", false),
-		LocalUnpackRequiresTar:         featureFlag("FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR", false),
-		Maintainer:                     featureFlag("FF_KANIKO_MAINTAINER", false),
-		NativeCopy:                     featureFlag("FF_KANIKO_NATIVE_COPY", true),
-		NativeInit:                     featureFlag("FF_KANIKO_NATIVE_INIT", false),
-		NewRunDeletes:                  featureFlag("FF_KANIKO_NEW_RUN_DELETES", false),
-		OCIScratchBase:                 featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
-		ParallelGunzip:                 featureFlag("FF_KANIKO_PARALLEL_GUNZIP", false),
-		ParallelHash:                   featureFlag("FF_KANIKO_PARALLEL_HASH", false),
-		PathScopedRegistryAuth:         featureFlag("FF_KANIKO_PATH_SCOPED_REGISTRY_AUTH", true),
-		PeekArchiveHeader:              featureFlag("FF_KANIKO_PEEK_ARCHIVE_HEADER", true),
-		PlatformCacheKey:               featureFlag("FF_KANIKO_PLATFORM_CACHE_KEY", true),
-		PoolRegistryConnections:        featureFlag("FF_KANIKO_POOL_REGISTRY_CONNECTIONS", true),
-		PrecompileDockerignore:         featureFlag("FF_KANIKO_PRECOMPILE_DOCKERIGNORE", true),
-		PreserveMountedSymlinks:        featureFlag("FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS", true),
-		ProbeCredentials:               featureFlag("FF_KANIKO_PROBE_CREDENTIALS", false),
-		RegistryMapPathPrefix:          featureFlag("FF_KANIKO_REGISTRY_MAP_PATH_PREFIX", false),
-		RejectForwardStageRefs:         featureFlag("FF_KANIKO_REJECT_FORWARD_STAGE_REFS", false),
-		ReproduciblePreserveBaseLayers: featureFlag("FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS", true),
-		ReproduciblePreserveFormat:     featureFlag("FF_KANIKO_REPRODUCIBLE_PRESERVE_FORMAT", true),
-		ReproducibleSkipBaseRewrite:    featureFlag("FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE", false),
-		ResolveCacheKey:                featureFlag("FF_KANIKO_RESOLVE_CACHE_KEY", true),
-		ResumeBlobDownloads:            featureFlag("FF_KANIKO_RESUME_BLOB_DOWNLOADS", false),
-		ReuseSnapshotLayer:             featureFlag("FF_KANIKO_REUSE_SNAPSHOT_LAYER", false),
-		RollingCacheKey:                featureFlag("FF_KANIKO_ROLLING_CACHE_KEY", true),
-		RunCrossStageBindMount:         featureFlag("FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT", false),
-		RunHeredocScript:               featureFlag("FF_KANIKO_RUN_HEREDOC_SCRIPT", false),
-		RunHonorGroup:                  featureFlag("FF_KANIKO_RUN_HONOR_GROUP", true),
-		RunMountBindRelative:           featureFlag("FF_KANIKO_RUN_MOUNT_BIND_RELATIVE", false),
-		RunMountBindResolveSymlink:     featureFlag("FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK", false),
-		RunMountTmpfs:                  featureFlag("FF_KANIKO_RUN_MOUNT_TMPFS", false),
-		RunNetworkNone:                 featureFlag("FF_KANIKO_RUN_NETWORK_NONE", false),
-		RunViaTini:                     featureFlag("FF_KANIKO_RUN_VIA_TINI", false),
-		ScopedDockerignore:             featureFlag("FF_KANIKO_SCOPED_DOCKERIGNORE", false),
-		ScopedRegistryCertificates:     featureFlag("FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES", true),
-		ShallowSubmodules:              featureFlag("FF_KANIKO_SHALLOW_SUBMODULES", false),
-		SharedBaseCache:                featureFlag("FF_KANIKO_SHARED_BASE_CACHE", true),
-		SharedLayerCache:               featureFlag("FF_KANIKO_SHARED_LAYER_CACHE", false),
-		SkipCachedStages:               featureFlag("FF_KANIKO_SKIP_CACHED_STAGES", true),
-		SkipRelabelRecompress:          featureFlag("FF_KANIKO_SKIP_RELABEL_RECOMPRESS", true),
-		SkipUnreadLayerCache:           featureFlag("FF_KANIKO_SKIP_UNREAD_LAYER_CACHE", false),
-		SkipUnsetBuildArgs:             featureFlag("FF_KANIKO_SKIP_UNSET_BUILD_ARGS", false),
-		SkipWriteWhiteouts:             featureFlag("FF_KANIKO_SKIP_WRITE_WHITEOUTS", true),
-		SnapshotFileState:              featureFlag("FF_KANIKO_SNAPSHOT_FILE_STATE", false),
-		SnapshotSkipLinkTargets:        featureFlag("FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS", false),
-		SnapshotTrackCachedLayers:      featureFlag("FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS", false),
-		SnapshotVolumes:                featureFlag("FF_KANIKO_SNAPSHOT_VOLUMES", false),
-		StrictWhiteouts:                featureFlag("FF_KANIKO_STRICT_WHITEOUTS", false),
-		UnescapeMountPaths:             featureFlag("FF_KANIKO_UNESCAPE_MOUNT_PATHS", false),
-		UnpackXz:                       featureFlag("FF_KANIKO_UNPACK_XZ", false),
-		UnpackZstd:                     featureFlag("FF_KANIKO_UNPACK_ZSTD", true),
-		UntarSkipRoot:                  featureFlag("FF_KANIKO_UNTAR_SKIP_ROOT", true),
-		UserDefaultRootGroup:           featureFlag("FF_KANIKO_USER_DEFAULT_ROOT_GROUP", false),
-		VerifyLayerDigest:              featureFlag("FF_KANIKO_VERIFY_LAYER_DIGEST", true),
-		WarmerBuildArgs:                featureFlag("FF_KANIKO_WARMER_BUILD_ARGS", false),
-		WarmerExecutorParity:           featureFlag("FF_KANIKO_WARMER_EXECUTOR_PARITY", false),
-		WarmerFailOnError:              featureFlag("FF_KANIKO_WARMER_FAIL_ON_ERROR", false),
-		WarmerPredefinedArgs:           featureFlag("FF_KANIKO_WARMER_PREDEFINED_ARGS", false),
+		AddChownTar:                 featureFlag("FF_KANIKO_ADD_CHOWN_TAR", true),
+		AddFollowSymlink:            featureFlag("FF_KANIKO_ADD_FOLLOW_SYMLINK", true),
+		AddResolveOnce:              featureFlag("FF_KANIKO_ADD_RESOLVE_ONCE", true),
+		AlignHistory:                featureFlag("FF_KANIKO_ALIGN_HISTORY", true),
+		ArgLiteralName:              featureFlag("FF_KANIKO_ARG_LITERAL_NAME", true),
+		CacheAddSources:             featureFlag("FF_KANIKO_CACHE_ADD_SOURCES", true),
+		CacheCopyFrom:               featureFlag("FF_KANIKO_CACHE_COPY_FROM", true),
+		CacheImageIndex:             featureFlag("FF_KANIKO_CACHE_IMAGE_INDEX", true),
+		CacheProbeAfterMiss:         featureFlag("FF_KANIKO_CACHE_PROBE_AFTER_MISS", false),
+		ChownOnImplicitDirs:         featureFlag("FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS", false),
+		ConfineContextRoot:          featureFlag("FF_KANIKO_CONFINE_CONTEXT_ROOT", true),
+		ConfineCopyDest:             featureFlag("FF_KANIKO_CONFINE_COPY_DEST", true),
+		CopyAsRoot:                  featureFlag("FF_KANIKO_COPY_AS_ROOT", false),
+		CopyChmodOnImplicitDirs:     featureFlag("FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS", false),
+		CopyExclude:                 featureFlag("FF_KANIKO_COPY_EXCLUDE", true),
+		CopyFollowSymlink:           featureFlag("FF_KANIKO_COPY_FOLLOW_SYMLINK", true),
+		CopyFromSkipDockerignore:    featureFlag("FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE", true),
+		CopyKeepDestOwner:           featureFlag("FF_KANIKO_COPY_KEEP_DEST_OWNER", true),
+		CopyLink:                    featureFlag("FF_KANIKO_COPY_LINK", true),
+		CopyParents:                 featureFlag("FF_KANIKO_COPY_PARENTS", true),
+		CopySubdirMode:              featureFlag("FF_KANIKO_COPY_SUBDIR_MODE", true),
+		CopySymlinkOwner:            featureFlag("FF_KANIKO_COPY_SYMLINK_OWNER", true),
+		DeferCachePush:              featureFlag("FF_KANIKO_DEFER_CACHE_PUSH", true),
+		DisableHTTP2:                featureFlag("FF_KANIKO_DISABLE_HTTP2", false),
+		DockerfileUnset:             featureFlag("FF_KANIKO_DOCKERFILE_UNSET", false),
+		EnvOverrideArg:              featureFlag("FF_KANIKO_ENV_OVERRIDE_ARG", true),
+		ExtractFifos:                featureFlag("FF_KANIKO_EXTRACT_FIFOS", true),
+		FastSecureJoin:              featureFlag("FF_KANIKO_FAST_SECUREJOIN", true),
+		FormatIndependentCacheKey:   featureFlag("FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY", true),
+		FromLexOnce:                 featureFlag("FF_KANIKO_FROM_LEX_ONCE", true),
+		FromPlatform:                featureFlag("FF_KANIKO_FROM_PLATFORM", true),
+		FromPredefinedArgs:          featureFlag("FF_KANIKO_FROM_PREDEFINED_ARGS", true),
+		FromReset:                   featureFlag("FF_KANIKO_FROM_RESET", false),
+		GlobCharPaths:               featureFlag("FF_KANIKO_GLOB_CHAR_PATHS", true),
+		GlobalBuildArgs:             featureFlag("FF_KANIKO_GLOBAL_BUILD_ARGS", true),
+		IgnoreCacheDir:              featureFlag("FF_KANIKO_IGNORE_CACHE_DIR", true),
+		InheritCompression:          featureFlag("FF_KANIKO_INHERIT_COMPRESSION", true),
+		IsolateCachePush:            featureFlag("FF_KANIKO_ISOLATE_CACHE_PUSH", true),
+		LiteralPathPrefix:           featureFlag("FF_KANIKO_LITERAL_PATH_PREFIX", true),
+		LocalUnpackRequiresTar:      featureFlag("FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR", true),
+		Maintainer:                  featureFlag("FF_KANIKO_MAINTAINER", true),
+		NativeInit:                  featureFlag("FF_KANIKO_NATIVE_INIT", true),
+		NewRunDeletes:               featureFlag("FF_KANIKO_NEW_RUN_DELETES", true),
+		OCIScratchBase:              featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
+		ParallelGunzip:              featureFlag("FF_KANIKO_PARALLEL_GUNZIP", true),
+		ParallelHash:                featureFlag("FF_KANIKO_PARALLEL_HASH", true),
+		ProbeCredentials:            featureFlag("FF_KANIKO_PROBE_CREDENTIALS", true),
+		RegistryMapPathPrefix:       featureFlag("FF_KANIKO_REGISTRY_MAP_PATH_PREFIX", true),
+		RejectForwardStageRefs:      featureFlag("FF_KANIKO_REJECT_FORWARD_STAGE_REFS", true),
+		ReproducibleSkipBaseRewrite: featureFlag("FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE", true),
+		ResumeBlobDownloads:         featureFlag("FF_KANIKO_RESUME_BLOB_DOWNLOADS", true),
+		ReuseSnapshotLayer:          featureFlag("FF_KANIKO_REUSE_SNAPSHOT_LAYER", true),
+		RunCrossStageBindMount:      featureFlag("FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT", true),
+		RunHeredocScript:            featureFlag("FF_KANIKO_RUN_HEREDOC_SCRIPT", true),
+		RunMountBindRelative:        featureFlag("FF_KANIKO_RUN_MOUNT_BIND_RELATIVE", true),
+		RunMountBindResolveSymlink:  featureFlag("FF_KANIKO_RUN_MOUNT_BIND_RESOLVE_SYMLINK", true),
+		RunMountTmpfs:               featureFlag("FF_KANIKO_RUN_MOUNT_TMPFS", true),
+		RunNetworkNone:              featureFlag("FF_KANIKO_RUN_NETWORK_NONE", true),
+		ScopedDockerignore:          featureFlag("FF_KANIKO_SCOPED_DOCKERIGNORE", false),
+		ShallowSubmodules:           featureFlag("FF_KANIKO_SHALLOW_SUBMODULES", true),
+		SharedLayerCache:            featureFlag("FF_KANIKO_SHARED_LAYER_CACHE", true),
+		SkipUnreadLayerCache:        featureFlag("FF_KANIKO_SKIP_UNREAD_LAYER_CACHE", true),
+		SkipUnsetBuildArgs:          featureFlag("FF_KANIKO_SKIP_UNSET_BUILD_ARGS", true),
+		SnapshotFileState:           featureFlag("FF_KANIKO_SNAPSHOT_FILE_STATE", true),
+		SnapshotSkipLinkTargets:     featureFlag("FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS", true),
+		SnapshotTrackCachedLayers:   featureFlag("FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS", true),
+		SnapshotVolumes:             featureFlag("FF_KANIKO_SNAPSHOT_VOLUMES", false),
+		StrictWhiteouts:             featureFlag("FF_KANIKO_STRICT_WHITEOUTS", true),
+		UnescapeMountPaths:          featureFlag("FF_KANIKO_UNESCAPE_MOUNT_PATHS", true),
+		UnpackXz:                    featureFlag("FF_KANIKO_UNPACK_XZ", true),
+		UserDefaultRootGroup:        featureFlag("FF_KANIKO_USER_DEFAULT_ROOT_GROUP", false),
+		WarmerBuildArgs:             featureFlag("FF_KANIKO_WARMER_BUILD_ARGS", true),
+		WarmerExecutorParity:        featureFlag("FF_KANIKO_WARMER_EXECUTOR_PARITY", true),
+		WarmerFailOnError:           featureFlag("FF_KANIKO_WARMER_FAIL_ON_ERROR", true),
+		WarmerPredefinedArgs:        featureFlag("FF_KANIKO_WARMER_PREDEFINED_ARGS", true),
 	}
 
 	fields := reflect.TypeFor[FeatureFlags]().NumField()
