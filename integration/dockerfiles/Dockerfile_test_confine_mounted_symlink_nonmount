@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+FROM busybox AS base
+RUN ln -s /leaked /opt
+
+FROM ${IMAGE_REPO}mounted-symlink-nonmount-base:latest
+RUN test ! -e /leaked && test -d /opt/kaniko && test ! -L /opt

@@ -919,6 +919,13 @@ func TestExpectError(t *testing.T) {
 				if !strings.Contains(string(out), expectedOutput) {
 					t.Errorf("expected output %q not found in failing build output:\n%s", expectedOutput, string(out))
 				}
+				check := outputChecks[dockerfile]
+				if check != nil {
+					checkErr := check(dockerfile, out)
+					if checkErr != nil {
+						t.Errorf("output check failed for %s: %v\n%s", dockerfile, checkErr, string(out))
+					}
+				}
 				return
 			}
 			if err == nil {

@@ -44,7 +44,9 @@ type FeatureFlags struct {
 	ConfineContextRoot             bool
 	ConfineCopyDest                bool
 	ConfineCopySource              bool
+	ConfineGitDir                  bool
 	ConfineHardlinkTarget          bool
+	ConfineRunMountTarget          bool
 	CopyAsRoot                     bool
 	CopyChmodOnImplicitDirs        bool
 	CopyExclude                    bool
@@ -189,7 +191,9 @@ func InitFeatureFlags() {
 		ConfineContextRoot:             featureFlag("FF_KANIKO_CONFINE_CONTEXT_ROOT", true),
 		ConfineCopyDest:                featureFlag("FF_KANIKO_CONFINE_COPY_DEST", true),
 		ConfineCopySource:              featureFlag("FF_KANIKO_CONFINE_COPY_SOURCE", true),
+		ConfineGitDir:                  featureFlag("FF_KANIKO_CONFINE_GIT_DIR", true),
 		ConfineHardlinkTarget:          featureFlag("FF_KANIKO_CONFINE_HARDLINK_TARGET", true),
+		ConfineRunMountTarget:          featureFlag("FF_KANIKO_CONFINE_RUN_MOUNT_TARGET", true),
 		CopyAsRoot:                     featureFlag("FF_KANIKO_COPY_AS_ROOT", false),
 		CopyChmodOnImplicitDirs:        featureFlag("FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS", false),
 		CopyExclude:                    featureFlag("FF_KANIKO_COPY_EXCLUDE", false),

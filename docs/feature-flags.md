@@ -188,8 +188,8 @@ Currently no plans to activate.
 
 ## Flag `FF_KANIKO_CONFINE_CONTEXT_ROOT`
 
-A `--context` or `--context-sub-path` that leads through a symlink builds from the directory the symlink points to, so a checkout can make `COPY` put files from outside the context, such as kaniko's registry credentials, into the image.
-Set this flag to `true` to fail the build instead.
+A `--context`, `--context-sub-path`, `Dockerfile`, or `.dockerignore` that leads through a symlink outside the build context reads from the directory or file the symlink points to, so a checkout can make `COPY` or telemetry expose files from outside the context, such as kaniko's registry credentials.
+Set this flag to `true` to fail the build instead (and omit confined files from telemetry).
 Defaults to `true`.
 Will be deprecated in `v1.31.0`.
 
@@ -208,12 +208,26 @@ Set this flag to `true` to fail the build instead.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
+## Flag `FF_KANIKO_CONFINE_GIT_DIR`
+
+When `--predefined-annotations` or `--provenance` reads `.git` metadata from the build context, a `.git` file (`gitdir:`), `commondir`, `HEAD` ref, or symlink inside `.git` can point outside the context or repository and copy arbitrary file contents into the `org.opencontainers.image.revision` annotation.
+Set this flag to `true` to confine git metadata lookups inside the context/repository and require a 40- or 64-character hex commit SHA.
+Defaults to `true`.
+Will be deprecated in `v1.31.0`.
+
 ## Flag `FF_KANIKO_CONFINE_HARDLINK_TARGET`
 
 A hardlink in a base image layer or an `ADD`ed tar whose target passes through a symlink into the kaniko directory, for example `escape -> /kaniko` followed by a hardlink to `escape/executor`, links kaniko's own files into the image.
 Set this flag to `true` to skip such a hardlink with a warning instead.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_CONFINE_RUN_MOUNT_TARGET`
+
+A `RUN --mount` target for `type=secret`, `type=cache`, or `type=tmpfs` that traverses a symlink on the root filesystem can write secrets or swap directories into unintended destinations such as the kaniko directory.
+Set this flag to `true` to reject symlink traversal on mount targets and replace any leaf symlink before creating a secret file without following symlinks.
+Defaults to `true`.
+Will be deprecated in `v1.31.0`.
 
 ## Flag `FF_KANIKO_COPY_AS_ROOT`
 

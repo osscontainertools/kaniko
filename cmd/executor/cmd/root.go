@@ -106,16 +106,22 @@ func ValidateFlags(opts *config.KanikoOptions) {
 func setupBuild() error {
 	ValidateFlags(opts)
 
-	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=
-	// paths pointing into the original kaniko dir are still valid when copied.
-	if err := resolveSecrets(); err != nil {
-		return fmt.Errorf("error resolving secrets: %w", err)
-	}
-
 	// Command line flag takes precedence over the KANIKO_DIR environment variable.
 	dir := config.KanikoDir
 	if opts.KanikoDir != "" {
-		dir = opts.KanikoDir
+		absDir, err := filepath.Abs(opts.KanikoDir)
+		if err != nil {
+			return fmt.Errorf("resolving kaniko dir %s: %w", opts.KanikoDir, err)
+		}
+		dir = absDir
+		config.SetKanikoDir(dir)
+	}
+
+	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=
+	// paths pointing into the original kaniko dir are still valid when copied.
+	// SetKanikoDir runs first so KanikoSecretsDir points to the post-move dir.
+	if err := resolveSecrets(); err != nil {
+		return fmt.Errorf("error resolving secrets: %w", err)
 	}
 
 	if dir != config.KanikoExeDir {
@@ -450,7 +456,13 @@ func resolveContext(opts *config.KanikoOptions) error {
 			dir, cloneURL = config.BuildContextDir, buildcontext.GitURL(gitContext)
 		}
 		opts.CI = buildenv.DetectCI()
-		opts.ContextSource = buildenv.ResolveSource(opts.CI, buildenv.GitSource(dir, cloneURL))
+		var gitSrc buildenv.Source
+		if config.FF.ConfineGitDir {
+			gitSrc = buildenv.GitSource(dir, cloneURL)
+		} else {
+			gitSrc = buildenv.GitSourceUnconfined(dir, cloneURL)
+		}
+		opts.ContextSource = buildenv.ResolveSource(opts.CI, gitSrc)
 	}
 	return nil
 }
@@ -664,6 +676,16 @@ func resolveDockerfilePath(opts *config.KanikoOptions) error {
 		if err != nil {
 			return fmt.Errorf("getting absolute path for src context/dockerfile path: %w", err)
 		}
+		if config.FF.ConfineContextRoot {
+			absContext, err := filepath.Abs(opts.SrcContext)
+			if err != nil {
+				return fmt.Errorf("getting absolute path for src context: %w", err)
+			}
+			rel, err := filepath.Rel(absContext, abs)
+			if err != nil || !filepath.IsLocal(rel) {
+				return fmt.Errorf("dockerfile path %s escapes build context %s", opts.DockerfilePath, opts.SrcContext)
+			}
+		}
 		opts.DockerfilePath = abs
 		return copyDockerfile(opts)
 	}
@@ -704,11 +726,23 @@ func resolveSecrets() error {
 // copy Dockerfile to /kaniko/Dockerfile so that if it's specified in the .dockerignore
 // it won't be copied into the image
 func copyDockerfile(opts *config.KanikoOptions) error {
+	if config.FF.ConfineContextRoot {
+		err := util.CheckContextFile(opts.DockerfilePath, opts.SrcContext)
+		if err != nil {
+			return fmt.Errorf("checking dockerfile: %w", err)
+		}
+	}
 	if err := util.CopyFileInternal(opts.DockerfilePath, config.DockerfilePath, util.FileContext{}); err != nil {
 		return fmt.Errorf("copying dockerfile: %w", err)
 	}
 	dockerignorePath := opts.DockerfilePath + ".dockerignore"
 	if util.FilepathExists(dockerignorePath) {
+		if config.FF.ConfineContextRoot {
+			err := util.CheckContextFile(dockerignorePath, opts.SrcContext)
+			if err != nil {
+				return fmt.Errorf("checking Dockerfile.dockerignore: %w", err)
+			}
+		}
 		if err := util.CopyFileInternal(dockerignorePath, config.DockerfilePath+".dockerignore", util.FileContext{}); err != nil {
 			return fmt.Errorf("copying Dockerfile.dockerignore: %w", err)
 		}
@@ -779,23 +813,13 @@ func resolveSourceContext(opts *config.KanikoOptions) error {
 	return nil
 }
 
-// Outside the working directory kaniko cannot tell where the checkout begins, so only the directory itself is checked.
 func checkLocalContext(contextPath string) error {
 	absPath, err := filepath.Abs(contextPath)
 	if err != nil {
 		return fmt.Errorf("resolving build context path %s: %w", contextPath, err)
 	}
 
-	cwd, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("getting working directory: %w", err)
-	}
-	base, rel := filepath.Dir(absPath), filepath.Base(absPath)
-	below, err := filepath.Rel(cwd, absPath)
-	if err == nil && cwd != string(filepath.Separator) && filepath.IsLocal(below) {
-		base, rel = cwd, below
-	}
-	link := symlinkOnPath(base, rel)
+	link := symlinkOnPath(string(filepath.Separator), strings.TrimPrefix(absPath, string(filepath.Separator)))
 	if link != "" {
 		return fmt.Errorf("context %s leads through a symlink at %s, name the directory it points to instead", contextPath, link)
 	}
@@ -818,7 +842,7 @@ func checkContextSubPath(base, subPath string) error {
 func symlinkOnPath(base, rel string) string {
 	cur := base
 	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
-		if part == "." {
+		if part == "" || part == "." {
 			continue
 		}
 		cur = filepath.Join(cur, part)

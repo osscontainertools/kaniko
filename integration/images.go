@@ -202,12 +202,17 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_healthcheck":    {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_issue_mz1133_1": {"FF_KANIKO_COPY_AS_ROOT=0"},
 	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
-	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
-	"Dockerfile_test_issue_cg574":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
-	"Dockerfile_test_issue_mz1702":                {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
-	"Dockerfile_test_issue_mz1133_2":              {"FF_KANIKO_COPY_AS_ROOT=0"},
-	"Dockerfile_test_issue_mz881":                 {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
-	"Dockerfile_test_confine_context_root_kaniko": {"FF_KANIKO_CONFINE_CONTEXT_ROOT=0"},
+	"Dockerfile_test_issue_mz1565_volume":                {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_cg574":                        {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_mz1702":                       {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_mz1133_2":                     {"FF_KANIKO_COPY_AS_ROOT=0"},
+	"Dockerfile_test_issue_mz881":                        {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
+	"Dockerfile_test_confine_context_root_kaniko":        {"FF_KANIKO_CONFINE_CONTEXT_ROOT=0"},
+	"Dockerfile_test_confine_run_secret_symlink":         {"SECRET=super-secret-value"},
+	"Dockerfile_test_confine_run_secret_parent":          {"SECRET=super-secret-value"},
+	"Dockerfile_test_confine_mounted_symlink_nonmount":   {"KANIKO_DIR=/opt/kaniko"},
+	"Dockerfile_test_confine_trace_omit_dockerignore":    {tracing.EndpointEnv + "=file:///dev/stdout", tracing.OmitDockerfileEnv + "=true"},
+	"Dockerfile_test_confine_trace_symlink_dockerignore": {tracing.EndpointEnv + "=file:///dev/stdout"},
 }
 
 var KanikoEnv = []string{
@@ -226,6 +231,8 @@ var KanikoEnv = []string{
 	"FF_KANIKO_CHOWN_ON_IMPLICIT_DIRS=1",
 	"FF_KANIKO_CONFINE_CONTEXT_ROOT=1",
 	"FF_KANIKO_CONFINE_COPY_DEST=1",
+	"FF_KANIKO_CONFINE_GIT_DIR=1",
+	"FF_KANIKO_CONFINE_RUN_MOUNT_TARGET=1",
 	"FF_KANIKO_COPY_AS_ROOT=1",
 	"FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=1",
 	"FF_KANIKO_COPY_EXCLUDE=1",
@@ -481,17 +488,26 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1375_empty_arg_fail": {"--require-add-checksum"},
 	"Dockerfile_test_issue_mz1375_stage_fail":     {"--require-add-checksum"},
 	"issue-mz1374": {"-c", "/workspace/../workspace"},
-	"Dockerfile_test_issue_mz1469_surplus_reproducible": {"--reproducible"},
-	"Dockerfile_test_issue_mz1480":                      {"--reproducible"},
-	"Dockerfile_test_issue_mz1565":                      {"-c", "/ctx[1]"},
-	"Dockerfile_test_issue_cg574":                       {"-c", `/vol[1]/ctx\x`},
-	"Dockerfile_test_issue_mz1644":                      {"-c", "/ctx dir"},
-	"Dockerfile_test_registry_map_path_prefix":          {"--registry-map=localhost:5000=localhost:5000/mirror.example.com", "--skip-default-registry-fallback"},
-	"Dockerfile_test_confine_context_root_local":        {"-c", "/confine-ctx/services/api"},
-	"Dockerfile_test_confine_context_root_subpath":      {"-c", "dir:///confine-ctx", "--context-sub-path", "services/api"},
-	"Dockerfile_test_confine_context_root_tar_subpath":  {"-c", "tar:///confine-ctx/ctx.tar.gz", "--context-sub-path", "app"},
-	"Dockerfile_test_confine_context_root_dangling":     {"-c", "/confine-ctx/services/dangling"},
-	"Dockerfile_test_confine_context_root_kaniko":       {"-c", "/confine-ctx/services/kaniko"},
+	"Dockerfile_test_issue_mz1469_surplus_reproducible":  {"--reproducible"},
+	"Dockerfile_test_issue_mz1480":                       {"--reproducible"},
+	"Dockerfile_test_issue_mz1565":                       {"-c", "/ctx[1]"},
+	"Dockerfile_test_issue_cg574":                        {"-c", `/vol[1]/ctx\x`},
+	"Dockerfile_test_issue_mz1644":                       {"-c", "/ctx dir"},
+	"Dockerfile_test_registry_map_path_prefix":           {"--registry-map=localhost:5000=localhost:5000/mirror.example.com", "--skip-default-registry-fallback"},
+	"Dockerfile_test_confine_context_root_local":         {"-c", "/confine-ctx/services/api"},
+	"Dockerfile_test_confine_context_root_subpath":       {"-c", "dir:///confine-ctx", "--context-sub-path", "services/api"},
+	"Dockerfile_test_confine_context_root_tar_subpath":   {"-c", "tar:///confine-ctx/ctx.tar.gz", "--context-sub-path", "app"},
+	"Dockerfile_test_confine_context_root_dangling":      {"-c", "/confine-ctx/services/dangling"},
+	"Dockerfile_test_confine_context_root_kaniko":        {"-c", "/confine-ctx/services/kaniko"},
+	"Dockerfile_test_confine_context_root_cwd_slash":     {"-c", "/confine-ctx/services/api/sub"},
+	"Dockerfile_test_confine_git_ref":                    {"-c", "/confine-git", "--predefined-annotations"},
+	"Dockerfile_test_confine_git_dir":                    {"-c", "/confine-git/ctx", "--predefined-annotations"},
+	"Dockerfile_test_confine_run_secret_symlink":         {"--secret=id=tok,env=SECRET"},
+	"Dockerfile_test_confine_run_secret_parent":          {"--secret=id=tok,env=SECRET"},
+	"Dockerfile_test_confine_dockerfile_symlink":         {"-c", "/confine-df", "-f", "Dockerfile"},
+	"Dockerfile_test_confine_trace_omit_dockerignore":    {"-c", "/confine-trace-omit", "-f", "/confine-trace-omit/Dockerfile"},
+	"Dockerfile_test_confine_trace_symlink_dockerignore": {"-c", "/confine-trace-link", "-f", "/confine-trace-link/Dockerfile"},
+	"Dockerfile_test_confine_kaniko_dir_flag":            {"--kaniko-dir=/kaniko2", "--secret=id=kaniko,src=/kaniko/executor"},
 }
 
 var expectErr = map[string]int{
@@ -514,65 +530,77 @@ var expectErr = map[string]int{
 	"Dockerfile_test_issue_mz881":    1,
 	"Dockerfile_test_issue_mz1133_2": 1,
 
-	"Dockerfile_test_issue_mz1230_no_index":            1,
-	"Dockerfile_test_issue_mz1230_no_push_tar":         1,
-	"Dockerfile_test_issue_mz1230_tar_no_index":        1,
-	"Dockerfile_test_require_digest_fail":              1,
-	"Dockerfile_test_issue_mz1378":                     1,
-	"Dockerfile_test_issue_mz1375_fail":                1,
-	"Dockerfile_test_issue_mz1375_arg_fail":            1,
-	"Dockerfile_test_issue_mz1375_empty_arg_fail":      1,
-	"Dockerfile_test_issue_mz1375_stage_fail":          1,
-	"Dockerfile_test_issue_mz1374":                     1,
-	"Dockerfile_test_issue_mz1567":                     1,
-	"Dockerfile_test_verify_layer_digest":              1,
-	"Dockerfile_test_issue_mz1539":                     1,
-	"Dockerfile_test_issue_mz1713_artifact":            1,
-	"Dockerfile_test_confine_context_root_local":       1,
-	"Dockerfile_test_confine_context_root_subpath":     1,
-	"Dockerfile_test_confine_context_root_tar_subpath": 1,
-	"Dockerfile_test_confine_context_root_dangling":    1,
-	"Dockerfile_test_confine_context_root_kaniko":      1,
+	"Dockerfile_test_issue_mz1230_no_index":              1,
+	"Dockerfile_test_issue_mz1230_no_push_tar":           1,
+	"Dockerfile_test_issue_mz1230_tar_no_index":          1,
+	"Dockerfile_test_require_digest_fail":                1,
+	"Dockerfile_test_issue_mz1378":                       1,
+	"Dockerfile_test_issue_mz1375_fail":                  1,
+	"Dockerfile_test_issue_mz1375_arg_fail":              1,
+	"Dockerfile_test_issue_mz1375_empty_arg_fail":        1,
+	"Dockerfile_test_issue_mz1375_stage_fail":            1,
+	"Dockerfile_test_issue_mz1374":                       1,
+	"Dockerfile_test_issue_mz1567":                       1,
+	"Dockerfile_test_verify_layer_digest":                1,
+	"Dockerfile_test_issue_mz1539":                       1,
+	"Dockerfile_test_issue_mz1713_artifact":              1,
+	"Dockerfile_test_confine_context_root_local":         1,
+	"Dockerfile_test_confine_context_root_subpath":       1,
+	"Dockerfile_test_confine_context_root_tar_subpath":   1,
+	"Dockerfile_test_confine_context_root_dangling":      1,
+	"Dockerfile_test_confine_context_root_kaniko":        1,
+	"Dockerfile_test_confine_context_root_cwd_slash":     1,
+	"Dockerfile_test_confine_run_secret_parent":          1,
+	"Dockerfile_test_confine_run_cache_symlink":          1,
+	"Dockerfile_test_confine_run_tmpfs_symlink":          1,
+	"Dockerfile_test_confine_dockerfile_symlink":         1,
+	"Dockerfile_test_confine_trace_symlink_dockerignore": 1,
 }
 
 var expectErrOutput = map[string]string{
-	"Dockerfile_test_issue_mz1539":                     "could not parse reference",
-	"Dockerfile_test_issue_mz1713_artifact":            "is not an image config",
-	"Dockerfile_test_issue_cg326_1":                    "is not allowed: references parent directory",
-	"Dockerfile_test_issue_mz1140":                     "must fit a 32 bit id",
-	"Dockerfile_test_issue_mz1564_1":                   "invalid whiteout entry",
-	"Dockerfile_test_add_404":                          "invalid response status 404",
-	"Dockerfile_test_issue_3373_1":                     "digest mismatch",
-	"Dockerfile_test_issue_3373_2":                     "checksum requires HTTP(S) sources",
-	"Dockerfile_test_issue_3373_3":                     "digest mismatch",
-	"Dockerfile_test_issue_3373_4":                     "checksum can't be specified for multiple sources",
-	"Dockerfile_test_issue_mz1160_1":                   "in the kaniko directory",
-	"Dockerfile_test_issue_mz1160_2":                   "in the kaniko directory",
-	"Dockerfile_test_issue_mz1160_3":                   "in the kaniko directory",
-	"Dockerfile_test_issue_mz1160_4":                   "in the kaniko directory",
-	"Dockerfile_test_issue_mz1764_2":                   "in the kaniko directory",
-	"Dockerfile_test_issue_mz1764_3":                   "in the kaniko directory",
-	"Dockerfile_test_issue_mz1764_4":                   "in the kaniko directory",
-	"Dockerfile_test_issue_mz1764_6":                   "in the kaniko directory",
-	"Dockerfile_test_issue_mz881":                      "x509: certificate signed by unknown authority",
-	"Dockerfile_test_issue_mz1133_2":                   "--link needs a numeric USER or --chown",
-	"Dockerfile_test_issue_mz1230_no_index":            "--index-file requires --provenance",
-	"Dockerfile_test_issue_mz1230_no_push_tar":         "--provenance with --no-push stores the attestation only in --oci-layout-path",
-	"Dockerfile_test_issue_mz1230_tar_no_index":        "--tar-path with --provenance requires --index-file",
-	"Dockerfile_test_require_digest_fail":              "--require-digest:",
-	"Dockerfile_test_issue_mz1378":                     "variables are not supported in --from",
-	"Dockerfile_test_issue_mz1375_fail":                "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
-	"Dockerfile_test_issue_mz1375_arg_fail":            "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
-	"Dockerfile_test_issue_mz1375_empty_arg_fail":      "invalid checksum digest format",
-	"Dockerfile_test_issue_mz1375_stage_fail":          "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
-	"Dockerfile_test_issue_mz1374":                     "resolves to excluded path",
-	"Dockerfile_test_issue_mz1567":                     "refers to invalid stage",
-	"Dockerfile_test_verify_layer_digest":              "verifying layer",
-	"Dockerfile_test_confine_context_root_local":       "leads through a symlink",
-	"Dockerfile_test_confine_context_root_subpath":     "leads through a symlink",
-	"Dockerfile_test_confine_context_root_tar_subpath": "leads through a symlink",
-	"Dockerfile_test_confine_context_root_dangling":    "leads through a symlink at /confine-ctx/services/dangling",
-	"Dockerfile_test_confine_context_root_kaniko":      "in the kaniko directory",
+	"Dockerfile_test_issue_mz1539":                       "could not parse reference",
+	"Dockerfile_test_issue_mz1713_artifact":              "is not an image config",
+	"Dockerfile_test_issue_cg326_1":                      "is not allowed: references parent directory",
+	"Dockerfile_test_issue_mz1140":                       "must fit a 32 bit id",
+	"Dockerfile_test_issue_mz1564_1":                     "invalid whiteout entry",
+	"Dockerfile_test_add_404":                            "invalid response status 404",
+	"Dockerfile_test_issue_3373_1":                       "digest mismatch",
+	"Dockerfile_test_issue_3373_2":                       "checksum requires HTTP(S) sources",
+	"Dockerfile_test_issue_3373_3":                       "digest mismatch",
+	"Dockerfile_test_issue_3373_4":                       "checksum can't be specified for multiple sources",
+	"Dockerfile_test_issue_mz1160_1":                     "in the kaniko directory",
+	"Dockerfile_test_issue_mz1160_2":                     "in the kaniko directory",
+	"Dockerfile_test_issue_mz1160_3":                     "in the kaniko directory",
+	"Dockerfile_test_issue_mz1160_4":                     "in the kaniko directory",
+	"Dockerfile_test_issue_mz1764_2":                     "in the kaniko directory",
+	"Dockerfile_test_issue_mz1764_3":                     "in the kaniko directory",
+	"Dockerfile_test_issue_mz1764_4":                     "in the kaniko directory",
+	"Dockerfile_test_issue_mz1764_6":                     "in the kaniko directory",
+	"Dockerfile_test_issue_mz881":                        "x509: certificate signed by unknown authority",
+	"Dockerfile_test_issue_mz1133_2":                     "--link needs a numeric USER or --chown",
+	"Dockerfile_test_issue_mz1230_no_index":              "--index-file requires --provenance",
+	"Dockerfile_test_issue_mz1230_no_push_tar":           "--provenance with --no-push stores the attestation only in --oci-layout-path",
+	"Dockerfile_test_issue_mz1230_tar_no_index":          "--tar-path with --provenance requires --index-file",
+	"Dockerfile_test_require_digest_fail":                "--require-digest:",
+	"Dockerfile_test_issue_mz1378":                       "variables are not supported in --from",
+	"Dockerfile_test_issue_mz1375_fail":                  "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
+	"Dockerfile_test_issue_mz1375_arg_fail":              "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
+	"Dockerfile_test_issue_mz1375_empty_arg_fail":        "invalid checksum digest format",
+	"Dockerfile_test_issue_mz1375_stage_fail":            "--require-add-checksum: ADD https://github.com/GoogleCloudPlatform/docker-credential-gcr/releases/download/v1.4.3/docker-credential-gcr_linux_386-1.4.3.tar.gz has no --checksum",
+	"Dockerfile_test_issue_mz1374":                       "resolves to excluded path",
+	"Dockerfile_test_issue_mz1567":                       "refers to invalid stage",
+	"Dockerfile_test_verify_layer_digest":                "verifying layer",
+	"Dockerfile_test_confine_context_root_local":         "leads through a symlink",
+	"Dockerfile_test_confine_context_root_subpath":       "leads through a symlink",
+	"Dockerfile_test_confine_context_root_tar_subpath":   "leads through a symlink",
+	"Dockerfile_test_confine_context_root_dangling":      "leads through a symlink at /confine-ctx/services/dangling",
+	"Dockerfile_test_confine_context_root_kaniko":        "in the kaniko directory",
+	"Dockerfile_test_confine_context_root_cwd_slash":     "leads through a symlink at /confine-ctx/services/api",
+	"Dockerfile_test_confine_run_secret_parent":          "traverses symlink",
+	"Dockerfile_test_confine_run_cache_symlink":          "traverses symlink",
+	"Dockerfile_test_confine_run_tmpfs_symlink":          "traverses symlink",
+	"Dockerfile_test_confine_dockerfile_symlink":         "outside build context",
+	"Dockerfile_test_confine_trace_symlink_dockerignore": "outside build context",
 }
 
 var crossCompileArch = func() string {
@@ -675,6 +703,29 @@ var diffArgsMap = map[string][]string{
 var outputChecks = map[string]func(string, []byte) error{
 	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
 	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
+	"Dockerfile_test_confine_trace_omit_dockerignore": func(df string, out []byte) error {
+		err := checkTrace(otlpStatusOK, "")(df, out)
+		if err != nil {
+			return err
+		}
+		if bytes.Contains(out, []byte("SECRET_DF_SENTINEL")) {
+			return errors.New("trace leaked Dockerfile content when omit is set")
+		}
+		if bytes.Contains(out, []byte("SECRET_IGNORE_SENTINEL")) {
+			return errors.New("trace leaked .dockerignore content when omit is set")
+		}
+		return nil
+	},
+	"Dockerfile_test_confine_trace_symlink_dockerignore": func(df string, out []byte) error {
+		err := checkTrace(otlpStatusError, "outside build context")(df, out)
+		if err != nil {
+			return err
+		}
+		if bytes.Contains(out, []byte("kaniko.dockerignore.content")) {
+			return errors.New("trace exported symlinked .dockerignore outside build context")
+		}
+		return nil
+	},
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
 		// TestRun has network access, so a wiped cache dir would fall back to the registry.
 		// Planning already hits the cache before any stage runs, so only a hit after the wipe counts.
@@ -934,6 +985,17 @@ var expectedAnnotations = map[string]struct{ Index, Manifest map[string]string }
 		Index:    map[string]string{"org.opencontainers.image.revision": "override"},
 		Manifest: map[string]string{"org.opencontainers.image.revision": "override"},
 	},
+	"Dockerfile_test_confine_git_ref": {
+		Manifest: map[string]string{
+			"org.opencontainers.image.revision": "",
+			"org.opencontainers.image.source":   "",
+		},
+	},
+	"Dockerfile_test_confine_git_dir": {
+		Manifest: map[string]string{
+			"org.opencontainers.image.revision": "",
+		},
+	},
 }
 
 // {image.digest} is the digest of the image the attestation is linked to, {git.revision}
@@ -996,12 +1058,15 @@ var expectedWarnings = map[string]string{
 	// The buildkit linter warns on every MAINTAINER instruction.
 	"Dockerfile_test_maintainer": "Maintainer instruction is deprecated in favor of using label",
 	// 1599: a fifo COPY into /kaniko must warn and be skipped like any other file.
-	"Dockerfile_test_issue_1599_2":                 "Skipping copy targeting kaniko directory",
-	"Dockerfile_test_issue_cg533":                  "Skipping hardlink probe",
-	"Dockerfile_test_digest_retry":                 "Retrying operation",
-	"Dockerfile_test_mounted_symlink_kaniko":       "which leads into an ignored path",
-	"Dockerfile_test_mounted_symlink_below_target": "which leads into an ignored path",
-	"Dockerfile_test_issue_mz1371":                 "which leads into an ignored path",
+	"Dockerfile_test_issue_1599_2":                     "Skipping copy targeting kaniko directory",
+	"Dockerfile_test_issue_cg533":                      "Skipping hardlink probe",
+	"Dockerfile_test_digest_retry":                     "Retrying operation",
+	"Dockerfile_test_mounted_symlink_kaniko":           "which leads into an ignored path",
+	"Dockerfile_test_mounted_symlink_below_target":     "which leads into an ignored path",
+	"Dockerfile_test_issue_mz1371":                     "which leads into an ignored path",
+	"Dockerfile_test_confine_git_ref":                  "Not reading the source of the build context from git, resolving HEAD",
+	"Dockerfile_test_confine_mounted_symlink_nonmount": "contains a non-mount ignored path",
+	"Dockerfile_test_confine_kaniko_dir_flag":          "Skipping copy targeting kaniko directory",
 }
 
 func checkNoWarnings(dockerfile string, out []byte) error {
@@ -1252,7 +1317,13 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz1230_oci":           {},
 		"Dockerfile_test_issue_mz1230_tar":           {},
 		// docker would take the tampered fetches
-		"Dockerfile_test_digest_retry": {},
+		"Dockerfile_test_digest_retry":                     {},
+		"Dockerfile_test_confine_git_ref":                  {},
+		"Dockerfile_test_confine_git_dir":                  {},
+		"Dockerfile_test_confine_run_secret_symlink":       {},
+		"Dockerfile_test_confine_mounted_symlink_nonmount": {},
+		"Dockerfile_test_confine_trace_omit_dockerignore":  {},
+		"Dockerfile_test_confine_kaniko_dir_flag":          {},
 	}
 	return &d
 }
@@ -1717,11 +1788,20 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 	"Dockerfile_test_issue_mz1230_tar": func(_ string) []string {
 		return indexFileMount("Dockerfile_test_issue_mz1230_tar")
 	},
-	"Dockerfile_test_confine_context_root_local":       symlinkContextMount("Dockerfile_test_confine_context_root_local"),
-	"Dockerfile_test_confine_context_root_subpath":     symlinkContextMount("Dockerfile_test_confine_context_root_subpath"),
-	"Dockerfile_test_confine_context_root_tar_subpath": symlinkContextMount("Dockerfile_test_confine_context_root_tar_subpath"),
-	"Dockerfile_test_confine_context_root_dangling":    symlinkContextMount("Dockerfile_test_confine_context_root_dangling"),
-	"Dockerfile_test_confine_context_root_kaniko":      symlinkContextMount("Dockerfile_test_confine_context_root_kaniko"),
+	"Dockerfile_test_confine_context_root_local":         symlinkContextMount("Dockerfile_test_confine_context_root_local"),
+	"Dockerfile_test_confine_context_root_subpath":       symlinkContextMount("Dockerfile_test_confine_context_root_subpath"),
+	"Dockerfile_test_confine_context_root_tar_subpath":   symlinkContextMount("Dockerfile_test_confine_context_root_tar_subpath"),
+	"Dockerfile_test_confine_context_root_dangling":      symlinkContextMount("Dockerfile_test_confine_context_root_dangling"),
+	"Dockerfile_test_confine_context_root_kaniko":        symlinkContextMount("Dockerfile_test_confine_context_root_kaniko"),
+	"Dockerfile_test_confine_context_root_cwd_slash":     symlinkContextMountAtRoot("Dockerfile_test_confine_context_root_cwd_slash"),
+	"Dockerfile_test_confine_git_ref":                    confinedGitRefMount("Dockerfile_test_confine_git_ref"),
+	"Dockerfile_test_confine_git_dir":                    confinedGitDirMount("Dockerfile_test_confine_git_dir"),
+	"Dockerfile_test_confine_dockerfile_symlink":         confinedDockerfileMount("Dockerfile_test_confine_dockerfile_symlink"),
+	"Dockerfile_test_confine_trace_omit_dockerignore":    confinedTraceOmitMount("Dockerfile_test_confine_trace_omit_dockerignore"),
+	"Dockerfile_test_confine_trace_symlink_dockerignore": confinedTraceSymlinkMount("Dockerfile_test_confine_trace_symlink_dockerignore"),
+	"Dockerfile_test_confine_mounted_symlink_nonmount": func(_ string) []string {
+		return []string{"--tmpfs", "/opt/gpu"}
+	},
 }
 
 var historyDockerfiles = map[string]string{
@@ -1757,11 +1837,143 @@ func symlinkContextMount(dockerfile string) func(string) []string {
 	}
 }
 
+func symlinkContextMountAtRoot(dockerfile string) func(string) []string {
+	return func(_ string) []string {
+		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
+		err := writeSymlinkContext(dir)
+		if err != nil {
+			panic(err)
+		}
+		return []string{"-v", dir + ":/confine-ctx:ro", "-w", "/"}
+	}
+}
+
+func confinedGitRefMount(dockerfile string) func(string) []string {
+	return func(_ string) []string {
+		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
+		err := os.RemoveAll(dir)
+		if err != nil {
+			panic(err)
+		}
+		err = os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
+		if err != nil {
+			panic(err)
+		}
+		err = os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte("ref: ../../../etc/nsswitch.conf\n"), 0o644)
+		if err != nil {
+			panic(err)
+		}
+		err = os.WriteFile(filepath.Join(dir, ".git", "config"), []byte("[remote \"origin\"]\n\turl = https://example.com/org/repo.git\n"), 0o644)
+		if err != nil {
+			panic(err)
+		}
+		return []string{"-v", dir + ":/confine-git:ro"}
+	}
+}
+
+func confinedGitDirMount(dockerfile string) func(string) []string {
+	return func(_ string) []string {
+		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
+		err := os.RemoveAll(dir)
+		if err != nil {
+			panic(err)
+		}
+		for _, sub := range []string{"ctx", "outside"} {
+			err = os.MkdirAll(filepath.Join(dir, sub), 0o755)
+			if err != nil {
+				panic(err)
+			}
+		}
+		err = os.WriteFile(filepath.Join(dir, "outside", "HEAD"), []byte("0123456789abcdef0123456789abcdef01234567\n"), 0o644)
+		if err != nil {
+			panic(err)
+		}
+		err = os.WriteFile(filepath.Join(dir, "ctx", ".git"), []byte("gitdir: ../outside\n"), 0o644)
+		if err != nil {
+			panic(err)
+		}
+		return []string{"-v", dir + ":/confine-git:ro"}
+	}
+}
+
+func confinedDockerfileMount(dockerfile string) func(string) []string {
+	return func(_ string) []string {
+		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
+		err := os.RemoveAll(dir)
+		if err != nil {
+			panic(err)
+		}
+		err = os.MkdirAll(dir, 0o755)
+		if err != nil {
+			panic(err)
+		}
+		err = os.Symlink("/etc/nsswitch.conf", filepath.Join(dir, "Dockerfile"))
+		if err != nil {
+			panic(err)
+		}
+		return []string{"-v", dir + ":/confine-df:ro"}
+	}
+}
+
+func confinedTraceOmitMount(dockerfile string) func(string) []string {
+	return func(_ string) []string {
+		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
+		err := os.RemoveAll(dir)
+		if err != nil {
+			panic(err)
+		}
+		err = os.MkdirAll(dir, 0o755)
+		if err != nil {
+			panic(err)
+		}
+		err = os.WriteFile(filepath.Join(dir, "a"), []byte("ok\n"), 0o644)
+		if err != nil {
+			panic(err)
+		}
+		err = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\n# SECRET_DF_SENTINEL\nCOPY a /a\n"), 0o644)
+		if err != nil {
+			panic(err)
+		}
+		err = os.WriteFile(filepath.Join(dir, ".dockerignore"), []byte("SECRET_IGNORE_SENTINEL\n"), 0o644)
+		if err != nil {
+			panic(err)
+		}
+		return []string{"-v", dir + ":/confine-trace-omit:ro"}
+	}
+}
+
+func confinedTraceSymlinkMount(dockerfile string) func(string) []string {
+	return func(_ string) []string {
+		dir := filepath.Join(os.TempDir(), "kaniko-confine-"+dockerfile)
+		err := os.RemoveAll(dir)
+		if err != nil {
+			panic(err)
+		}
+		err = os.MkdirAll(dir, 0o755)
+		if err != nil {
+			panic(err)
+		}
+		err = os.WriteFile(filepath.Join(dir, "a"), []byte("ok\n"), 0o644)
+		if err != nil {
+			panic(err)
+		}
+		err = os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch\nCOPY a /a\n"), 0o644)
+		if err != nil {
+			panic(err)
+		}
+		err = os.Symlink("/etc/nsswitch.conf", filepath.Join(dir, ".dockerignore"))
+		if err != nil {
+			panic(err)
+		}
+		return []string{"-v", dir + ":/confine-trace-link:ro"}
+	}
+}
+
 func writeSymlinkContext(dir string) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return err
 	}
-	for _, sub := range []string{"secret", "services"} {
+	for _, sub := range []string{"secret/sub", "services"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
 			return err
 		}

@@ -41,6 +41,7 @@ Sent by default:
 Hidden with `KANIKO_TELEMETRY_OMIT_DOCKERFILE=true`:
 
 - the full Dockerfile source
+- the `.dockerignore` file
 - the build plan
 - the arguments of `RUN`, `ENV` and `ARG`
 
