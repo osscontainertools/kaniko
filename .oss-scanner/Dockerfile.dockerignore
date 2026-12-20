@@ -1,0 +1,1 @@
+# Replaces the repository's .dockerignore, so the scan sees the whole checkout.
