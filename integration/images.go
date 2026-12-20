@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -186,6 +187,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
 	"Dockerfile_test_issue_mz1336": {"SECRET=blubb"},
 	"Dockerfile_test_issue_mz1548": {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
+	"Dockerfile_test_issue_mz1679": {tracing.EndpointEnv + "=file:///dev/stdout"},
 	"Dockerfile_test_issue_mz334":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
 	"Dockerfile_test_issue_mz960":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
 	"Dockerfile_test_issue_mz473":  {"KANIKO_DIR=/kaniko2"},
@@ -638,7 +640,8 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_arg_secret": checkArgsNotPrinted,
+	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
+	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
 		// TestRun has network access, so a wiped cache dir would fall back to the registry.
 		// Planning already hits the cache before any stage runs, so only a hit after the wipe counts.
@@ -982,6 +985,58 @@ func checkNoWarnings(dockerfile string, out []byte) error {
 		return fmt.Errorf("expected WARN %q not found in output", expected)
 	}
 	return nil
+}
+
+// OTLP numbers status codes differently from the otel Go API.
+const (
+	otlpStatusOK    = 1
+	otlpStatusError = 2
+)
+
+func checkTrace(wantCode int, wantMessage string) func(string, []byte) error {
+	return func(_ string, out []byte) error {
+		i := bytes.Index(out, []byte(`{"resourceSpans"`))
+		if i < 0 {
+			return errors.New("no trace in output")
+		}
+		var doc struct {
+			ResourceSpans []struct {
+				ScopeSpans []struct {
+					Spans []struct {
+						TraceID string `json:"traceId"`
+						Name    string `json:"name"`
+						Status  struct {
+							Code    int    `json:"code"`
+							Message string `json:"message"`
+						} `json:"status"`
+					} `json:"spans"`
+				} `json:"scopeSpans"`
+			} `json:"resourceSpans"`
+		}
+		err := json.NewDecoder(bytes.NewReader(out[i:])).Decode(&doc)
+		if err != nil {
+			return fmt.Errorf("unmarshaling trace: %w", err)
+		}
+		if len(doc.ResourceSpans) != 1 || len(doc.ResourceSpans[0].ScopeSpans) != 1 {
+			return errors.New("trace does not have one resource and one scope")
+		}
+		for _, s := range doc.ResourceSpans[0].ScopeSpans[0].Spans {
+			if s.Name != "build" {
+				continue
+			}
+			if len(s.TraceID) != 32 {
+				return fmt.Errorf("traceId %q is not hex", s.TraceID)
+			}
+			if s.Status.Code != wantCode {
+				return fmt.Errorf("build span status code = %d, want %d (%s)", s.Status.Code, wantCode, s.Status.Message)
+			}
+			if !strings.Contains(s.Status.Message, wantMessage) {
+				return fmt.Errorf("build span status message %q does not mention %q", s.Status.Message, wantMessage)
+			}
+			return nil
+		}
+		return errors.New("trace has no build span")
+	}
 }
 
 // Checks if argument are not printed in output.
