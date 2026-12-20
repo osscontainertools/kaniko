@@ -377,14 +377,29 @@ func childDirInIgnoreList(path string) bool {
 	return false
 }
 
-// ContainsIgnoredPath also holds for a volume's own directory, whose contents are ignored.
-func ContainsIgnoredPath(path string) bool {
+// containsIgnoredPath also holds for a volume's own directory, whose contents are ignored.
+func containsIgnoredPath(path string) bool {
 	for _, d := range ignorelist {
 		if HasFilepathPrefix(d.Path, path, false) {
 			return true
 		}
 	}
 	return false
+}
+
+// RemoveLinkConflict removes what a lower layer left at path in the way of a --link copy.
+func RemoveLinkConflict(path string) error {
+	if HasFilepathPrefix(path, config.KanikoDir, false) {
+		return nil
+	}
+	if CheckIgnoreList(path) {
+		return fmt.Errorf("cannot remove %s: path is ignored", path)
+	}
+	if containsIgnoredPath(path) {
+		return fmt.Errorf("cannot remove %s: contains an ignored path", path)
+	}
+	logrus.Debugf("Removing %s for a --link copy", path)
+	return os.RemoveAll(path)
 }
 
 func removeAllSkipIgnored(path string) (skip bool, err error) {
@@ -1171,10 +1186,7 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 				case err != nil:
 					return nil, err
 				default:
-					if ContainsIgnoredPath(destPath) {
-						return nil, fmt.Errorf("cannot remove %s: contains an ignored path", destPath)
-					}
-					err = os.RemoveAll(destPath)
+					err = RemoveLinkConflict(destPath)
 					if err != nil {
 						return nil, err
 					}
@@ -1202,11 +1214,8 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 				case os.IsNotExist(err):
 				case err != nil:
 					return nil, err
-				case fiDest.IsDir() || !fiDest.Mode().IsRegular():
-					if ContainsIgnoredPath(destPath) {
-						return nil, fmt.Errorf("cannot remove %s: contains an ignored path", destPath)
-					}
-					err = os.RemoveAll(destPath)
+				case !fiDest.Mode().IsRegular():
+					err = RemoveLinkConflict(destPath)
 					if err != nil {
 						return nil, err
 					}
