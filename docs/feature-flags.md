@@ -64,6 +64,7 @@ FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
+FF_KANIKO_STAT_HASH_CACHE=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_TAR_IMPLICIT_DIR_MODE=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
@@ -801,6 +802,14 @@ Saving a stage root for a later `COPY --from` or cross-stage `RUN --mount=type=b
 Set this flag to `true` to skip live container mounts and default ignored paths when saving a stage root. The mount points are skipped too, so the copy lacks `/proc` or `/etc/hosts` even where the image has them.
 Defaults to `false`.
 Currently no plans to activate.
+
+## Flag `FF_KANIKO_STAT_HASH_CACHE`
+
+After each `RUN`, `--snapshot-mode=full` reads every file of the filesystem again to find what changed, although most of them did not.
+Set this flag to `true` to keep the hash of each regular file with its `lstat` (device, inode, size, mtime, ctime, mode, owner) and to read only the files whose `lstat` changed. Any write, `chmod`, `chown`, `touch` or xattr change moves the ctime of a file, which user space cannot set back. Files changed less than 2 seconds before they are hashed are read again next time, as two writes within one timestamp tick can leave ctime unchanged.
+Not for filesystems that do not keep ctime, or whose files change behind the kernel's back, like network filesystems.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_STRICT_WHITEOUTS`
 

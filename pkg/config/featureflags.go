@@ -127,6 +127,7 @@ type FeatureFlags struct {
 	SnapshotTrackCachedLayers      bool
 	SnapshotVolumes                bool
 	StageSkipMounts                bool
+	StatHashCache                  bool
 	StrictWhiteouts                bool
 	TarImplicitDirMode             bool
 	UnescapeMountPaths             bool
@@ -274,6 +275,7 @@ func InitFeatureFlags() {
 		SnapshotTrackCachedLayers:      featureFlag("FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS", false),
 		SnapshotVolumes:                featureFlag("FF_KANIKO_SNAPSHOT_VOLUMES", false),
 		StageSkipMounts:                featureFlag("FF_KANIKO_STAGE_SKIP_MOUNTS", false),
+		StatHashCache:                  featureFlag("FF_KANIKO_STAT_HASH_CACHE", false),
 		StrictWhiteouts:                featureFlag("FF_KANIKO_STRICT_WHITEOUTS", false),
 		TarImplicitDirMode:             featureFlag("FF_KANIKO_TAR_IMPLICIT_DIR_MODE", false),
 		UnescapeMountPaths:             featureFlag("FF_KANIKO_UNESCAPE_MOUNT_PATHS", false),
