@@ -177,9 +177,11 @@ var argsMap = map[string][]string{
 }
 
 var argsMapVersion1 = map[string][]string{
-	"Dockerfile_test_issue_mz655":      {"BASE_TAG=1.37.0"},
-	"Dockerfile_test_issue_mz876_del":  {"V=1"},
-	"Dockerfile_test_issue_mz876_link": {"V=1"},
+	"Dockerfile_test_issue_mz655":              {"BASE_TAG=1.37.0"},
+	"Dockerfile_test_issue_mz876_del":          {"V=1"},
+	"Dockerfile_test_issue_mz876_link":         {"V=1"},
+	"Dockerfile_test_cache_key_no_raw_leak":    {"CACHE_SECRET_ARG=RAW_COMPOSITE_KEY_SENTINEL"},
+	"Dockerfile_test_cache_pointer_no_raw_key": {"CACHE_SECRET_ARG=RAW_COMPOSITE_KEY_SENTINEL"},
 }
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
@@ -208,6 +210,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1133_2":              {"FF_KANIKO_COPY_AS_ROOT=0"},
 	"Dockerfile_test_issue_mz881":                 {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 	"Dockerfile_test_confine_context_root_kaniko": {"FF_KANIKO_CONFINE_CONTEXT_ROOT=0"},
+	"Dockerfile_test_cache_pointer_no_raw_key":    {"FF_KANIKO_ROLLING_CACHE_KEY=0"},
 }
 
 var KanikoEnv = []string{
@@ -218,6 +221,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_ADD_UNPACK=1",
 	"FF_KANIKO_ALIGN_HISTORY=1",
 	"FF_KANIKO_ARG_LITERAL_NAME=1",
+	"FF_KANIKO_BLOCK_LOCAL_FETCH=1",
 	"FF_KANIKO_CACHE_ADD_SOURCES=1",
 	"FF_KANIKO_CACHE_COPY_FROM=1",
 	"FF_KANIKO_CACHE_HASH_BLAKE3=1",
@@ -354,6 +358,7 @@ var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
 	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=context/foo"},
+	"Dockerfile_test_secret_in_memory":     {"--secret=id=netrc,src=context/foo"},
 	"Dockerfile_test_issue_mz1336":         {"--secret=id=foo,env=SECRET"},
 	"Dockerfile_test_cross_compile":        {"--platform=linux/" + crossCompileArch},
 	"Dockerfile_test_issue_mz1559":         {"--platform=linux/" + crossCompileArch},
@@ -443,16 +448,19 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_cg188":                {"--secret=id=netrc,env=SECRET"},
 	// mz511: we're using /etc/nsswitch.conf because it pre-exists
 	// in the kaniko image and can therefore safely be deleted.
-	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=/etc/nsswitch.conf", "--target=second,nosquash"},
-	"Dockerfile_test_ignore_path":          {"--ignore-path=/kaniko-extra-file", "--ignore-path=/kaniko-extra-dir"},
-	"Dockerfile_test_cross_compile":        {"--custom-platform=linux/" + crossCompileArch},
-	"Dockerfile_test_issue_mz1559":         {"--custom-platform=linux/" + crossCompileArch},
-	"Dockerfile_test_issue_mz1559_scratch": {"--custom-platform=linux/" + crossCompileArch},
-	"Dockerfile_test_issue_mz529":          {"--cleanup", "--target=final,nosquash"},
-	"Dockerfile_test_issue_mz595":          {"--cleanup"},
-	"Dockerfile_test_issue_mz661":          {"--secret=id=kaniko,src=/kaniko/executor"},
-	"Dockerfile_test_issue_mz1336":         {"--secret=id=foo,env=SECRET"},
-	"Dockerfile_test_issue_mz992":          {"--dryrun", "--tar-path=/kaniko/dryrun.tar", "--oci-layout-path=/kaniko/dryrun-layout"},
+	"Dockerfile_test_issue_mz511":              {"--secret=id=netrc,src=/etc/nsswitch.conf", "--target=second,nosquash"},
+	"Dockerfile_test_secret_in_memory":         {"--secret=id=netrc,src=/etc/nsswitch.conf", "--target=second,nosquash"},
+	"Dockerfile_test_cache_key_no_raw_leak":    {"--cache-copy-layers=true", "--verbosity=debug"},
+	"Dockerfile_test_cache_pointer_no_raw_key": {"--cache-copy-layers=true", "--verbosity=debug"},
+	"Dockerfile_test_ignore_path":              {"--ignore-path=/kaniko-extra-file", "--ignore-path=/kaniko-extra-dir"},
+	"Dockerfile_test_cross_compile":            {"--custom-platform=linux/" + crossCompileArch},
+	"Dockerfile_test_issue_mz1559":             {"--custom-platform=linux/" + crossCompileArch},
+	"Dockerfile_test_issue_mz1559_scratch":     {"--custom-platform=linux/" + crossCompileArch},
+	"Dockerfile_test_issue_mz529":              {"--cleanup", "--target=final,nosquash"},
+	"Dockerfile_test_issue_mz595":              {"--cleanup"},
+	"Dockerfile_test_issue_mz661":              {"--secret=id=kaniko,src=/kaniko/executor"},
+	"Dockerfile_test_issue_mz1336":             {"--secret=id=foo,env=SECRET"},
+	"Dockerfile_test_issue_mz992":              {"--dryrun", "--tar-path=/kaniko/dryrun.tar", "--oci-layout-path=/kaniko/dryrun-layout"},
 	"Dockerfile_test_issue_mz881": {
 		"--registry-certificate=localhost:5000=/mz881/registry-ca.crt",
 		"--registry-certificate=127.0.0.2:5001=/kaniko/ssl/certs/ca-certificates.crt",
@@ -492,6 +500,8 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_confine_context_root_tar_subpath":  {"-c", "tar:///confine-ctx/ctx.tar.gz", "--context-sub-path", "app"},
 	"Dockerfile_test_confine_context_root_dangling":     {"-c", "/confine-ctx/services/dangling"},
 	"Dockerfile_test_confine_context_root_kaniko":       {"-c", "/confine-ctx/services/kaniko"},
+	"Dockerfile_test_block_local_fetch_context":         {"-c", "https://127.0.0.1:5000/ctx.tar.gz"},
+	"Dockerfile_test_block_local_fetch_dockerfile":      {"-f", "http://127.0.0.1:5000/Dockerfile"},
 }
 
 var expectErr = map[string]int{
@@ -533,6 +543,11 @@ var expectErr = map[string]int{
 	"Dockerfile_test_confine_context_root_tar_subpath": 1,
 	"Dockerfile_test_confine_context_root_dangling":    1,
 	"Dockerfile_test_confine_context_root_kaniko":      1,
+	"Dockerfile_test_block_local_fetch_imds":           1,
+	"Dockerfile_test_block_local_fetch_imds_ipv6":      1,
+	"Dockerfile_test_block_local_fetch_loopback":       1,
+	"Dockerfile_test_block_local_fetch_context":        1,
+	"Dockerfile_test_block_local_fetch_dockerfile":     1,
 }
 
 var expectErrOutput = map[string]string{
@@ -573,6 +588,11 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_confine_context_root_tar_subpath": "leads through a symlink",
 	"Dockerfile_test_confine_context_root_dangling":    "leads through a symlink at /confine-ctx/services/dangling",
 	"Dockerfile_test_confine_context_root_kaniko":      "in the kaniko directory",
+	"Dockerfile_test_block_local_fetch_imds":           "refusing connection to blocked address",
+	"Dockerfile_test_block_local_fetch_imds_ipv6":      "refusing connection to blocked address",
+	"Dockerfile_test_block_local_fetch_loopback":       "refusing connection to blocked address",
+	"Dockerfile_test_block_local_fetch_context":        "refusing connection to blocked address",
+	"Dockerfile_test_block_local_fetch_dockerfile":     "refusing connection to blocked address",
 }
 
 var crossCompileArch = func() string {
@@ -628,7 +648,8 @@ var diffArgsMap = map[string][]string{
 	// mz511: We delete the builtin file /etc/nsswitch.conf to verify that secrets are persisted
 	// But we discovered a new issue with this. For builtins, buildkit will emit "whiteout" files,
 	// to remember that it was removed, we don't. So we end up with a diff in the resulting image.
-	"TestRun/test_Dockerfile_test_issue_mz511": {"--ignore-path=etc/.wh.nsswitch.conf", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_mz511":      {"--ignore-path=etc/.wh.nsswitch.conf", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_secret_in_memory": {"--ignore-path=etc/.wh.nsswitch.conf", "--extra-ignore-layer-length-mismatch"},
 	// 1599: docker copies the fifo into /kaniko, we refuse to write there at all,
 	// so the docker image keeps a /kaniko/tini our image never has.
 	"TestRun/test_Dockerfile_test_issue_1599_2": {"--extra-ignore-files=kaniko/", "--extra-ignore-layer-length-mismatch"},
@@ -673,7 +694,22 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
+	"Dockerfile_test_arg_secret": checkArgsNotPrinted,
+	"Dockerfile_test_cache_key_no_raw_leak": func(dockerfile string, out []byte) error {
+		if strings.Contains(string(out), "composite key for command") {
+			return errors.New("raw composite key printed in debug output")
+		}
+		return checkArgsNotPrinted(dockerfile, out)
+	},
+	"Dockerfile_test_cache_pointer_no_raw_key": func(dockerfile string, out []byte) error {
+		if strings.Contains(string(out), "composite key for command") {
+			return errors.New("raw composite key printed in debug output")
+		}
+		if strings.Contains(string(out), "Pushing cache pointer") {
+			return errors.New("cache pointer pushed without rolling cache keys")
+		}
+		return checkArgsNotPrinted(dockerfile, out)
+	},
 	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
 		// TestRun has network access, so a wiped cache dir would fall back to the registry.
@@ -987,9 +1023,10 @@ var expectedWarnings = map[string]string{
 	// mz936: the read-only store makes both stages degrade to a registry fetch, each warning.
 	"Dockerfile_test_issue_mz936": "shared-base:",
 	// mz1007: the test disables FF_KANIKO_SHARED_BASE_CACHE, which the flag registry warns about.
-	"Dockerfile_test_issue_mz1007": "feature flags explicitly disabled, please create an issue for your use-case: FF_KANIKO_SHARED_BASE_CACHE",
-	"Dockerfile_test_issue_mz1427": "resuming blob",
-	"Dockerfile_test_issue_mz1713": "Base image config has media type",
+	"Dockerfile_test_issue_mz1007":             "feature flags explicitly disabled, please create an issue for your use-case: FF_KANIKO_SHARED_BASE_CACHE",
+	"Dockerfile_test_cache_pointer_no_raw_key": "feature flags explicitly disabled, please create an issue for your use-case: FF_KANIKO_ROLLING_CACHE_KEY",
+	"Dockerfile_test_issue_mz1427":             "resuming blob",
+	"Dockerfile_test_issue_mz1713":             "Base image config has media type",
 	// mz991: the repro needs a MAINTAINER, which the buildkit linter warns about.
 	// With FF_KANIKO_MAINTAINER off kaniko warns a second time when it skips it.
 	"Dockerfile_test_issue_mz991": "is deprecated",
@@ -1168,31 +1205,33 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 	d := DockerFileBuilder{}
 	d.DockerfilesToIgnore = map[string]struct{}{}
 	d.TestCacheDockerfiles = map[string]struct{}{
-		"Dockerfile_test_cache":              {},
-		"Dockerfile_test_cache_install":      {},
-		"Dockerfile_test_cache_perm":         {},
-		"Dockerfile_test_cache_copy":         {},
-		"Dockerfile_test_cache_shared_base":  {},
-		"Dockerfile_test_issue_3429":         {},
-		"Dockerfile_test_issue_workdir":      {},
-		"Dockerfile_test_issue_add":          {},
-		"Dockerfile_test_issue_empty":        {},
-		"Dockerfile_test_issue_mz637":        {},
-		"Dockerfile_test_issue_mz334":        {},
-		"Dockerfile_test_issue_mz655":        {},
-		"Dockerfile_test_issue_mz774":        {},
-		"Dockerfile_test_issue_mz775":        {},
-		"Dockerfile_test_issue_mz782":        {},
-		"Dockerfile_test_issue_mz873":        {},
-		"Dockerfile_test_issue_mz876_add":    {},
-		"Dockerfile_test_issue_mz876_del":    {},
-		"Dockerfile_test_issue_mz876_link":   {},
-		"Dockerfile_test_issue_mz879":        {},
-		"Dockerfile_test_issue_mz896":        {},
-		"Dockerfile_test_issue_mz960":        {},
-		"Dockerfile_test_issue_mz1133_cache": {},
-		"Dockerfile_test_issue_mz1647_cache": {},
-		"Dockerfile_test_issue_mz1201":       {},
+		"Dockerfile_test_cache":                    {},
+		"Dockerfile_test_cache_install":            {},
+		"Dockerfile_test_cache_perm":               {},
+		"Dockerfile_test_cache_copy":               {},
+		"Dockerfile_test_cache_shared_base":        {},
+		"Dockerfile_test_issue_3429":               {},
+		"Dockerfile_test_issue_workdir":            {},
+		"Dockerfile_test_issue_add":                {},
+		"Dockerfile_test_issue_empty":              {},
+		"Dockerfile_test_issue_mz637":              {},
+		"Dockerfile_test_issue_mz334":              {},
+		"Dockerfile_test_issue_mz655":              {},
+		"Dockerfile_test_issue_mz774":              {},
+		"Dockerfile_test_issue_mz775":              {},
+		"Dockerfile_test_issue_mz782":              {},
+		"Dockerfile_test_issue_mz873":              {},
+		"Dockerfile_test_cache_key_no_raw_leak":    {},
+		"Dockerfile_test_cache_pointer_no_raw_key": {},
+		"Dockerfile_test_issue_mz876_add":          {},
+		"Dockerfile_test_issue_mz876_del":          {},
+		"Dockerfile_test_issue_mz876_link":         {},
+		"Dockerfile_test_issue_mz879":              {},
+		"Dockerfile_test_issue_mz896":              {},
+		"Dockerfile_test_issue_mz960":              {},
+		"Dockerfile_test_issue_mz1133_cache":       {},
+		"Dockerfile_test_issue_mz1647_cache":       {},
+		"Dockerfile_test_issue_mz1201":             {},
 	}
 	d.TestOCICacheDockerfiles = map[string]struct{}{
 		"Dockerfile_test_cache_oci":         {},

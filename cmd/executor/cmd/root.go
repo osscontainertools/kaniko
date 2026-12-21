@@ -107,8 +107,9 @@ func setupBuild() error {
 	ValidateFlags(opts)
 
 	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=
-	// paths pointing into the original kaniko dir are still valid when copied.
-	if err := resolveSecrets(); err != nil {
+	// paths pointing into the original kaniko dir are still valid when read.
+	err := resolveSecrets()
+	if err != nil {
 		return fmt.Errorf("error resolving secrets: %w", err)
 	}
 
@@ -217,6 +218,7 @@ var RootCmd = &cobra.Command{
 }
 
 func runBuild(opts *config.KanikoOptions) error {
+	defer opts.Secrets.Zero()
 	targets := []bake.ResolvedTarget{{Destination: opts.Destinations, CacheFrom: opts.CacheFrom, CacheTo: opts.CacheTo}}
 	if err := prepareBuild(opts, targets); err != nil {
 		return err
@@ -373,6 +375,10 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			if err := config.Cleanup(); err != nil {
 				logrus.Warnf("error cleaning kaniko dir: %v", err)
 			}
+			err := cleanupUnmountedCaches()
+			if err != nil {
+				logrus.Warnf("error cleaning cache mounts: %v", err)
+			}
 		}()
 	}
 	defer executor.WaitCachePushes()
@@ -388,6 +394,12 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			}
 			if err := config.CleanupBuild(); err != nil {
 				return fmt.Errorf("cleaning kaniko dir before target %q: %w", target.ID, err)
+			}
+			if !opts.ShareCacheMounts {
+				err := cleanupUnmountedCaches()
+				if err != nil {
+					return fmt.Errorf("cleaning cache mounts before target %q: %w", target.ID, err)
+				}
 			}
 		}
 		// Copy, so nothing a build writes back into its options reaches the next target.
@@ -670,6 +682,17 @@ func resolveDockerfilePath(opts *config.KanikoOptions) error {
 	return errors.New("please provide a valid path to a Dockerfile within the build context with --dockerfile")
 }
 
+func cleanupUnmountedCaches() error {
+	mounted, err := util.IsMounted(config.KanikoCacheDir)
+	if err != nil {
+		return err
+	}
+	if mounted {
+		return nil
+	}
+	return config.CleanupCaches()
+}
+
 func resolveSecrets() error {
 	for k, s := range opts.Secrets {
 		if s.Type == "env" {
@@ -677,26 +700,15 @@ func resolveSecrets() error {
 			if !ok {
 				return fmt.Errorf("environment variable for secret %q not set: %s", k, s.Src)
 			}
-		} else {
-			// In multistage builds the original secret file might be deleted between stages.
-			// We therefore safeguard it across stages by copying it into /kaniko.
-			// We are not allowed to move it as it might be mounted into the container.
-			// mz661: copy into KanikoExeDir so moveKanikoDir carries the file to
-			// KanikoSecretsDir automatically. s.Src is set to the post-move path.
-			destPathBefore := filepath.Join(config.KanikoSecretsBeforeDir, k)
-			destPathAfter := filepath.Join(config.KanikoSecretsDir, k)
-			err := os.MkdirAll(config.KanikoSecretsBeforeDir, 0o700)
-			if err != nil {
-				return err
-			}
-			err = util.CopyFileInternal(s.Src, destPathBefore, util.FileContext{})
-			if err != nil {
-				return fmt.Errorf("copying secret %s: %w", s.Src, err)
-			}
-			s.Src = destPathAfter
-			// mz511: we need to write back to the dict to persist the update
-			opts.Secrets[k] = s
+			continue
 		}
+		data, err := os.ReadFile(s.Src)
+		if err != nil {
+			return fmt.Errorf("reading secret %s: %w", s.Src, err)
+		}
+		s.Data = data
+		// mz511: write back to the map to persist the update
+		opts.Secrets[k] = s
 	}
 	return nil
 }
@@ -874,6 +886,7 @@ func exit(err error) {
 
 // exits with the given error and exit code
 func exitWithCode(err error, exitCode int) {
+	opts.Secrets.Zero()
 	fmt.Fprintln(os.Stderr, hint.RedactTokens(err.Error()))
 	util.LogRegistryConnections()
 	tracing.Shutdown(err)

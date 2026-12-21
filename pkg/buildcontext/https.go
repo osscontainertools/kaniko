@@ -49,7 +49,11 @@ func (h *HTTPSTar) UnpackTarFromBuildContext() (directory string, retErr error) 
 
 	// Download tar file from remote https server
 	// and save it into the target tar file
-	resp, err := http.Get(h.context) //nolint:noctx
+	client := http.DefaultClient
+	if kConfig.FF.BlockLocalFetch {
+		client = util.SafeHTTPClient()
+	}
+	resp, err := client.Get(h.context) //nolint:noctx
 	if err != nil {
 		return "", err
 	}

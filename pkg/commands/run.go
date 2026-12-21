@@ -179,19 +179,14 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 						return fmt.Errorf("environment variable for secret %q not set: %s", secretId, s.Src)
 					}
 					secretData = []byte(val)
+					defer func() {
+						clear(secretData)
+						secretData = nil
+					}()
 				} else {
-					secretData, err = os.ReadFile(s.Src)
-					if err != nil {
-						return fmt.Errorf("failed to read secret file %q for %q: %w", s.Src, secretId, err)
-					}
+					// s.Data is owned by SecretOptions and zeroed on process exit so it survives across RUNs and stages.
+					secretData = s.Data
 				}
-				defer func() {
-					// null the memory section that contained the secret
-					for i := range secretData {
-						secretData[i] = 0
-					}
-					secretData = nil
-				}()
 				if m.Env != nil {
 					secretEnvs = append(secretEnvs, fmt.Sprintf("%s=%s", *m.Env, string(secretData)))
 				}

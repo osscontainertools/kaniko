@@ -134,6 +134,13 @@ Set this flag to `true` to keep the `ARG` name as written.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_BLOCK_LOCAL_FETCH`
+
+A remote `ADD` URL, an HTTPS build context or a URL `--dockerfile` can resolve to a loopback, link-local or cloud metadata address such as `169.254.169.254` or `fd00:ec2::254`, letting a Dockerfile or HTTP redirect reach host or instance metadata services.
+Set this flag to `true` to refuse connections to loopback, link-local, unspecified and EC2 IPv6 metadata (`fd00:ec2::/32`) addresses for these fetches.
+Defaults to `true`.
+Will be deprecated in `v1.31.0`.
+
 ## Flag `FF_KANIKO_CACHE_ADD_SOURCES`
 
 `ADD --checksum=sha256:<hex> <url>` always downloads the URL during the build, even with a warmed `--cache-dir`.
