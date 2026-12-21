@@ -1,12 +1,12 @@
 ## What's changed since Google's v1.24.0
 ### Security
-* go stdlib v1.24.3: CVE-2025-0913 CVE-2025-4673 CVE-2025-4674 CVE-2025-22874 CVE-2025-47906 CVE-2025-47907 CVE-2025-47912 CVE-2025-58183 CVE-2025-58185 CVE-2025-58186 CVE-2025-58187 CVE-2025-58188 CVE-2025-58189 CVE-2025-61723 CVE-2025-61724 CVE-2025-61725 CVE-2025-61729 CVE-2025-61727 CVE-2025-61726 CVE-2025-61728 CVE-2025-61730 CVE-2025-68121 CVE-2026-27137 CVE-2026-25679 CVE-2026-27142 CVE-2026-27138 CVE-2026-27139 CVE-2026-32280 CVE-2026-33810 CVE-2026-32281 CVE-2026-32283 CVE-2026-32282 CVE-2026-32289 CVE-2026-32288 CVE-2026-33811 CVE-2026-33814 CVE-2026-39820 CVE-2026-39836 CVE-2026-42499 CVE-2026-39823 CVE-2026-39825 CVE-2026-39826 CVE-2026-42504 CVE-2026-27145 CVE-2026-42507 CVE-2026-39822 CVE-2026-42505 CVE-2026-33818 CVE-2026-46600 CVE-2026-56853 CVE-2026-56858 CVE-2026-56859 CVE-2026-56860 CVE-2026-56862 CVE-2026-56857 CVE-2026-56866 CVE-2026-78659 CVE-2026-78660 CVE-2026-78663 CVE-2026-78667 CVE-2026-78669 CVE-2026-94439 CVE-2026-94440 CVE-2026-94448 CVE-2026-97030 CVE-2026-97031 CVE-2026-97032 CVE-2026-111943 (eMudhra) CVE-2026-97054
+* go stdlib v1.24.3: CVE-2025-0913 CVE-2025-4673 CVE-2025-4674 CVE-2025-22874 CVE-2025-47906 CVE-2025-47907 CVE-2025-47912 CVE-2025-58183 CVE-2025-58185 CVE-2025-58186 CVE-2025-58187 CVE-2025-58188 CVE-2025-58189 CVE-2025-61723 CVE-2025-61724 CVE-2025-61725 CVE-2025-61729 CVE-2025-61727 CVE-2025-61726 CVE-2025-61728 CVE-2025-61730 CVE-2025-68121 CVE-2026-27137 CVE-2026-25679 CVE-2026-27142 CVE-2026-27138 CVE-2026-27139 CVE-2026-32280 CVE-2026-33810 CVE-2026-32281 CVE-2026-32283 CVE-2026-32282 CVE-2026-32289 CVE-2026-32288 CVE-2026-33811 CVE-2026-33814 CVE-2026-39820 CVE-2026-39836 CVE-2026-42499 CVE-2026-39823 CVE-2026-39825 CVE-2026-39826 CVE-2026-42504 CVE-2026-27145 CVE-2026-42507 CVE-2026-39822 CVE-2026-42505 CVE-2026-33818 CVE-2026-46600 CVE-2026-56853 CVE-2026-56858 CVE-2026-56859 CVE-2026-56860 CVE-2026-56862 CVE-2026-56857 CVE-2026-56866 CVE-2026-78659 CVE-2026-78660 CVE-2026-78663 CVE-2026-78667 CVE-2026-78669 CVE-2026-94439 CVE-2026-94440 CVE-2026-94448 CVE-2026-97030 CVE-2026-97031 CVE-2026-97032 CVE-2026-111943 (eMudhra) CVE-2026-97054 CVE-2026-97044 CVE-2026-97047 CVE-2026-97048 CVE-2026-97049 CVE-2026-97050 CVE-2026-97053
 * containerd v1.7.27: GHSA-m6hq-p25p-ffr2 GHSA-pwhc-rpq9-4c8w
 * containerd-v2 v2.1.1: GHSA-m6hq-p25p-ffr2 GHSA-pwhc-rpq9-4c8w
 * selinux v1.12.0: GHSA-cgrx-mc8f-2prm
 * remove binary artifacts: by @tlk in https://github.com/mzihlmann/kaniko/pull/54
 * golang.org/x/crypto 0.44.0: CVE-2025-47914 CVE-2025-58181 CVE-2026-39827 CVE-2026-39828 CVE-2026-39829 CVE-2026-39830 CVE-2026-39831 CVE-2026-39832 CVE-2026-39833 CVE-2026-39834 CVE-2026-39835 CVE-2026-42508 CVE-2026-46595 CVE-2026-46597 CVE-2026-46598 CVE-2026-56854 CVE-2026-56855 CVE-2026-78662 GO-2026-5932
-* golang.org/x/net 0.40.0: CVE-2026-25680 CVE-2026-25681 CVE-2026-27136 CVE-2026-39821 CVE-2026-42502 CVE-2026-42506 CVE-2026-78659 CVE-2026-78660 CVE-2026-78661 CVE-2026-78663 CVE-2026-78669 CVE-2026-97032 CVE-2026-97045
+* golang.org/x/net 0.40.0: CVE-2026-25680 CVE-2026-25681 CVE-2026-27136 CVE-2026-39821 CVE-2026-42502 CVE-2026-42506 CVE-2026-78659 CVE-2026-78660 CVE-2026-78661 CVE-2026-78663 CVE-2026-78669 CVE-2026-97032 CVE-2026-97045 CVE-2026-97044 CVE-2026-97047
 * golang.org/x/text 0.25.0: CVE-2026-56852
 * github.com/docker/cli v29.4.1: CVE-2025-15558
 * github.com/go-git/go-billy/v5 v5.8.0: CVE-2026-44973 CVE-2026-44740
@@ -26,6 +26,10 @@
 * 🔗 `FF_KANIKO_CONFINE_HARDLINK_TARGET=true` block hardlinks into the kaniko directory: by @stevebeattie in https://github.com/osscontainertools/kaniko/pull/1367
 * skip mount relocation into ignored paths: https://github.com/osscontainertools/kaniko/pull/1370
 * `FF_KANIKO_VERIFY_LAYER_DIGEST=true` verify layer digests on extraction: https://github.com/osscontainertools/kaniko/pull/1495
+* tokens and URL credentials are redacted from logs and errors: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1693
+* `GIT_TOKEN_FILE=<path>` and `GIT_PASSWORD_FILE=<path>` read git credentials from a mounted file: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1692
+* `FF_KANIKO_CONFINE_CONTEXT_ROOT=true` fail when `--context` or `--context-sub-path` leads through a symlink: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1760
+* `FF_KANIKO_CONFINE_COPY_DEST=true` fail when a `COPY` or `ADD` destination leads through a symlink into the kaniko directory: https://github.com/osscontainertools/kaniko/pull/1764
 
 ### Bugfixes
 * cache extract fails on invalid symlinks: https://github.com/mzihlmann/kaniko/pull/3
@@ -65,6 +69,12 @@
 * `FF_KANIKO_STRICT_WHITEOUTS=false` `COPY --from=<image>` and `RUN --mount=from=<image>` see files the image deleted: https://github.com/osscontainertools/kaniko/pull/1564
 * `FF_KANIKO_LITERAL_PATH_PREFIX=false` the `.dockerignore` is ignored when the build context is `/` or its path contains `[`: https://github.com/osscontainertools/kaniko/pull/1565
 * a `RUN` that leaves a symlink pointing to itself fails the build: https://github.com/osscontainertools/kaniko/pull/1628
+* `FF_KANIKO_EXTRACT_FIFOS=false` named pipes in base images, cached layers and `ADD` tarballs are dropped: by @tonycoder-hub in https://github.com/osscontainertools/kaniko/pull/1649
+* a later layer stores files of a cached layer again: https://github.com/osscontainertools/kaniko/pull/1324
+* `COPY` to a relative destination fails on a base with a relative `WORKDIR`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1735
+* `FF_KANIKO_UNESCAPE_MOUNT_PATHS=false` a multi-stage build deletes files in a volume mounted at a path with a space: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1736
+* `FF_KANIKO_TAR_IMPLICIT_DIR_MODE=false` parent directories missing from a tarball inherit the mode of the directory inside them: by @sreecharan-desu in https://github.com/osscontainertools/kaniko/pull/1771
+* `FF_KANIKO_STAGE_SKIP_MOUNTS=false` saving a stage root walks `/proc` and `/sys`, which can fail the build: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1750
 
 ### Standardization
 * sticky bit gets lost on COPY: https://github.com/mzihlmann/kaniko/pull/45
@@ -125,6 +135,15 @@
 * `FF_KANIKO_FROM_PLATFORM=false` support `FROM --platform`: https://github.com/osscontainertools/kaniko/pull/1559
 * `FF_KANIKO_COPY_PARENTS=false` support `COPY --parents`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1566 https://github.com/osscontainertools/kaniko/pull/1624
 * `FF_KANIKO_SNAPSHOT_VOLUMES=false` keep files written below a `VOLUME` in the image: https://github.com/osscontainertools/kaniko/pull/1625
+* `FF_KANIKO_RUN_NETWORK_NONE=false` support `RUN --network=none`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1691
+* `FF_KANIKO_ENV_OVERRIDE_ARG=false` `ENV ${NAME}=value` overrides the build arg its name resolves to: https://github.com/osscontainertools/kaniko/pull/1745
+* `FF_KANIKO_DOCKERFILE_UNSET=false` support `ENV --unset`, `LABEL --unset` and `VOLUME --unset`: https://github.com/osscontainertools/kaniko/pull/1702
+* `FF_KANIKO_FROM_RESET=false` support `FROM --reset`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1746
+* `FF_KANIKO_USER_DEFAULT_ROOT_GROUP=false` `USER` with a uid that has no passwd entry runs with group `0`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1747
+* `FF_KANIKO_COPY_SYMLINK_OWNER=false` `COPY --chown` also sets the owner of symlinks: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1734 https://github.com/osscontainertools/kaniko/pull/1757
+* `FF_KANIKO_ARG_LITERAL_NAME=false` `ARG` keeps its name as written: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1749
+* `FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=false` `RUN` stores only the files it changed, not the targets of unchanged symlinks: https://github.com/osscontainertools/kaniko/pull/106
+* `FF_KANIKO_COPY_FOLLOW_SYMLINK=false` `COPY` of a symlink source copies what it points to: https://github.com/osscontainertools/kaniko/pull/1748
 
 ### Caching
 * sourceImage's CreatedAt timestamp should not be included in cache key: https://github.com/mzihlmann/kaniko/pull/1
@@ -151,6 +170,7 @@
 * `FF_KANIKO_CACHE_ADD_SOURCES=false` warmer caches `ADD --checksum` downloads for the executor: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1462
 * `FF_KANIKO_IGNORE_CACHE_DIR=false` a `--cache-dir` that is not a mount is kept between stages: https://github.com/osscontainertools/kaniko/pull/1543
 * `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=false` `COPY --from` serves a stale cached layer when the `.dockerignore` is an allowlist: https://github.com/osscontainertools/kaniko/pull/1631
+* `FF_KANIKO_SHARED_LAYER_CACHE=false` a cached layer that several stages share is loaded once: https://github.com/osscontainertools/kaniko/pull/1658
 
 ### Performance
 * squash stages together, speeding up build: https://github.com/mzihlmann/kaniko/pull/141 https://github.com/osscontainertools/kaniko/pull/283
@@ -176,6 +196,11 @@
 * `FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=false` `--reproducible` rewrites only the layers above the base: https://github.com/osscontainertools/kaniko/pull/1470
 * `FF_KANIKO_NEW_RUN_DELETES=false` faster first `RUN` of a stage with `--use-new-run`: https://github.com/osscontainertools/kaniko/pull/1591
 * `FF_KANIKO_SHALLOW_SUBMODULES=false` `--git=depth` also applies to submodules: https://github.com/osscontainertools/kaniko/pull/1627
+* snapshot file hashes take half the memory: https://github.com/osscontainertools/kaniko/pull/1664
+* `FF_KANIKO_INHERIT_COMPRESSION=false` layers inherit zstd compression from the base image: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1653
+* `FF_KANIKO_SNAPSHOT_FILE_STATE=false` faster change detection after `RUN`: https://github.com/osscontainertools/kaniko/pull/1665
+* `FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=false` `--compressed-caching` keeps only layers that are read again in memory: https://github.com/osscontainertools/kaniko/pull/1755
+* `FF_KANIKO_REUSE_SNAPSHOT_LAYER=false` the cache push reuses the layer compressed for the image: https://github.com/osscontainertools/kaniko/pull/1756
 
 ### Usability
 * if target stage is unspecified we now implicitly target the last stage: https://github.com/mzihlmann/kaniko/pull/27
@@ -242,6 +267,9 @@
 * trace fetching the build context: https://github.com/osscontainertools/kaniko/pull/1343
 * background telemetry export: https://github.com/osscontainertools/kaniko/pull/1344
 * report file, CPU, memory and registry traffic counters on spans: by @tran4774 in https://github.com/osscontainertools/kaniko/pull/1617 https://github.com/osscontainertools/kaniko/pull/1623
+* an instruction that fails before it runs gets its span and log: https://github.com/osscontainertools/kaniko/pull/1728
+* `KANIKO_TELEMETRY_ENDPOINT=file://<path>` writes the trace to a file: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1758
+* report cache hits and per-registry traffic on spans: by @tran4774 in https://github.com/osscontainertools/kaniko/pull/1766
 
 ### Packaging
 * bootstrap image: https://github.com/mzihlmann/kaniko/pull/59
