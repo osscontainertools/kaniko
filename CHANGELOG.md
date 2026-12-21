@@ -152,10 +152,8 @@ Also many thanks to @philou-078 and @jgt-relyens for reporting issues fixed in t
 * build(deps): bump google.golang.org/genproto/googleapis/rpc from 0.0.0-20261110000943-09e21b237f2c to 0.0.0-20261214173527-5f09e1c32006 in /tools: https://github.com/osscontainertools/kaniko/pull/1775
 
 ### Fork Related
-* update the integration versions in the README: https://github.com/osscontainertools/kaniko/pull/1643
-* dependabot config: https://github.com/osscontainertools/kaniko/pull/1714 https://github.com/osscontainertools/kaniko/pull/1730
-* local git server for integration tests: https://github.com/osscontainertools/kaniko/pull/1716
-* test improvements: https://github.com/osscontainertools/kaniko/pull/1727
+* keep dependency versions up to date: https://github.com/osscontainertools/kaniko/pull/1643 https://github.com/osscontainertools/kaniko/pull/1714 https://github.com/osscontainertools/kaniko/pull/1730
+* integration test improvements: https://github.com/osscontainertools/kaniko/pull/1716 https://github.com/osscontainertools/kaniko/pull/1727
 * agent skills for feature flags, golden tests and PR checks: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1744
 * build the OSS Scanner from the repo: https://github.com/osscontainertools/kaniko/pull/1770
 
