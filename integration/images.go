@@ -588,6 +588,8 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_mz1548": {"--extra-ignore-file-content=false"},
 	// mz1648: the extracted fifos are stat'ed into /fifo.stat
 	"TestRun/test_Dockerfile_test_issue_mz1648": {"--extra-ignore-file-content=false"},
+	// mz1387: the copied stage root lands in /
+	"TestRun/test_Dockerfile_test_issue_mz1387": {"--extra-ignore-file-content=false"},
 	// each matrix instance writes its variant to /variant
 	"TestBake/test_bake_matrix/app-slim": {"--extra-ignore-file-content=false"},
 	"TestBake/test_bake_matrix/app-full": {"--extra-ignore-file-content=false"},
