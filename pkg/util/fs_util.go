@@ -1597,8 +1597,10 @@ func mkdirAllWithParentMode(path string, mode, parentMode os.FileMode, owner Own
 	// so we can't copy the correct permissions from source
 	// if umask is set to anything other than 0
 	umask := syscall.Umask(0)
-	if dir := filepath.Dir(cleanPath); dir != cleanPath {
-		if err := os.MkdirAll(dir, parentMode); err != nil {
+	dir := filepath.Dir(cleanPath)
+	if dir != cleanPath {
+		err = os.MkdirAll(dir, parentMode)
+		if err != nil {
 			syscall.Umask(umask)
 			return err
 		}
