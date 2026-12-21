@@ -188,45 +188,30 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 				if err != nil {
 					return fmt.Errorf("determining dest for tar: %w", err)
 				}
-				prepare := func() error {
-					if kConfig.FF.CopyLink && a.cmd.Link {
-						err := materializeLinkDest(tarDest, true)
-						if err != nil {
-							return fmt.Errorf("materializing link destination: %w", err)
-						}
-					}
-					if kConfig.FF.ConfineCopyDest {
-						err := util.CheckDest(tarDest)
-						if err != nil {
-							return err
-						}
-					}
-					if chownOwner != nil {
-						_, err := os.Stat(tarDest)
-						if os.IsNotExist(err) {
-							err = util.MkdirAllWithPermissions(tarDest, 0o755, *chownOwner, true)
-							if err != nil {
-								return fmt.Errorf("creating tar destination directory: %w", err)
-							}
-							a.snapshotFiles = append(a.snapshotFiles, tarDest)
-						} else if err != nil {
-							return fmt.Errorf("checking tar destination: %w", err)
-						}
-					}
-					return nil
-				}
-				// a --link layer that extracts nothing leaves the destination alone
-				var deferred func() error
 				if kConfig.FF.CopyLink && a.cmd.Link {
-					deferred = prepare
-				} else {
-					err = prepare()
+					err = materializeLinkDest(tarDest, true)
 					if err != nil {
+						return fmt.Errorf("materializing link destination: %w", err)
+					}
+				}
+				if kConfig.FF.ConfineCopyDest {
+					if err := util.CheckDest(tarDest); err != nil {
 						return err
 					}
 				}
+				if chownOwner != nil {
+					_, err := os.Stat(tarDest)
+					if os.IsNotExist(err) {
+						if err := util.MkdirAllWithPermissions(tarDest, 0o755, *chownOwner, true); err != nil {
+							return fmt.Errorf("creating tar destination directory: %w", err)
+						}
+						a.snapshotFiles = append(a.snapshotFiles, tarDest)
+					} else if err != nil {
+						return fmt.Errorf("checking tar destination: %w", err)
+					}
+				}
 				logrus.Infof("Unpacking remote archive %s to %s", src, tarDest)
-				extractedFiles, err := util.UnpackLocalTarArchive(download, tarDest, chownOwner, exclude, deferred)
+				extractedFiles, err := util.UnpackLocalTarArchive(download, tarDest, chownOwner, exclude)
 				if err != nil {
 					return fmt.Errorf("unpacking remote archive: %w", err)
 				}
@@ -279,44 +264,30 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			if err != nil {
 				return fmt.Errorf("determining dest for tar: %w", err)
 			}
-			prepare := func() error {
-				if kConfig.FF.CopyLink && a.cmd.Link {
-					err := materializeLinkDest(tarDest, true)
-					if err != nil {
-						return fmt.Errorf("materializing link destination: %w", err)
-					}
-				}
-				if kConfig.FF.ConfineCopyDest {
-					err := util.CheckDest(tarDest)
-					if err != nil {
-						return err
-					}
-				}
-				if chownOwner != nil {
-					_, err := os.Stat(tarDest)
-					if os.IsNotExist(err) {
-						err = util.MkdirAllWithPermissions(tarDest, 0o755, *chownOwner, true)
-						if err != nil {
-							return fmt.Errorf("creating tar destination directory: %w", err)
-						}
-						a.snapshotFiles = append(a.snapshotFiles, tarDest)
-					} else if err != nil {
-						return fmt.Errorf("checking tar destination: %w", err)
-					}
-				}
-				return nil
-			}
-			var deferred func() error
 			if kConfig.FF.CopyLink && a.cmd.Link {
-				deferred = prepare
-			} else {
-				err = prepare()
+				err = materializeLinkDest(tarDest, true)
 				if err != nil {
+					return fmt.Errorf("materializing link destination: %w", err)
+				}
+			}
+			if kConfig.FF.ConfineCopyDest {
+				if err := util.CheckDest(tarDest); err != nil {
 					return err
 				}
 			}
+			if chownOwner != nil {
+				_, err := os.Stat(tarDest)
+				if os.IsNotExist(err) {
+					if err := util.MkdirAllWithPermissions(tarDest, 0o755, *chownOwner, true); err != nil {
+						return fmt.Errorf("creating tar destination directory: %w", err)
+					}
+					a.snapshotFiles = append(a.snapshotFiles, tarDest)
+				} else if err != nil {
+					return fmt.Errorf("checking tar destination: %w", err)
+				}
+			}
 			logrus.Infof("Unpacking local tar archive %s to %s", src, tarDest)
-			extractedFiles, err := util.UnpackLocalTarArchive(fullPath, tarDest, chownOwner, exclude, deferred)
+			extractedFiles, err := util.UnpackLocalTarArchive(fullPath, tarDest, chownOwner, exclude)
 			if err != nil {
 				return fmt.Errorf("unpacking local tar: %w", err)
 			}
