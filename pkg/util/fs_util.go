@@ -473,23 +473,8 @@ func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string
 }
 
 func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher) ([]string, error) {
-	return unTar(r, dest, chownOwner, exclude, nil)
-}
-
-// prepare runs once, before the first entry is extracted.
-func unTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher, prepare func() error) ([]string, error) {
 	var extractedFiles []string
 	held := map[string]*tar.Header{}
-	extract := func(hdr *tar.Header, name string, content io.Reader) error {
-		if prepare != nil {
-			err := prepare()
-			prepare = nil
-			if err != nil {
-				return err
-			}
-		}
-		return ExtractFileWithChown(dest, hdr, name, content, chownOwner)
-	}
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -504,8 +489,7 @@ func unTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.
 			continue
 		}
 		if exclude == nil {
-			err := extract(hdr, cleanedName, tr)
-			if err != nil {
+			if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
 				return nil, err
 			}
 			extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
@@ -525,7 +509,7 @@ func unTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.
 				if h != hdr {
 					content = strings.NewReader("")
 				}
-				err := extract(h, name, content)
+				err := ExtractFileWithChown(dest, h, name, content, chownOwner)
 				if err != nil {
 					return nil, err
 				}
