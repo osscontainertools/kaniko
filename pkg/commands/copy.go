@@ -487,10 +487,6 @@ func (cr *CachingCopyCommand) HasIndependentCacheKey() bool {
 	return true
 }
 
-// materializeLinkDest removes entries along destPath that contradict a --link
-// copy onto an empty filesystem: non-directory ancestors, a non-directory at
-// destPath when copying a directory, or a directory or non-regular file at
-// destPath when copying a file.
 func materializeLinkDest(destPath string, isDir bool) error {
 	if !filepath.IsAbs(destPath) {
 		return errors.New("dest path must be abs")
