@@ -2072,6 +2072,7 @@ func stdinContextOracle(seed int64, label, dir, dirImage, dockerfile string, fla
 	if err := prepareTarContext(dir); err != nil {
 		return nil
 	}
+	defer os.Remove(filepath.Join(dir, ".buildctx.tar.gz"))
 	img := strings.ToLower(config.imageRepo + kanikoPrefix + label + "-stdin")
 	defer runFuzzBounded(exec.Command("docker", "rmi", "-f", img))
 	out, err := runFuzzKanikoStdin(dir, img, flags, covDir, envFlags)
@@ -2186,6 +2187,8 @@ func tarContextOracle(seed int64, label, dir, dirImage, dockerfile string, flags
 	if err := prepareTarContext(dir); err != nil {
 		return nil
 	}
+	// Later oracles build from dir, so the archive must not outlive this one.
+	defer os.Remove(filepath.Join(dir, ".buildctx.tar.gz"))
 	tarImage := strings.ToLower(config.imageRepo + kanikoPrefix + label + "-tarctx")
 	defer runFuzzBounded(exec.Command("docker", "rmi", "-f", tarImage))
 	out, err := runFuzzKanikoTar(dir, tarImage, flags, covDir, envFlags)
