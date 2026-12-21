@@ -303,6 +303,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=1",
 	"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=1",
 	"FF_KANIKO_SNAPSHOT_VOLUMES=1",
+	"FF_KANIKO_STAGE_SKIP_MOUNTS=1",
 	"FF_KANIKO_STRICT_WHITEOUTS=1",
 	"FF_KANIKO_TAR_IMPLICIT_DIR_MODE=1",
 	"FF_KANIKO_UNESCAPE_MOUNT_PATHS=1",
@@ -623,6 +624,8 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_mz1548": {"--extra-ignore-file-content=false"},
 	// mz1648: the extracted fifos are stat'ed into /fifo.stat
 	"TestRun/test_Dockerfile_test_issue_mz1648": {"--extra-ignore-file-content=false"},
+	// mz1387: the copied stage root lands in /
+	"TestRun/test_Dockerfile_test_issue_mz1387": {"--extra-ignore-file-content=false"},
 	// each matrix instance writes its variant to /variant
 	"TestBake/test_bake_matrix/app-slim": {"--extra-ignore-file-content=false"},
 	"TestBake/test_bake_matrix/app-full": {"--extra-ignore-file-content=false"},

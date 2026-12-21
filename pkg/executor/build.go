@@ -2717,6 +2717,9 @@ func filesToSave(deps []string, mountDeps []string) ([]string, error) {
 // deduplicatePaths returns a deduplicated slice of shortest paths
 // For example {"usr/lib", "usr/lib/ssl"} will return only {"usr/lib"}
 func deduplicatePaths(paths []string) []string {
+	if config.FF.StageSkipMounts && slices.Contains(paths, ".") {
+		return []string{"."}
+	}
 	type node struct {
 		children map[string]*node
 		value    bool
