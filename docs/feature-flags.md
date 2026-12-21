@@ -58,7 +58,6 @@ FF_KANIKO_SHARED_LAYER_CACHE=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
-FF_KANIKO_STAGE_SKIP_MOUNTS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
 FF_KANIKO_UNPACK_XZ=true
@@ -736,9 +735,9 @@ Currently no plans to activate.
 ## Flag `FF_KANIKO_STAGE_SKIP_MOUNTS`
 
 Saving a stage root for a later `COPY --from` or cross-stage `RUN --mount=type=bind` walks live container mounts such as `/proc` and `/sys`, which can fail the build when reading virtual or transient kernel files.
-Set this flag to `true` to skip live container mounts and default ignored paths when saving a stage root.
+Set this flag to `true` to skip live container mounts and default ignored paths when saving a stage root. The mount points are skipped too, so the copy lacks `/proc` or `/etc/hosts` even where the image has them.
 Defaults to `false`.
-Becomes default in `v1.30.0`.
+Currently no plans to activate.
 
 ## Flag `FF_KANIKO_STRICT_WHITEOUTS`
 
