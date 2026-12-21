@@ -394,7 +394,7 @@ Set this flag as `--secret id=MY_SECRET[,src=/file][,env=VAR][,type=file|env]` t
 
 ## Flag `--share-cache-mounts`
 
-Available on `executor bake`. By default, `/kaniko/caches` is cleaned between targets unless `/kaniko/caches` is a mount point. Set `--share-cache-mounts` to keep `RUN --mount=type=cache` directories across targets in the same bake invocation.
+Available on `executor bake`. By default, `/kaniko/caches` is cleaned between targets unless `/kaniko/caches` or any subdirectory beneath it is a mount point, which prevents cleanup of the entire `/kaniko/caches` tree between targets. Set `--share-cache-mounts` to keep `RUN --mount=type=cache` directories across targets in the same bake invocation.
 
 ## Flag `--single-snapshot`
 

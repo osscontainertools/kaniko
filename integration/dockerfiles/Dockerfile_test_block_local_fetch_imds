@@ -1,3 +1,6 @@
-# Remote ADD to IPv4 IMDS is refused by default.
+# mz1774: remote ADD fetches IPv4 cloud metadata addresses.
+# Affects v1.29.3 and earlier.
+# DownloadFileToDest uses http.DefaultClient without checking the resolved IP.
+# Remote ADD to 169.254.169.254 must be refused by default.
 FROM scratch
 ADD http://169.254.169.254/latest/meta-data/ /out

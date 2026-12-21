@@ -1,2 +1,5 @@
-# HTTPS build context pointing to loopback is refused by default.
+# mz1774: HTTPS build contexts fetch loopback and link-local addresses.
+# Affects v1.29.3 and earlier.
+# HTTPSTar uses http.DefaultClient without checking the resolved IP.
+# An HTTPS build context targeting 127.0.0.1 must be refused by default.
 FROM scratch

@@ -137,7 +137,7 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_BLOCK_LOCAL_FETCH`
 
 A remote `ADD` URL, an HTTPS build context or a URL `--dockerfile` can resolve to a loopback, link-local or cloud metadata address such as `169.254.169.254` or `fd00:ec2::254`, letting a Dockerfile or HTTP redirect reach host or instance metadata services.
-Set this flag to `true` to refuse connections to loopback, link-local, unspecified and EC2 IPv6 metadata (`fd00:ec2::/32`) addresses for these fetches.
+Set this flag to `true` to disable environment proxies and refuse connections to loopback, link-local, unspecified and EC2 IPv6 metadata (`fd00:ec2::/32`) addresses for these fetches.
 Defaults to `true`.
 Will be deprecated in `v1.31.0`.
 
@@ -192,6 +192,13 @@ Currently no plans to activate.
 When `WORKDIR` creates a directory whose parents do not exist yet, kaniko creates the parents but leaves them owned by root, assigning the active `USER` only to the final directory. buildkit assigns the active `USER` to every directory it creates, so `WORKDIR /work/dir` under `USER 1000` leaves `/work` owned by root in kaniko but by `1000` in buildkit.
 Set this flag to `true` to chown every implicitly created directory to the active user, matching buildkit. Defaults to `false`.
 Currently no plans to activate.
+
+## Flag `FF_KANIKO_CLEAN_BAKE_CACHES`
+
+In a multi-target `executor bake` build, `RUN --mount=type=cache` directories under `/kaniko/caches` persist across targets even when not mounted or explicitly shared.
+Set this flag to `true` to clean `/kaniko/caches` between targets unless `--share-cache-mounts` is set or `/kaniko/caches` (or any subdirectory beneath it) is mounted.
+Defaults to `true`.
+Will be deprecated in `v1.31.0`.
 
 ## Flag `FF_KANIKO_CONFINE_CONTEXT_ROOT`
 

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -395,7 +396,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			if err := config.CleanupBuild(); err != nil {
 				return fmt.Errorf("cleaning kaniko dir before target %q: %w", target.ID, err)
 			}
-			if !opts.ShareCacheMounts {
+			if config.FF.CleanBakeCaches && !opts.ShareCacheMounts {
 				err := cleanupUnmountedCaches()
 				if err != nil {
 					return fmt.Errorf("cleaning cache mounts before target %q: %w", target.ID, err)
@@ -702,7 +703,7 @@ func resolveSecrets() error {
 			}
 			continue
 		}
-		data, err := os.ReadFile(s.Src)
+		data, err := fs.ReadFile(util.FSys, s.Src)
 		if err != nil {
 			return fmt.Errorf("reading secret %s: %w", s.Src, err)
 		}
