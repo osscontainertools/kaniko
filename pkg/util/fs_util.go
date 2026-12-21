@@ -602,7 +602,8 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		if config.FF.TarImplicitDirMode {
 			parentMode = 0o755
 		}
-		if err := mkdirAllWithParentMode(path, mode, parentMode, owner, false); err != nil {
+		err := mkdirAllWithParentMode(path, mode, parentMode, owner, false)
+		if err != nil {
 			return err
 		}
 		// For existing directories, MkdirAll doesn't change the permissions, so run Chmod
@@ -1610,7 +1611,8 @@ func mkdirAllWithParentMode(path string, mode, parentMode os.FileMode, owner Own
 	if err != nil {
 		return err
 	}
-	if err := os.Chown(cleanPath, int(owner.UID), int(owner.GID)); err != nil {
+	err = os.Chown(cleanPath, int(owner.UID), int(owner.GID))
+	if err != nil {
 		return err
 	}
 	for _, dir := range parents {
