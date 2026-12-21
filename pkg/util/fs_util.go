@@ -598,7 +598,11 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 				return fmt.Errorf("error removing symlink %s to make way for new directory: %w", path, err)
 			}
 		}
-		if err := MkdirAllWithPermissions(path, mode, owner, false); err != nil {
+		parentMode := mode
+		if config.FF.TarImplicitDirMode {
+			parentMode = 0o755
+		}
+		if err := mkdirAllWithParentMode(path, mode, parentMode, owner, false); err != nil {
 			return err
 		}
 		// For existing directories, MkdirAll doesn't change the permissions, so run Chmod
@@ -1554,6 +1558,10 @@ func Volumes() []string {
 }
 
 func MkdirAllWithPermissions(path string, mode os.FileMode, owner Owner, keepOwner bool) error {
+	return mkdirAllWithParentMode(path, mode, mode, owner, keepOwner)
+}
+
+func mkdirAllWithParentMode(path string, mode, parentMode os.FileMode, owner Owner, keepOwner bool) error {
 	// Check if a file already exists on the path, if yes then delete it
 	info, err := os.Lstat(path)
 	if err == nil && !info.IsDir() {
@@ -1590,7 +1598,7 @@ func MkdirAllWithPermissions(path string, mode os.FileMode, owner Owner, keepOwn
 	// if umask is set to anything other than 0
 	umask := syscall.Umask(0)
 	if dir := filepath.Dir(cleanPath); dir != cleanPath {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, parentMode); err != nil {
 			syscall.Umask(umask)
 			return err
 		}
