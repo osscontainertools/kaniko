@@ -110,7 +110,10 @@ func ResolveEnvironmentReplacementRaw(value string, envs []string) (string, erro
 }
 
 // ResolveDest keeps the trailing slash of a destination that names a directory, which cleaning drops.
-func ResolveDest(value string, envs []string) (string, error) {
+func ResolveDest(value string, envs []string, link bool) (string, error) {
+	if !link {
+		return ResolveEnvironmentReplacement(value, envs, true)
+	}
 	fp, err := ResolveEnvironmentReplacement(value, envs, false)
 	if err != nil {
 		return "", err
@@ -132,7 +135,7 @@ func ResolveEnvAndWildcards(sd instructions.SourcesAndDest, fileContext FileCont
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve environment: %w", err)
 	}
-	dest, err := ResolveDest(sd.DestPath, envs)
+	dest, err := ResolveDest(sd.DestPath, envs, link)
 	if err != nil {
 		return nil, "", fmt.Errorf("failed to resolve environment for dest path: %w", err)
 	}
@@ -207,13 +210,14 @@ func IsDestDir(path string) bool {
 
 // a --link copy lands on an empty filesystem, so what lower layers put at path does not count
 func isDestDir(path string, link bool) bool {
-	if !link {
-		fileInfo, err := os.Stat(path)
-		if err == nil {
-			return fileInfo.IsDir()
-		}
+	if link {
+		return isDirSyntax(path)
 	}
-	return isDirSyntax(path)
+	fileInfo, err := os.Stat(path)
+	if err != nil {
+		return strings.HasSuffix(path, pathSeparator) || path == "."
+	}
+	return fileInfo.IsDir()
 }
 
 func isDirSyntax(path string) bool {
@@ -239,7 +243,11 @@ func DestinationFilepath(src, dest, cwd string, link bool) (string, error) {
 	if !filepath.IsAbs(newDest) {
 		newDest = filepath.Join(cwd, newDest)
 		// join call clean on all results.
-		if isDirSyntax(dest) && !strings.HasSuffix(newDest, pathSeparator) {
+		dirSyntax := strings.HasSuffix(dest, pathSeparator) || strings.HasSuffix(dest, ".")
+		if link {
+			dirSyntax = isDirSyntax(dest)
+		}
+		if dirSyntax && !strings.HasSuffix(newDest, pathSeparator) {
 			newDest += pathSeparator
 		}
 	}

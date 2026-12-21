@@ -63,19 +63,17 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		return err
 	}
 
-	link := kConfig.FF.CopyLink && c.cmd.Link
-
 	srcs, dest := c.cmd.SourcePaths, c.cmd.DestPath
 	var kept []string
 	if kConfig.FF.CopyParents && c.cmd.Parents {
-		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs, link)
+		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs, kConfig.FF.CopyLink && c.cmd.Link)
 		if err != nil {
 			return fmt.Errorf("resolving src: %w", err)
 		}
 		srcs, kept, dest = resolvedSrcs, resolvedKept, resolvedDest
 	} else if !c.srcsResolved {
 		// sources from the Copy command are resolved with wildcards {*?[}
-		resolvedSrcs, resolvedDest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs, link)
+		resolvedSrcs, resolvedDest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs, kConfig.FF.CopyLink && c.cmd.Link)
 		if err != nil {
 			return fmt.Errorf("resolving src: %w", err)
 		}
@@ -144,7 +142,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 			excludePrefix = kept[i]
 		} else {
-			destPath, err = util.DestinationFilepath(fullPath, dest, cwd, link)
+			destPath, err = util.DestinationFilepath(fullPath, dest, cwd, kConfig.FF.CopyLink && c.cmd.Link)
 			if err != nil {
 				return fmt.Errorf("find destination path: %w", err)
 			}
@@ -172,8 +170,24 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 		}
 
-		if link {
-			if !fi.IsDir() || len(dirFiles) > 0 {
+		if kConfig.FF.CopyLink && c.cmd.Link {
+			materialize := !fi.IsDir()
+			for _, file := range dirFiles {
+				entryPath := filepath.Join(srcPath, file)
+				if c.fileContext.ExcludesFile(entryPath) {
+					continue
+				}
+				entry, err := os.Lstat(entryPath)
+				if err != nil {
+					return fmt.Errorf("copying dir: %w", err)
+				}
+				if !entry.IsDir() && !util.IsSymlink(entry) && entry.Mode()&os.ModeNamedPipe == 0 && !entry.Mode().IsRegular() && kConfig.FF.CopySkipSpecialFiles {
+					continue
+				}
+				materialize = true
+				break
+			}
+			if materialize {
 				err = materializeLinkDest(destPath, fi.IsDir())
 				if err != nil {
 					return fmt.Errorf("materializing link destination: %w", err)
@@ -200,10 +214,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			if len(dirFiles) == 0 {
-				continue
-			}
-			copiedFiles, err := util.CopyDirFiles(dirFiles, srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, link)
+			copiedFiles, err := util.CopyDirFiles(dirFiles, srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, kConfig.FF.CopyLink && c.cmd.Link)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}
@@ -248,7 +259,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		if !filepath.IsAbs(cwd) {
 			cwd = filepath.Join(kConfig.RootDir, cwd)
 		}
-		destPath, err := util.DestinationFilepath(fullPath, dest, cwd, link)
+		destPath, err := util.DestinationFilepath(fullPath, dest, cwd, kConfig.FF.CopyLink && c.cmd.Link)
 		if err != nil {
 			return fmt.Errorf("find destination path: %w", err)
 		}
@@ -267,7 +278,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 				return err
 			}
 		}
-		if link {
+		if kConfig.FF.CopyLink && c.cmd.Link {
 			err = materializeLinkDest(destPath, false)
 			if err != nil {
 				return fmt.Errorf("materializing link destination: %w", err)
@@ -579,7 +590,7 @@ func resolveIfSymlink(destPath string) (string, error) {
 }
 
 func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string, link bool) ([]string, []string, string, error) {
-	dest, err := util.ResolveDest(sd.DestPath, envs)
+	dest, err := util.ResolveDest(sd.DestPath, envs, link)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -686,15 +697,13 @@ func copyCmdFilesUsedFromContext(
 
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
 
-	link := kConfig.FF.CopyLink && cmd.Link
-
 	var srcs []string
 	var err error
 	if kConfig.FF.CopyParents && cmd.Parents {
-		srcs, _, _, err = resolveParentsSources(cmd.SourcesAndDest, fileContext, replacementEnvs, link)
+		srcs, _, _, err = resolveParentsSources(cmd.SourcesAndDest, fileContext, replacementEnvs, kConfig.FF.CopyLink && cmd.Link)
 	} else {
 		srcs, _, err = util.ResolveEnvAndWildcards(
-			cmd.SourcesAndDest, fileContext, replacementEnvs, link,
+			cmd.SourcesAndDest, fileContext, replacementEnvs, kConfig.FF.CopyLink && cmd.Link,
 		)
 	}
 	if err != nil {

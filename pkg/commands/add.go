@@ -73,9 +73,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 		chownOwner = owner
 	}
 
-	link := kConfig.FF.CopyLink && a.cmd.Link
-
-	srcs, dest, err := util.ResolveEnvAndWildcards(a.cmd.SourcesAndDest, a.fileContext, replacementEnvs, link)
+	srcs, dest, err := util.ResolveEnvAndWildcards(a.cmd.SourcesAndDest, a.fileContext, replacementEnvs, kConfig.FF.CopyLink && a.cmd.Link)
 	if err != nil {
 		return err
 	}
@@ -132,7 +130,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			return fmt.Errorf("checksum requires HTTP(S) sources, got %s", src)
 		}
 		if util.IsSrcRemoteFileURL(src) {
-			urlDest, err := util.URLDestinationFilepath(src, dest, cwd, replacementEnvs, link)
+			urlDest, err := util.URLDestinationFilepath(src, dest, cwd, replacementEnvs, kConfig.FF.CopyLink && a.cmd.Link)
 			if err != nil {
 				return err
 			}
@@ -140,7 +138,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			download := urlDest
 			if unpackRemote {
 				download = filepath.Join(staging, filepath.Base(urlDest))
-			} else if link {
+			} else if kConfig.FF.CopyLink && a.cmd.Link {
 				err = materializeLinkDest(urlDest, false)
 				if err != nil {
 					return fmt.Errorf("materializing link destination: %w", err)
@@ -186,11 +184,11 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			case !unpackRemote:
 				a.snapshotFiles = append(a.snapshotFiles, urlDest)
 			case util.IsFileTarArchive(download):
-				tarDest, err := util.DestinationFilepath("", dest, cwd, link)
+				tarDest, err := util.DestinationFilepath("", dest, cwd, kConfig.FF.CopyLink && a.cmd.Link)
 				if err != nil {
 					return fmt.Errorf("determining dest for tar: %w", err)
 				}
-				if link {
+				if kConfig.FF.CopyLink && a.cmd.Link {
 					err = materializeLinkDest(tarDest, true)
 					if err != nil {
 						return fmt.Errorf("materializing link destination: %w", err)
@@ -222,7 +220,7 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 			default:
 				// docker places a download that turns out not to be an archive, --unpack is not an assertion
 				// an existing parent is left alone, MkdirAllWithPermissions would replace a symlink with a directory
-				if link {
+				if kConfig.FF.CopyLink && a.cmd.Link {
 					err = materializeLinkDest(urlDest, false)
 					if err != nil {
 						return fmt.Errorf("materializing link destination: %w", err)
@@ -262,11 +260,11 @@ func (a *AddCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bui
 					return err
 				}
 			}
-			tarDest, err := util.DestinationFilepath("", dest, cwd, link)
+			tarDest, err := util.DestinationFilepath("", dest, cwd, kConfig.FF.CopyLink && a.cmd.Link)
 			if err != nil {
 				return fmt.Errorf("determining dest for tar: %w", err)
 			}
-			if link {
+			if kConfig.FF.CopyLink && a.cmd.Link {
 				err = materializeLinkDest(tarDest, true)
 				if err != nil {
 					return fmt.Errorf("materializing link destination: %w", err)
