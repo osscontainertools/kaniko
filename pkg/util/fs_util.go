@@ -387,19 +387,24 @@ func containsIgnoredPath(path string) bool {
 	return false
 }
 
-// RemoveLinkConflict removes what a lower layer left at path in the way of a --link copy.
 func RemoveLinkConflict(path string) error {
-	if HasFilepathPrefix(path, config.KanikoDir, false) {
+	// a .dockerignore exclusion can leave a symlinked ancestor in place
+	parent, err := containedJoin("/", filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	resolved := filepath.Join(parent, filepath.Base(path))
+	if HasFilepathPrefix(resolved, config.KanikoDir, false) {
 		return nil
 	}
-	if CheckIgnoreList(path) {
-		return fmt.Errorf("cannot remove %s: path is ignored", path)
+	if CheckIgnoreList(resolved) {
+		return fmt.Errorf("cannot remove %s: path is ignored", resolved)
 	}
-	if containsIgnoredPath(path) {
-		return fmt.Errorf("cannot remove %s: contains an ignored path", path)
+	if containsIgnoredPath(resolved) {
+		return fmt.Errorf("cannot remove %s: contains an ignored path", resolved)
 	}
-	logrus.Debugf("Removing %s for a --link copy", path)
-	return os.RemoveAll(path)
+	logrus.Debugf("Removing %s for a --link copy", resolved)
+	return os.RemoveAll(resolved)
 }
 
 func removeAllSkipIgnored(path string) (skip bool, err error) {
@@ -468,8 +473,23 @@ func excludeVisit[T any](exclude *patternmatcher.PatternMatcher, held map[string
 }
 
 func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher) ([]string, error) {
+	return unTar(r, dest, chownOwner, exclude, nil)
+}
+
+// prepare runs once, before the first entry is extracted.
+func unTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher, prepare func() error) ([]string, error) {
 	var extractedFiles []string
 	held := map[string]*tar.Header{}
+	extract := func(hdr *tar.Header, name string, content io.Reader) error {
+		if prepare != nil {
+			err := prepare()
+			prepare = nil
+			if err != nil {
+				return err
+			}
+		}
+		return ExtractFileWithChown(dest, hdr, name, content, chownOwner)
+	}
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -484,7 +504,8 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.
 			continue
 		}
 		if exclude == nil {
-			if err := ExtractFileWithChown(dest, hdr, cleanedName, tr, chownOwner); err != nil {
+			err := extract(hdr, cleanedName, tr)
+			if err != nil {
 				return nil, err
 			}
 			extractedFiles = append(extractedFiles, filepath.Join(dest, cleanedName))
@@ -504,7 +525,7 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.
 				if h != hdr {
 					content = strings.NewReader("")
 				}
-				err := ExtractFileWithChown(dest, h, name, content, chownOwner)
+				err := extract(h, name, content)
 				if err != nil {
 					return nil, err
 				}
@@ -1062,7 +1083,7 @@ type timestampUpdate struct {
 	dest string
 }
 
-// DirFiles returns the entries under src that survive exclude filtering.
+// DirFiles leaves .dockerignore matching to copyDirInner.
 func DirFiles(src string, context FileContext, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
@@ -1089,8 +1110,6 @@ func DirFiles(src string, context FileContext, exclude *patternmatcher.PatternMa
 	return files, nil
 }
 
-// CopyDirFiles copies the filtered entries from src to dest.
-// It returns a list of files it copied over.
 func CopyDirFiles(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, replaceDest bool) ([]string, error) {
 	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner, replaceDest)
 }

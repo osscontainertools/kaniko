@@ -109,7 +109,6 @@ func ResolveEnvironmentReplacementRaw(value string, envs []string) (string, erro
 	return fp, err
 }
 
-// ResolveDest keeps the trailing slash of a destination that names a directory, which cleaning drops.
 func ResolveDest(value string, envs []string, link bool) (string, error) {
 	if !link {
 		return ResolveEnvironmentReplacement(value, envs, true)

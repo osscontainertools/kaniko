@@ -208,7 +208,7 @@ func getSyscallStatT(i os.FileInfo) *syscall.Stat_t {
 
 // UnpackLocalTarArchive unpacks the tar archive at path to the directory dest
 // Returns the files extracted from the tar archive
-func UnpackLocalTarArchive(path, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher) ([]string, error) {
+func UnpackLocalTarArchive(path, dest string, chownOwner *Owner, exclude *patternmatcher.PatternMatcher, prepare func() error) ([]string, error) {
 	// First, we need to check if the path is a local tar archive
 	if compressed, compressionLevel := fileIsCompressedTar(path); compressed {
 		file, err := FSys.Open(path)
@@ -223,10 +223,10 @@ func UnpackLocalTarArchive(path, dest string, chownOwner *Owner, exclude *patter
 				return nil, err
 			}
 			defer gzr.Close()
-			return UnTar(gzr, dest, chownOwner, exclude)
+			return unTar(gzr, dest, chownOwner, exclude, prepare)
 		case compression.Bzip2:
 			bzr := bzip2.NewReader(file)
-			return UnTar(bzr, dest, chownOwner, exclude)
+			return unTar(bzr, dest, chownOwner, exclude, prepare)
 		case compression.Xz:
 			if !config.FF.UnpackXz {
 				return nil, fmt.Errorf("unsupported compression algorithm: %d", compressionLevel)
@@ -235,7 +235,7 @@ func UnpackLocalTarArchive(path, dest string, chownOwner *Owner, exclude *patter
 			if err != nil {
 				return nil, err
 			}
-			return UnTar(xzr, dest, chownOwner, exclude)
+			return unTar(xzr, dest, chownOwner, exclude, prepare)
 		case compression.Zstd:
 			if !config.FF.UnpackZstd {
 				return nil, fmt.Errorf("unsupported compression algorithm: %d", compressionLevel)
@@ -245,7 +245,7 @@ func UnpackLocalTarArchive(path, dest string, chownOwner *Owner, exclude *patter
 				return nil, err
 			}
 			defer zstdr.Close()
-			return UnTar(zstdr, dest, chownOwner, exclude)
+			return unTar(zstdr, dest, chownOwner, exclude, prepare)
 		default:
 			return nil, fmt.Errorf("unsupported compression algorithm: %d", compressionLevel)
 		}
@@ -256,7 +256,7 @@ func UnpackLocalTarArchive(path, dest string, chownOwner *Owner, exclude *patter
 			return nil, err
 		}
 		defer file.Close()
-		return UnTar(file, dest, chownOwner, exclude)
+		return unTar(file, dest, chownOwner, exclude, prepare)
 	}
 	return nil, errors.New("path does not lead to local tar archive")
 }
