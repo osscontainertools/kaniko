@@ -9,8 +9,6 @@ A special shoutout to @gary-wall, who landed 21 changes this release. Most notab
 
 Also many thanks to @philou-078 and @jgt-relyens for reporting issues fixed in this release.
 
-[Firn](https://firnlayers.com) is our build telemetry service for kaniko. It automatically finds problems in your builds and suggests fixes. You can use it for free.
-
 ## What's Changed
 ### Security
 * go stdlib v1.27.4: CVE-2026-97044 CVE-2026-97047 CVE-2026-97048 CVE-2026-97049 CVE-2026-97050 CVE-2026-97053
