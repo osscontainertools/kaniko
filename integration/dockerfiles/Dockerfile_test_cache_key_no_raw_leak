@@ -1,4 +1,6 @@
-# Raw composite keys must not appear in debug logs or cache pointers.
+# mz1774: raw composite keys are written to debug logs during cache lookup and build.
+# Affects v1.29.3 and earlier.
+# Logging CompositeCache or its raw Key() exposes build args and environment values in debug output.
 ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox AS builder
 ARG CACHE_SECRET_ARG

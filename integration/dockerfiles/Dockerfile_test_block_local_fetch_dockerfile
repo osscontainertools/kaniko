@@ -1,2 +1,5 @@
-# URL --dockerfile pointing to loopback is refused by default.
+# mz1774: URL --dockerfile fetches loopback and link-local addresses.
+# Affects v1.29.3 and earlier.
+# dockerfile.ParseStages uses http.DefaultClient without checking the resolved IP.
+# A URL --dockerfile targeting 127.0.0.1 must be refused by default.
 FROM scratch

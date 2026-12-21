@@ -30,8 +30,10 @@ var ec2IPv6IMDS = netip.MustParsePrefix("fd00:ec2::/32")
 
 // SafeHTTPClient returns an HTTP client whose dialer refuses connections to
 // loopback, link-local, unspecified and EC2 IPv6 metadata addresses.
+// Proxies are disabled so HTTP_PROXY/HTTPS_PROXY cannot bypass the dialer check.
 var SafeHTTPClient = sync.OnceValue(func() *http.Client {
 	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
 	dialer := &net.Dialer{
 		Timeout:   30 * time.Second,
 		KeepAlive: 30 * time.Second,

@@ -1,4 +1,6 @@
-# With FF_KANIKO_ROLLING_CACHE_KEY=0, cache pointers are not pushed so raw composite keys cannot leak.
+# mz1774: cache pointers push raw composite keys when rolling cache keys are disabled.
+# Affects v1.29.3 and earlier.
+# With FF_KANIKO_ROLLING_CACHE_KEY=0, cache pointers must not be pushed so raw composite keys cannot leak to the cache registry.
 ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox AS builder
 ARG CACHE_SECRET_ARG
