@@ -5,7 +5,7 @@
 @helmipradita made their first contribution in https://github.com/osscontainertools/kaniko/pull/1752.
 @sreecharan-desu made their first contribution in https://github.com/osscontainertools/kaniko/pull/1771.
 
-A special shoutout to @gary-wall, who landed 21 changes this release. Most notably `FROM --reset`, `RUN --network=none` and redacted credentials in logs.
+A special shoutout to @gary-wall, who landed 21 changes this release. Most notably `RUN --network=none`.
 
 Also many thanks to @philou-078 and @jgt-relyens for reporting issues fixed in this release.
 
