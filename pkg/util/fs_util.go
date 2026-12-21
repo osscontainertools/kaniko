@@ -1599,19 +1599,19 @@ func mkdirAllWithParentMode(path string, mode, parentMode os.FileMode, owner Own
 	// if umask is set to anything other than 0
 	umask := syscall.Umask(0)
 	dir := filepath.Dir(cleanPath)
-	if dir != cleanPath {
+	if parentMode != mode && dir != cleanPath {
 		err = os.MkdirAll(dir, parentMode)
 		if err != nil {
 			syscall.Umask(umask)
 			return err
 		}
 	}
-	err = os.MkdirAll(cleanPath, mode)
+	err = os.MkdirAll(path, mode)
 	syscall.Umask(umask)
 	if err != nil {
 		return err
 	}
-	err = os.Chown(cleanPath, int(owner.UID), int(owner.GID))
+	err = os.Chown(path, int(owner.UID), int(owner.GID))
 	if err != nil {
 		return err
 	}
