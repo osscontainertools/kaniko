@@ -202,7 +202,7 @@ var allTests = map[string][]types.GoldenTests{
 	"test_issue_mz1427":     {testissuemz1427.Tests},
 	"test_issue_mz1658":     {testissuemz1658.Tests},
 	"test_issue_mz1746":     {testissuemz1746.Tests},
-	"test_prune_build_plan": {testprunebuildplan.Tests},
+	"test_prune_build_plan": {testprunebuildplan.Tests, testprunebuildplan.OnBuildTests},
 	"test_unittests":        testunittests.Tests,
 }
 var update bool
@@ -235,13 +235,18 @@ var previewEnv = map[string]string{
 func TestMain(m *testing.M) {
 	flag.BoolVar(&update, "update", false, "Whether to update expected output instead of testing it")
 	flag.Parse()
-	kremote.GetImage = fakeRegistry(kremote.GetImage)
+	kremote.GetImage = fakeRegistry(kremote.GetImage, nil)
 	exitCode := m.Run()
 	os.Exit(exitCode)
 }
 
 func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest) string {
 	t.Helper()
+	if len(test.RemoteOnBuild) > 0 {
+		origGetImage := kremote.GetImage
+		kremote.GetImage = fakeRegistry(origGetImage, test.RemoteOnBuild)
+		t.Cleanup(func() { kremote.GetImage = origGetImage })
+	}
 	cacheMediaType := ggcrtypes.MediaType(test.CacheMediaType)
 	if cacheMediaType == "" {
 		cacheMediaType = ggcrtypes.DockerLayer
@@ -495,7 +500,7 @@ func fakeRemoteImage(image string, _ config.RegistryOptions, _ string) (v1.Image
 
 // The content ignores the registry so a mirror serves the same image, and like go-containerregistry
 // the layer keeps the reference it was pulled with.
-func fakeRegistry(getImage func(name.Reference, ...remote.Option) (v1.Image, []byte, error)) func(name.Reference, ...remote.Option) (v1.Image, []byte, error) {
+func fakeRegistry(getImage func(name.Reference, ...remote.Option) (v1.Image, []byte, error), onBuild map[string][]string) func(name.Reference, ...remote.Option) (v1.Image, []byte, error) {
 	return func(ref name.Reference, options ...remote.Option) (v1.Image, []byte, error) {
 		host, _, _ := strings.Cut(ref.Context().RegistryStr(), ":")
 		if !strings.HasSuffix(host, ".example.com") {
@@ -509,6 +514,10 @@ func fakeRegistry(getImage func(name.Reference, ...remote.Option) (v1.Image, []b
 		}
 		cf := &v1.ConfigFile{}
 		cf.Config.Labels = map[string]string{"ref": content}
+		cmds, ok := onBuild[content]
+		if ok {
+			cf.Config.OnBuild = cmds
+		}
 		img, err := mutate.ConfigFile(empty.Image, cf)
 		if err != nil {
 			return nil, nil, err

@@ -26,6 +26,51 @@ var warmKeys = []string{
 	"0fcae0b6b2469366e901c75502964ac151ff02743a3842c32df885538940fd51",
 }
 
+var onbuildRemote = map[string][]string{
+	"onbuild-base:1": {
+		"COPY --from=base /a /from_onbuild_stage",
+		"COPY --from=registry.example.com/ext-onbuild:1 /tool /tool",
+	},
+}
+
+var onbuildWarmKeys = []string{
+	"7aa628a904c0722399124b99368ec7f8b88850734724237ae2702ff592d06ee4",
+	"dd9647108adb6325b0b7c1fc0ce4a4147bb14dc44f15341fa28b6591a720419c",
+	"2a3c1762be3e846b91d5c68cc77d608419f623f036df3c6a356624d2126bd292",
+	"2263539c7e0cc29bab0c5a9a6955a6e24fdd18c44e250ee63787df1260badce1",
+}
+
+var OnBuildTests = types.GoldenTests{
+	Name:       "test_prune_build_plan_onbuild",
+	Dockerfile: "Dockerfile.onbuild",
+	Tests: []types.GoldenTest{
+		{
+			Args:          []string{"--no-push", "--cache", "--cache-from", "example.com/cache", "--cache-copy-layers", "--target=final", "--target=sibling", "--target=consumer"},
+			Env:           map[string]string{"FF_KANIKO_PRUNE_BUILD_PLAN": "0"},
+			RemoteOnBuild: onbuildRemote,
+			Plan:          "onbuild_cold_legacy",
+		},
+		{
+			Args:          []string{"--no-push", "--cache", "--cache-from", "example.com/cache", "--cache-copy-layers", "--target=final", "--target=sibling", "--target=consumer"},
+			RemoteOnBuild: onbuildRemote,
+			Plan:          "onbuild_cold_pruned",
+		},
+		{
+			Args:          []string{"--no-push", "--cache", "--cache-from", "example.com/cache", "--cache-copy-layers", "--target=final", "--target=sibling", "--target=consumer"},
+			CachedKeys:    onbuildWarmKeys,
+			Env:           map[string]string{"FF_KANIKO_PRUNE_BUILD_PLAN": "0"},
+			RemoteOnBuild: onbuildRemote,
+			Plan:          "onbuild_warm_legacy",
+		},
+		{
+			Args:          []string{"--no-push", "--cache", "--cache-from", "example.com/cache", "--cache-copy-layers", "--target=final", "--target=sibling", "--target=consumer"},
+			CachedKeys:    onbuildWarmKeys,
+			RemoteOnBuild: onbuildRemote,
+			Plan:          "onbuild_warm_pruned",
+		},
+	},
+}
+
 var Tests = types.GoldenTests{
 	Name:       "test_prune_build_plan",
 	Dockerfile: "Dockerfile",

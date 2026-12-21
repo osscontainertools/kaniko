@@ -22,6 +22,7 @@ type GoldenTest struct {
 	CachedKeys       []string
 	CachedAddKeys    []string
 	CachedKeysByRepo map[string][]string
+	RemoteOnBuild    map[string][]string
 	CacheMediaType   string // docker gzip when empty
 	Plan             string
 }

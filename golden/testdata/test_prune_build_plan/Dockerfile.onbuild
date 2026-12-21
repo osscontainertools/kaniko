@@ -1,0 +1,12 @@
+FROM registry.example.com/base:1 AS base
+RUN echo base > /base
+RUN echo a > /a
+
+FROM base AS sibling
+RUN echo sibling > /sibling
+
+FROM base AS consumer
+RUN echo consumer > /consumer
+
+FROM registry.example.com/onbuild-base:1 AS final
+RUN echo final > /final

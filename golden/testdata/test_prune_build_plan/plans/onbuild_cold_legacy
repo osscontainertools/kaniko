@@ -1,0 +1,30 @@
+STREAM registry.example.com/ext-onbuild:1 /kaniko/deps/registry.example.com/ext-onbuild:1
+FROM registry.example.com/base:1 AS base
+  FETCH registry.example.com/base:1
+  UNPACK registry.example.com/base:1
+RUN echo base > /base
+  CACHE MISS: 7aa628a904c0722399124b99368ec7f8b88850734724237ae2702ff592d06ee4
+RUN echo a > /a
+  CACHE MISS: dd9647108adb6325b0b7c1fc0ce4a4147bb14dc44f15341fa28b6591a720419c
+SAVE STAGE /kaniko/stages/0
+SAVE FILES [/a] /kaniko/deps/0
+CLEAN
+
+FROM base AS sibling
+  UNPACK /kaniko/stages/0
+RUN echo sibling > /sibling
+  CACHE MISS: 9c5e7999f1f80d6cdc8086a6cd86d1200d059451bc803f804b6e10d208d7edb0
+CLEAN
+
+FROM base AS consumer
+  UNPACK /kaniko/stages/0
+RUN echo consumer > /consumer
+  CACHE MISS: 80533bcdfebef58a488fde75953f7380295423061e44c01ad8b856d6f6070a4b
+CLEAN
+
+FROM registry.example.com/onbuild-base:1 AS final
+  STREAM registry.example.com/onbuild-base:1
+COPY --from=base /a /from_onbuild_stage
+  CACHE REDIRECT MISS: 2a3c1762be3e846b91d5c68cc77d608419f623f036df3c6a356624d2126bd292
+COPY --from=registry.example.com/ext-onbuild:1 /tool /tool
+RUN echo final > /final
