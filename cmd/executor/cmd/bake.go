@@ -48,6 +48,7 @@ func AddBakeFlags(cmd *cobra.Command, opts *config.KanikoOptions, set, vars *[]s
 	AddSharedBuildFlags(cmd, opts)
 	cmd.Flags().StringArrayVar(set, "set", nil, "Override a bakefile target field: <target>.<field>=<value>. Set it repeatedly for multiple overrides.")
 	cmd.Flags().StringArrayVar(vars, "var", nil, "Set a bakefile variable: <name>=<value>. Set it repeatedly for multiple variables.")
+	cmd.Flags().BoolVar(&opts.ShareCacheMounts, "share-cache-mounts", false, "Keep RUN --mount=type=cache directories across bake targets instead of cleaning them between targets.")
 }
 
 func ConfigureFromBakefile(opts *config.KanikoOptions, path string, selection, set, vars []string) ([]bake.ResolvedTarget, error) {
@@ -99,6 +100,7 @@ It is the analogue of a docker-bake.hcl, expressed in kaniko's commands rather
 than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) (retErr error) {
+		defer opts.Secrets.Zero()
 		defer func() { tracing.Shutdown(retErr) }()
 		if err := logging.Configure(logLevel, logFormat, logTimestamp); err != nil {
 			return err

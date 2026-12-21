@@ -1,0 +1,3 @@
+# Remote ADD to loopback is refused by default.
+FROM scratch
+ADD http://127.0.0.1:5000/v2/ /out

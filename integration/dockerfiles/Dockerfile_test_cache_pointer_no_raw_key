@@ -1,0 +1,8 @@
+# With FF_KANIKO_ROLLING_CACHE_KEY=0, cache pointers are not pushed so raw composite keys cannot leak.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS builder
+ARG CACHE_SECRET_ARG
+RUN echo "$CACHE_SECRET_ARG" > /out.txt
+
+FROM ${IMAGE_REPO}busybox
+COPY --from=builder /out.txt /out.txt

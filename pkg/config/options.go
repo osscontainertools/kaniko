@@ -110,6 +110,7 @@ type KanikoOptions struct {
 	SkipPushPermissionCheck      bool
 	PreserveContext              bool
 	Materialize                  bool
+	ShareCacheMounts             bool
 	Secrets                      SecretOptions
 	Dryrun                       bool
 	RequireDigest                bool
@@ -260,9 +261,18 @@ func EnvBoolDefault(key string, def bool) bool {
 type SecretOption struct {
 	Type string
 	Src  string
+	Data []byte
 }
 
 type SecretOptions map[string]SecretOption
+
+func (s SecretOptions) Zero() {
+	for k, sec := range s {
+		clear(sec.Data)
+		sec.Data = nil
+		s[k] = sec
+	}
+}
 
 func (k *SecretOptions) Type() string {
 	return "secret"

@@ -1,0 +1,3 @@
+# Remote ADD to EC2 IPv6 IMDS is refused by default.
+FROM scratch
+ADD http://[fd00:ec2::254]/latest/meta-data/ /out

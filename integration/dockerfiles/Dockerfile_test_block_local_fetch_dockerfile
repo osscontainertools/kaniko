@@ -1,0 +1,2 @@
+# URL --dockerfile pointing to loopback is refused by default.
+FROM scratch

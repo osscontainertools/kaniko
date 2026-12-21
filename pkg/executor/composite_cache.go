@@ -76,17 +76,6 @@ func (s *CompositeCache) Key() string {
 	return strings.Join(s.keys, "-")
 }
 
-// State returns the representation that ResumeCompositeCache resumes from.
-func (s *CompositeCache) State() string {
-	if !config.FF.RollingCacheKey {
-		return s.Key()
-	}
-	if s.state == "" {
-		return emptyState
-	}
-	return s.state
-}
-
 // Hash returns the composite key in a string SHA256 format.
 func (s *CompositeCache) Hash() (string, error) {
 	if !config.FF.RollingCacheKey {

@@ -20,9 +20,15 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	kConfig "github.com/osscontainertools/kaniko/pkg/config"
 )
 
 func TestBuildWithHttpsTar(t *testing.T) {
+	prev := kConfig.FF.BlockLocalFetch
+	kConfig.FF.BlockLocalFetch = false
+	t.Cleanup(func() { kConfig.FF.BlockLocalFetch = prev })
+
 	tests := []struct {
 		name          string
 		serverHandler http.HandlerFunc
