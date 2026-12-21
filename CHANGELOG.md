@@ -9,22 +9,6 @@ A special shoutout to @gary-wall, who landed 21 changes this release. Most notab
 
 Also many thanks to @philou-078 and @jgt-relyens for reporting issues fixed in this release.
 
-We maintain kaniko integrations for GitLab CI and GitHub Actions.
-
-[GitLab components](https://gitlab.com/explore/catalog/osscontainertools/components/kaniko):
-* `build` and `build-multiarch`, with one native runner per architecture
-* `bake` and `bake-multiarch` for several images from one bakefile
-* cosign signatures, keyless on gitlab.com, and signed SBOMs
-* SLSA provenance
-* build traces to Firn
-
-[GitHub action](https://github.com/marketplace/actions/kaniko-oss-container-tools):
-* single and multi-arch images, emulated or with one runner per platform
-* `bake` for several images from one bakefile
-* cosign signatures, keyless or with a key, and signed SBOMs
-* SLSA provenance
-* build traces to Firn
-
 [Firn](https://firnlayers.com) is our build telemetry service for kaniko. It automatically finds problems in your builds and suggests fixes. You can use it for free.
 
 ## What's Changed
