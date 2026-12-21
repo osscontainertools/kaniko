@@ -32,6 +32,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -2089,9 +2090,11 @@ func stdinContextOracle(seed int64, label, dir, dirImage, dockerfile string, fla
 }
 
 // runFuzzKanikoSubPath builds with the context nested one directory down and reached via
-// --context-sub-path, which kaniko resolves by joining it onto the context path
-// (cmd/executor/cmd/root.go). The Dockerfile lives inside the sub directory too, so every
-// relative source in it has to resolve against the joined root rather than the mount point.
+// --context-sub-path, which kaniko resolves by joining it onto the unpacked context
+// (cmd/executor/cmd/root.go). A local directory context ignores --context-sub-path
+// (docs/cli.md), so the nested context goes in as a tar:// archive, which
+// prepareTarContext must already have written. The Dockerfile lives inside the sub
+// directory too, so every relative source in it has to resolve against the joined root.
 func runFuzzKanikoSubPath(contextDir, image, sub string, extra []string, covDir string, envOverride []string) (string, error) {
 	flags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":" + fuzzContextPath + ":ro"}
 	for _, e := range KanikoEnv {
@@ -2104,9 +2107,9 @@ func runFuzzKanikoSubPath(contextDir, image, sub string, extra []string, covDir 
 		flags = append(flags, "-v", covDir+":/covdata", "-e", "GOCOVERDIR=/covdata")
 	}
 	flags = append(flags, ExecutorImage,
-		"-f", path.Join(fuzzContextPath, sub, "Dockerfile"),
+		"-f", "Dockerfile",
 		"-d", image,
-		"-c", fuzzContextPath,
+		"-c", "tar://"+path.Join(fuzzContextPath, ".buildctx.tar.gz"),
 		"--context-sub-path="+sub,
 	)
 	flags = append(flags, extra...)
@@ -2132,6 +2135,9 @@ func subPathContextOracle(seed int64, label, dir, dirImage, dockerfile string, f
 	if err := copyFuzzContext(dir, filepath.Join(nested, sub), dockerfile); err != nil {
 		return nil
 	}
+	if err := prepareTarContext(nested); err != nil {
+		return nil
+	}
 	img := strings.ToLower(config.imageRepo + kanikoPrefix + label + "-subpath")
 	defer runFuzzBounded(exec.Command("docker", "rmi", "-f", img))
 	out, err := runFuzzKanikoSubPath(nested, img, sub, flags, covDir, envFlags)
@@ -2139,17 +2145,6 @@ func subPathContextOracle(seed int64, label, dir, dirImage, dockerfile string, f
 		return f
 	}
 	if err != nil {
-		// mz1026: --context-sub-path is ignored when the context is a local directory.
-		// resolveSourceContext returns early for any context without a "://" scheme, before
-		// the ctxSubPath join, so FileContext.Root stays at the mount root and every relative
-		// COPY source resolves one level too high. Counted rather than reported until that is
-		// fixed, otherwise this one bug is the only thing the oracle can ever say. Remove this
-		// skip to re-arm the oracle against a regression.
-		// Returns nil rather than a clean finding so the oracles after this one still run;
-		// a finding of any severity short-circuits the rest of the case.
-		if strings.Contains(out, "failed to get files used from context") && strings.Contains(out, fuzzContextPath+"/") {
-			return nil
-		}
 		return fail(sevInvarianceDiff, "context-sub-path build failed while the flat-context build succeeded", out)
 	}
 	ignores := []string{"--ignore-image-name", "--ignore-image-timestamps", "--ignore-file-timestamps"}
@@ -2755,9 +2750,60 @@ func registryMirrorOracle(seed int64, label, dir, dirImage, dockerfile string, f
 	ignores := []string{"--ignore-image-name", "--ignore-image-timestamps", "--ignore-file-timestamps"}
 	diff, same, _ := runFuzzDiffoci(dirImage, img, ignores)
 	if !same {
+		if historyOnlyDiff(diff) && historyMatchesRewritten(dirImage, img, local) {
+			return nil
+		}
 		return classifyContextDiff(seed, dockerfile, dirImage, img, ignores, diff, "local-ref and registry-mirror builds differ", fail)
 	}
 	return nil
+}
+
+func historyOnlyDiff(diff string) bool {
+	rows := diffRows(diff)
+	for _, row := range rows {
+		if !strings.HasPrefix(row, "Cfg") || !strings.Contains(row, "History") {
+			return false
+		}
+	}
+	return len(rows) > 0
+}
+
+// historyMatchesRewritten reports whether the two images' histories are equal once the
+// local refs in the first are rewritten to their mirror names. created_by records a
+// COPY --from=<image> or RUN --mount=from=<image> as written, so the rewritten Dockerfile
+// legitimately records the docker.io name there.
+func historyMatchesRewritten(localImage, mirrorImage string, rewrite map[string]string) bool {
+	history := func(image string) ([]map[string]any, error) {
+		out, err := runFuzzBounded(exec.Command("crane", "config", image))
+		if err != nil {
+			return nil, err
+		}
+		var cfg struct {
+			History []map[string]any `json:"history"`
+		}
+		err = json.Unmarshal(out, &cfg)
+		for _, h := range cfg.History {
+			delete(h, "created") // the diff already ran with --ignore-image-timestamps
+		}
+		return cfg.History, err
+	}
+	want, err := history(localImage)
+	if err != nil {
+		return false
+	}
+	got, err := history(mirrorImage)
+	if err != nil {
+		return false
+	}
+	for _, h := range want {
+		if s, ok := h["created_by"].(string); ok {
+			for from, to := range rewrite {
+				s = strings.ReplaceAll(s, from, to)
+			}
+			h["created_by"] = s
+		}
+	}
+	return reflect.DeepEqual(want, got)
 }
 
 // sharedCacheOracle builds one Dockerfile twice with two DIFFERENT build-arg sets that
