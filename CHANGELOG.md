@@ -129,7 +129,7 @@ Also many thanks to @philou-078 and @jgt-relyens for reporting issues fixed in t
 * build(deps): bump github.com/klauspost/compress from 1.20.5 to 1.21.0: https://github.com/osscontainertools/kaniko/pull/1696
 * build(deps): bump github.com/klauspost/pgzip from 1.3.0 to 1.3.1: https://github.com/osscontainertools/kaniko/pull/1696
 * build(deps): bump github.com/klauspost/compress from 1.20.5 to 1.21.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1700
-* build(deps): bump github.com/urfave/cli/v3 from 3.14.0 to 3.16.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1700 https://github.com/osscontainertools/kaniko/pull/1740
+* build(deps): bump github.com/urfave/cli/v3 from 3.14.0 to 3.16.1 in /tools: https://github.com/osscontainertools/kaniko/pull/1700 https://github.com/osscontainertools/kaniko/pull/1740 https://github.com/osscontainertools/kaniko/pull/1777
 * build(deps): bump docker/setup-docker-action from 5.7.0 to 5.8.0: https://github.com/osscontainertools/kaniko/pull/1704
 * build(deps): bump busybox from 80e38f9 to d08c8fa: https://github.com/osscontainertools/kaniko/pull/1705
 * build(deps): bump dev.gaijin.team/go/exhaustruct/v5 from 5.2.0 to 5.3.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1706
@@ -139,7 +139,7 @@ Also many thanks to @philou-078 and @jgt-relyens for reporting issues fixed in t
 * build(deps): bump github.com/hashicorp/hcl/v2 from 2.25.0 to 2.26.0: https://github.com/osscontainertools/kaniko/pull/1726
 * build(deps): bump github.com/go-git/go-git/v5 from 5.19.4 to 5.19.5: https://github.com/osscontainertools/kaniko/pull/1732
 * build(deps): bump github.com/zclconf/go-cty from 1.20.0 to 1.20.1: https://github.com/osscontainertools/kaniko/pull/1732
-* build(deps): bump github.com/dlclark/regexp2/v2 from 2.14.0 to 2.15.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1737
+* build(deps): bump github.com/dlclark/regexp2/v2 from 2.14.0 to 2.15.1 in /tools: https://github.com/osscontainertools/kaniko/pull/1737 https://github.com/osscontainertools/kaniko/pull/1777
 * build(deps): bump github.com/grpc-ecosystem/grpc-gateway/v2 from 2.34.0 to 2.35.0: https://github.com/osscontainertools/kaniko/pull/1743
 * build(deps): bump step-security/harden-runner from 2.24.0 to 2.24.1: https://github.com/osscontainertools/kaniko/pull/1762
 * build(deps): bump github.com/go-delve/delve from 1.27.2 to 1.28.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1763
@@ -150,6 +150,7 @@ Also many thanks to @philou-078 and @jgt-relyens for reporting issues fixed in t
 * build(deps): bump github.com/sourcegraph/go-diff from 0.11.0 to 0.12.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1775
 * build(deps): bump github.com/spf13/cast from 1.10.0 to 1.11.0 in /tools: https://github.com/osscontainertools/kaniko/pull/1775
 * build(deps): bump google.golang.org/genproto/googleapis/rpc from 0.0.0-20261110000943-09e21b237f2c to 0.0.0-20261214173527-5f09e1c32006 in /tools: https://github.com/osscontainertools/kaniko/pull/1775
+* build(deps): bump github.com/cenkalti/backoff/v7 from 7.0.3 to 7.0.5: https://github.com/osscontainertools/kaniko/pull/1776
 
 ### Fork Related
 * keep dependency versions up to date: https://github.com/osscontainertools/kaniko/pull/1643 https://github.com/osscontainertools/kaniko/pull/1714 https://github.com/osscontainertools/kaniko/pull/1730
