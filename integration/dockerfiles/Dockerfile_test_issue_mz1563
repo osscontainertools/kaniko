@@ -1,0 +1,4 @@
+# mz1563: ADD of a tar whose directory comes without its parent.
+# Breaks on v1.29.3: /dest/a ends up 0700, the mode of a/b, instead of 0755.
+FROM busybox
+ADD context/tars/mz1563.tar /dest/

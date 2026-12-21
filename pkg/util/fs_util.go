@@ -598,7 +598,12 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 				return fmt.Errorf("error removing symlink %s to make way for new directory: %w", path, err)
 			}
 		}
-		if err := MkdirAllWithPermissions(path, mode, owner, false); err != nil {
+		parentMode := mode
+		if config.FF.TarImplicitDirMode {
+			parentMode = 0o755
+		}
+		err := mkdirAllWithParentMode(path, mode, parentMode, owner, false)
+		if err != nil {
 			return err
 		}
 		// For existing directories, MkdirAll doesn't change the permissions, so run Chmod
@@ -1554,6 +1559,10 @@ func Volumes() []string {
 }
 
 func MkdirAllWithPermissions(path string, mode os.FileMode, owner Owner, keepOwner bool) error {
+	return mkdirAllWithParentMode(path, mode, mode, owner, keepOwner)
+}
+
+func mkdirAllWithParentMode(path string, mode, parentMode os.FileMode, owner Owner, keepOwner bool) error {
 	// Check if a file already exists on the path, if yes then delete it
 	info, err := os.Lstat(path)
 	if err == nil && !info.IsDir() {
@@ -1569,9 +1578,11 @@ func MkdirAllWithPermissions(path string, mode os.FileMode, owner Owner, keepOwn
 		return nil
 	}
 
+	// Clean the path so a trailing slash does not make the leaf its own parent.
+	cleanPath := filepath.Clean(path)
 	var parents []string
 	if config.FF.ChownOnImplicitDirs {
-		for dir := filepath.Dir(path); dir != "/" && dir != "." && dir != ""; dir = filepath.Dir(dir) {
+		for dir := filepath.Dir(cleanPath); dir != "/" && dir != "." && dir != ""; dir = filepath.Dir(dir) {
 			_, serr := os.Lstat(dir)
 			if serr == nil {
 				break
@@ -1587,12 +1598,21 @@ func MkdirAllWithPermissions(path string, mode os.FileMode, owner Owner, keepOwn
 	// so we can't copy the correct permissions from source
 	// if umask is set to anything other than 0
 	umask := syscall.Umask(0)
+	dir := filepath.Dir(cleanPath)
+	if parentMode != mode && dir != cleanPath {
+		err = os.MkdirAll(dir, parentMode)
+		if err != nil {
+			syscall.Umask(umask)
+			return err
+		}
+	}
 	err = os.MkdirAll(path, mode)
 	syscall.Umask(umask)
 	if err != nil {
 		return err
 	}
-	if err := os.Chown(path, int(owner.UID), int(owner.GID)); err != nil {
+	err = os.Chown(path, int(owner.UID), int(owner.GID))
+	if err != nil {
 		return err
 	}
 	for _, dir := range parents {

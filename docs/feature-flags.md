@@ -65,6 +65,7 @@ FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
+FF_KANIKO_TAR_IMPLICIT_DIR_MODE=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
 FF_KANIKO_UNPACK_XZ=true
 FF_KANIKO_WARMER_BUILD_ARGS=true
@@ -798,6 +799,13 @@ Currently no plans to activate.
 
 `COPY --from=<image>` and `RUN --mount=from=<image>` ignore the whiteouts in the image's layers, so files deleted in a later layer are still there. A layer entry named `.wh.`, `.wh..` or `.wh...` removes the directory that holds it or that directory's parent.
 Set this flag to `true` to apply the whiteouts and to fail the extraction on such an entry.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_TAR_IMPLICIT_DIR_MODE`
+
+When a tar contains a directory but not its parent directories, kaniko creates the missing parents with the directory's mode, so a `0700` directory makes its parents `0700` too. This applies to `ADD` archives, base images and cached layers.
+Set this flag to `true` to create the missing parents with `0755`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
