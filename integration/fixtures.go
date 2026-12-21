@@ -110,7 +110,7 @@ func compressBytes(in []byte, name string, args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-var tarFixtureNames = []string{"file.tar", "file.tar.gz", "file.bz2", "file.tar.xz", "file.tar.zst", "sys.tar.gz", "plain.gz", "junk.gz", "mz1562.tar.gz", "mz1562_symlink.tar", "mz1702.tar", "issue1563.tar"}
+var tarFixtureNames = []string{"file.tar", "file.tar.gz", "file.bz2", "file.tar.xz", "file.tar.zst", "sys.tar.gz", "plain.gz", "junk.gz", "mz1562.tar.gz", "mz1562_symlink.tar", "mz1702.tar", "mz1563.tar"}
 
 func tarFixtureDir(config *integrationTestConfig) string {
 	return filepath.Join(config.dir, "context", "tars")
@@ -209,7 +209,7 @@ func generateTarFixtures(config *integrationTestConfig) error {
 	}
 
 	// the first entry is a nested directory whose implicit parent must not inherit its mode
-	issue1563, err := buildTar([]tarEntry{
+	mz1563, err := buildTar([]tarEntry{
 		{name: "a/b/", typeflag: tar.TypeDir, mode: 0o700},
 		{name: "a/b/artifact.txt", typeflag: tar.TypeReg, mode: 0o644, content: "artifact\n"},
 	})
@@ -258,7 +258,7 @@ func generateTarFixtures(config *integrationTestConfig) error {
 		"mz1562.tar.gz":      mz1562Gz,
 		"mz1562_symlink.tar": mz1562Symlink,
 		"mz1702.tar":         mz1702,
-		"issue1563.tar":      issue1563,
+		"mz1563.tar":         mz1563,
 	}
 	for name, data := range fixtures {
 		err = os.WriteFile(filepath.Join(dir, name), data, 0o644)
