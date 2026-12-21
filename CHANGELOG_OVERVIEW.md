@@ -26,10 +26,10 @@
 * 🔗 `FF_KANIKO_CONFINE_HARDLINK_TARGET=true` block hardlinks into the kaniko directory: by @stevebeattie in https://github.com/osscontainertools/kaniko/pull/1367
 * skip mount relocation into ignored paths: https://github.com/osscontainertools/kaniko/pull/1370
 * `FF_KANIKO_VERIFY_LAYER_DIGEST=true` verify layer digests on extraction: https://github.com/osscontainertools/kaniko/pull/1495
-* tokens and URL credentials are redacted from logs and errors: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1693
-* `GIT_TOKEN_FILE=<path>` and `GIT_PASSWORD_FILE=<path>` read git credentials from a mounted file: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1692
-* `FF_KANIKO_CONFINE_CONTEXT_ROOT=true` fail when `--context` or `--context-sub-path` leads through a symlink: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1760
-* `FF_KANIKO_CONFINE_COPY_DEST=true` fail when a `COPY` or `ADD` destination leads through a symlink into the kaniko directory: https://github.com/osscontainertools/kaniko/pull/1764
+* redact tokens and URL credentials in logs: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1693
+* `GIT_TOKEN_FILE=<path>` and `GIT_PASSWORD_FILE=<path>` read git credentials from a file: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1692
+* `FF_KANIKO_CONFINE_CONTEXT_ROOT=true` reject a build context reached through a symlink: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1760
+* `FF_KANIKO_CONFINE_COPY_DEST=true` block `COPY` and `ADD` through symlinks into the kaniko directory: https://github.com/osscontainertools/kaniko/pull/1764
 
 ### Bugfixes
 * cache extract fails on invalid symlinks: https://github.com/mzihlmann/kaniko/pull/3
@@ -69,12 +69,12 @@
 * `FF_KANIKO_STRICT_WHITEOUTS=false` `COPY --from=<image>` and `RUN --mount=from=<image>` see files the image deleted: https://github.com/osscontainertools/kaniko/pull/1564
 * `FF_KANIKO_LITERAL_PATH_PREFIX=false` the `.dockerignore` is ignored when the build context is `/` or its path contains `[`: https://github.com/osscontainertools/kaniko/pull/1565
 * a `RUN` that leaves a symlink pointing to itself fails the build: https://github.com/osscontainertools/kaniko/pull/1628
-* `FF_KANIKO_EXTRACT_FIFOS=false` named pipes in base images, cached layers and `ADD` tarballs are dropped: by @tonycoder-hub in https://github.com/osscontainertools/kaniko/pull/1649
-* a later layer stores files of a cached layer again: https://github.com/osscontainertools/kaniko/pull/1324
+* `FF_KANIKO_EXTRACT_FIFOS=false` keep named pipes when extracting layers: by @tonycoder-hub in https://github.com/osscontainertools/kaniko/pull/1649
+* a cache hit duplicates its files into the next layer: https://github.com/osscontainertools/kaniko/pull/1324
 * `COPY` to a relative destination fails on a base with a relative `WORKDIR`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1735
-* `FF_KANIKO_UNESCAPE_MOUNT_PATHS=false` a multi-stage build deletes files in a volume mounted at a path with a space: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1736
-* `FF_KANIKO_TAR_IMPLICIT_DIR_MODE=false` parent directories missing from a tarball inherit the mode of the directory inside them: by @sreecharan-desu in https://github.com/osscontainertools/kaniko/pull/1771
-* `FF_KANIKO_STAGE_SKIP_MOUNTS=false` saving a stage root walks `/proc` and `/sys`, which can fail the build: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1750
+* `FF_KANIKO_UNESCAPE_MOUNT_PATHS=false` leave volumes mounted at paths with spaces untouched: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1736
+* `FF_KANIKO_TAR_IMPLICIT_DIR_MODE=false` create parent directories missing from a tar with 755: by @sreecharan-desu in https://github.com/osscontainertools/kaniko/pull/1771
+* `FF_KANIKO_STAGE_SKIP_MOUNTS=false` skip `/proc`, `/sys` and other mounts when saving a stage: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1750
 
 ### Standardization
 * sticky bit gets lost on COPY: https://github.com/mzihlmann/kaniko/pull/45
@@ -141,8 +141,8 @@
 * `FF_KANIKO_FROM_RESET=false` support `FROM --reset`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1746
 * `FF_KANIKO_USER_DEFAULT_ROOT_GROUP=false` `USER` with a uid that has no passwd entry runs with group `0`: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1747
 * `FF_KANIKO_COPY_SYMLINK_OWNER=false` `COPY --chown` also sets the owner of symlinks: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1734 https://github.com/osscontainertools/kaniko/pull/1757
-* `FF_KANIKO_ARG_LITERAL_NAME=false` `ARG` keeps its name as written: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1749
-* `FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=false` `RUN` stores only the files it changed, not the targets of unchanged symlinks: https://github.com/osscontainertools/kaniko/pull/106
+* `FF_KANIKO_ARG_LITERAL_NAME=false` don't expand variables in `ARG` names: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1749
+* `FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=false` don't store unchanged symlink targets after `RUN`: https://github.com/osscontainertools/kaniko/pull/106
 * `FF_KANIKO_COPY_FOLLOW_SYMLINK=false` `COPY` of a symlink source copies what it points to: https://github.com/osscontainertools/kaniko/pull/1748
 
 ### Caching
@@ -170,7 +170,7 @@
 * `FF_KANIKO_CACHE_ADD_SOURCES=false` warmer caches `ADD --checksum` downloads for the executor: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1462
 * `FF_KANIKO_IGNORE_CACHE_DIR=false` a `--cache-dir` that is not a mount is kept between stages: https://github.com/osscontainertools/kaniko/pull/1543
 * `FF_KANIKO_COPY_FROM_SKIP_DOCKERIGNORE=false` `COPY --from` serves a stale cached layer when the `.dockerignore` is an allowlist: https://github.com/osscontainertools/kaniko/pull/1631
-* `FF_KANIKO_SHARED_LAYER_CACHE=false` a cached layer that several stages share is loaded once: https://github.com/osscontainertools/kaniko/pull/1658
+* `FF_KANIKO_SHARED_LAYER_CACHE=false` stages that share a cached layer download it once: https://github.com/osscontainertools/kaniko/pull/1658
 
 ### Performance
 * squash stages together, speeding up build: https://github.com/mzihlmann/kaniko/pull/141 https://github.com/osscontainertools/kaniko/pull/283
@@ -199,8 +199,8 @@
 * snapshot file hashes take half the memory: https://github.com/osscontainertools/kaniko/pull/1664
 * `FF_KANIKO_INHERIT_COMPRESSION=false` layers inherit zstd compression from the base image: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1653
 * `FF_KANIKO_SNAPSHOT_FILE_STATE=false` faster change detection after `RUN`: https://github.com/osscontainertools/kaniko/pull/1665
-* `FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=false` `--compressed-caching` keeps only layers that are read again in memory: https://github.com/osscontainertools/kaniko/pull/1755
-* `FF_KANIKO_REUSE_SNAPSHOT_LAYER=false` the cache push reuses the layer compressed for the image: https://github.com/osscontainertools/kaniko/pull/1756
+* `FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=false` `--compressed-caching` frees layers nothing reads again: https://github.com/osscontainertools/kaniko/pull/1755
+* `FF_KANIKO_REUSE_SNAPSHOT_LAYER=false` compress each layer once for image and cache: https://github.com/osscontainertools/kaniko/pull/1756
 
 ### Usability
 * if target stage is unspecified we now implicitly target the last stage: https://github.com/mzihlmann/kaniko/pull/27
@@ -267,7 +267,7 @@
 * trace fetching the build context: https://github.com/osscontainertools/kaniko/pull/1343
 * background telemetry export: https://github.com/osscontainertools/kaniko/pull/1344
 * report file, CPU, memory and registry traffic counters on spans: by @tran4774 in https://github.com/osscontainertools/kaniko/pull/1617 https://github.com/osscontainertools/kaniko/pull/1623
-* an instruction that fails before it runs gets its span and log: https://github.com/osscontainertools/kaniko/pull/1728
+* spans show which instruction failed: https://github.com/osscontainertools/kaniko/pull/1728
 * `KANIKO_TELEMETRY_ENDPOINT=file://<path>` writes the trace to a file: by @gary-wall in https://github.com/osscontainertools/kaniko/pull/1758
 * report cache hits and per-registry traffic on spans: by @tran4774 in https://github.com/osscontainertools/kaniko/pull/1766
 
