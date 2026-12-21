@@ -1067,7 +1067,6 @@ type timestampUpdate struct {
 	dest string
 }
 
-// DirFiles leaves .dockerignore matching to copyDirInner.
 func DirFiles(src string, context FileContext, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
