@@ -174,14 +174,14 @@ var argsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1539":                {`BASE="debian:13.7"`},
 	"Dockerfile_test_issue_mz1548":                {"UNSET_ARG", "EMPTY_ENV_ARG", "SET_ENV_ARG", "EXPLICIT_EMPTY="},
 	"Dockerfile_test_issue_mz1561":                {"BASE=", "REF=tag=busybox:1.38", "UNDECLARED=missing", "LATE=missing", "TARGETARCH=early-arch"},
+	"Dockerfile_test_cache_key_no_raw_leak":       {"CACHE_SECRET_ARG=RAW_COMPOSITE_KEY_SENTINEL"},
+	"Dockerfile_test_cache_pointer_no_raw_key":    {"CACHE_SECRET_ARG=RAW_COMPOSITE_KEY_SENTINEL"},
 }
 
 var argsMapVersion1 = map[string][]string{
-	"Dockerfile_test_issue_mz655":              {"BASE_TAG=1.37.0"},
-	"Dockerfile_test_issue_mz876_del":          {"V=1"},
-	"Dockerfile_test_issue_mz876_link":         {"V=1"},
-	"Dockerfile_test_cache_key_no_raw_leak":    {"CACHE_SECRET_ARG=RAW_COMPOSITE_KEY_SENTINEL"},
-	"Dockerfile_test_cache_pointer_no_raw_key": {"CACHE_SECRET_ARG=RAW_COMPOSITE_KEY_SENTINEL"},
+	"Dockerfile_test_issue_mz655":      {"BASE_TAG=1.37.0"},
+	"Dockerfile_test_issue_mz876_del":  {"V=1"},
+	"Dockerfile_test_issue_mz876_link": {"V=1"},
 }
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds

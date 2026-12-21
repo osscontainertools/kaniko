@@ -57,10 +57,8 @@ var bakeAdditionalKanikoFlags = map[string][]string{
 	"test_bake_share_cache_mounts": {"--share-cache-mounts"},
 }
 
-var bakeExtraDockerRunFlags = map[string]func(*testing.T) []string{
-	"test_bake_mounted_caches": func(t *testing.T) []string {
-		return []string{"-v", t.TempDir() + ":/kaniko/caches"}
-	},
+var bakeExtraDockerRunFlags = map[string][]string{
+	"test_bake_mounted_caches": {"--mount=type=tmpfs,dst=/kaniko/caches"},
 }
 
 var bakeSkipDocker = map[string]bool{
@@ -119,9 +117,7 @@ func TestBake(t *testing.T) {
 			for _, env := range bakeEnvs[name] {
 				kanikoFlags = append(kanikoFlags, "-e", env)
 			}
-			if fn, ok := bakeExtraDockerRunFlags[name]; ok {
-				kanikoFlags = append(kanikoFlags, fn(t)...)
-			}
+			kanikoFlags = append(kanikoFlags, bakeExtraDockerRunFlags[name]...)
 			// Match buildx's OCI registry output; Kaniko otherwise inherits the base image format.
 			kanikoFlags = append(kanikoFlags, executorImage, "bake", path.Join("/ctx", bakefileDir, "kaniko-bake.hcl"), "-c", "/ctx", "--image-format=oci")
 			kanikoFlags = append(kanikoFlags, bakeAdditionalKanikoFlags[name]...)
