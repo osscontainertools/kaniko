@@ -1097,8 +1097,13 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			if !useDefaultChmod && config.FF.CopyChmodOnImplicitDirs {
 				perm = chmod.Apply(fi.Mode())
 			}
+			// with the flag on, --chmod also covers the implicit parent directories
+			parentPerm := os.FileMode(0o755)
+			if config.FF.CopyChmodOnImplicitDirs {
+				parentPerm = perm
+			}
 
-			if err := MkdirAllWithPermissions(destPath, perm, DetermineTargetFileOwnership(fi, owner), keepDestOwner); err != nil {
+			if err := mkdirAllWithPermissions(destPath, perm, parentPerm, DetermineTargetFileOwnership(fi, owner), keepDestOwner); err != nil {
 				return nil, err
 			}
 			updates = append(updates, timestampUpdate{src: fi, dest: destPath})
@@ -1554,6 +1559,11 @@ func Volumes() []string {
 }
 
 func MkdirAllWithPermissions(path string, mode os.FileMode, owner Owner, keepOwner bool) error {
+	return mkdirAllWithPermissions(path, mode, 0o755, owner, keepOwner)
+}
+
+// mkdirAllWithPermissions creates path with mode and any missing parent directories with parentMode.
+func mkdirAllWithPermissions(path string, mode, parentMode os.FileMode, owner Owner, keepOwner bool) error {
 	// Check if a file already exists on the path, if yes then delete it
 	info, err := os.Lstat(path)
 	if err == nil && !info.IsDir() {
@@ -1569,9 +1579,11 @@ func MkdirAllWithPermissions(path string, mode os.FileMode, owner Owner, keepOwn
 		return nil
 	}
 
+	// Clean the path so a trailing slash does not make the leaf its own parent.
+	cleanPath := filepath.Clean(path)
 	var parents []string
 	if config.FF.ChownOnImplicitDirs {
-		for dir := filepath.Dir(path); dir != "/" && dir != "." && dir != ""; dir = filepath.Dir(dir) {
+		for dir := filepath.Dir(cleanPath); dir != "/" && dir != "." && dir != ""; dir = filepath.Dir(dir) {
 			_, serr := os.Lstat(dir)
 			if serr == nil {
 				break
@@ -1587,12 +1599,19 @@ func MkdirAllWithPermissions(path string, mode os.FileMode, owner Owner, keepOwn
 	// so we can't copy the correct permissions from source
 	// if umask is set to anything other than 0
 	umask := syscall.Umask(0)
-	err = os.MkdirAll(path, mode)
+	// implicit parents get parentMode, the requested mode applies to the leaf only
+	if dir := filepath.Dir(cleanPath); dir != cleanPath {
+		if err := os.MkdirAll(dir, parentMode); err != nil {
+			syscall.Umask(umask)
+			return err
+		}
+	}
+	err = os.MkdirAll(cleanPath, mode)
 	syscall.Umask(umask)
 	if err != nil {
 		return err
 	}
-	if err := os.Chown(path, int(owner.UID), int(owner.GID)); err != nil {
+	if err := os.Chown(cleanPath, int(owner.UID), int(owner.GID)); err != nil {
 		return err
 	}
 	for _, dir := range parents {

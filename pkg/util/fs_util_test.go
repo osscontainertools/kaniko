@@ -1791,3 +1791,85 @@ func Test_RemoveVolumePathFromIgnoreList(t *testing.T) {
 	RemoveVolumePathFromIgnoreList("/cache")
 	testutil.CheckDeepEqual(t, []IgnoreListEntry{{"/data", true}}, ignorelist)
 }
+
+func TestMkdirAllWithPermissions_ImplicitParentsKeepDefaultMode(t *testing.T) {
+	root := t.TempDir()
+	owner := Owner{UID: uint32(os.Getuid()), GID: uint32(os.Getgid())}
+
+	for _, tc := range []struct {
+		name string
+		leaf string
+	}{
+		{name: "plain", leaf: filepath.Join(root, "a", "b")},
+		{name: "trailing slash", leaf: filepath.Join(root, "c", "d") + string(os.PathSeparator)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := MkdirAllWithPermissions(tc.leaf, 0o700, owner, false); err != nil {
+				t.Fatal(err)
+			}
+			leaf := filepath.Clean(tc.leaf)
+
+			parent := filepath.Dir(leaf)
+			parentInfo, err := os.Stat(parent)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if parentInfo.Mode().Perm() != 0o755 {
+				t.Errorf("implicit parent %s mode = %o, want 0755", parent, parentInfo.Mode().Perm())
+			}
+
+			leafInfo, err := os.Stat(leaf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if leafInfo.Mode().Perm() != 0o700 {
+				t.Errorf("leaf %s mode = %o, want 0700", leaf, leafInfo.Mode().Perm())
+			}
+		})
+	}
+}
+
+func TestCopyDir_ImplicitParentMode(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		flag       bool
+		wantParent os.FileMode
+	}{
+		{name: "default", flag: false, wantParent: 0o755},
+		{name: "chmod applies to implicit dirs", flag: true, wantParent: 0o700},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			previous := config.FF.CopyChmodOnImplicitDirs
+			config.FF.CopyChmodOnImplicitDirs = tc.flag
+			t.Cleanup(func() { config.FF.CopyChmodOnImplicitDirs = previous })
+
+			root := t.TempDir()
+			src := filepath.Join(root, "src")
+			if err := os.MkdirAll(src, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(src, "file.txt"), []byte("data\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			chmod, err := mode.Parse("0700")
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner := Owner{UID: uint32(os.Getuid()), GID: uint32(os.Getgid())}
+			dest := filepath.Join(root, "implicit", "parents", "dest")
+			if _, err := CopyDir(src, dest, FileContext{}, &owner, chmod, false, nil, ""); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, dir := range []string{filepath.Dir(filepath.Dir(dest)), filepath.Dir(dest)} {
+				info, err := os.Stat(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Mode().Perm() != tc.wantParent {
+					t.Errorf("implicit parent %s mode = %o, want %o", dir, info.Mode().Perm(), tc.wantParent)
+				}
+			}
+		})
+	}
+}

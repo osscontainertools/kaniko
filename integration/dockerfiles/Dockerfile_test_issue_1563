@@ -1,0 +1,8 @@
+# 1563: implicit parents of a directory extracted from an ADD archive inherited
+# the directory's mode instead of the default 0755.
+FROM busybox
+ADD context/tars/issue1563.tar /dest/
+RUN test "$(stat -c '%a' /dest)" = "755" && \
+    test "$(stat -c '%a' /dest/a)" = "755" && \
+    test "$(stat -c '%a' /dest/a/b)" = "700" && \
+    test "$(stat -c '%a' /dest/a/b/artifact.txt)" = "644"
