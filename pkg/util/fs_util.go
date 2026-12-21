@@ -1079,7 +1079,7 @@ type timestampUpdate struct {
 	dest string
 }
 
-// DirFiles returns the entries under src that survive .dockerignore and exclude filtering.
+// DirFiles returns the entries under src that survive exclude filtering.
 func DirFiles(src string, context FileContext, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
@@ -1103,16 +1103,7 @@ func DirFiles(src string, context FileContext, exclude *patternmatcher.PatternMa
 		}
 		files = kept
 	}
-	var included []string
-	for _, file := range files {
-		fullPath := filepath.Join(src, file)
-		if context.ExcludesFile(fullPath) {
-			logrus.Debugf("%s found in .dockerignore, ignoring", src)
-			continue
-		}
-		included = append(included, file)
-	}
-	return included, nil
+	return files, nil
 }
 
 // CopyDirFiles copies the filtered entries from src to dest.
@@ -1226,6 +1217,12 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			continue
 		} else {
 			if replaceDest {
+				if !skipIgnoreList && config.FF.ConfineCopyDest {
+					err := CheckDest(filepath.Dir(destPath))
+					if err != nil {
+						return nil, err
+					}
+				}
 				fiDest, err := os.Lstat(destPath)
 				switch {
 				case os.IsNotExist(err):

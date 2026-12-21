@@ -7,7 +7,6 @@ FROM ${IMAGE_REPO}busybox
 # Breaks since main@718fecf01 with FF_KANIKO_COPY_LINK.
 # A --link copy runs against an empty filesystem, so a destination without a trailing
 # slash is a file even when a lower layer created a directory there.
-# kaniko statted the live filesystem and wrote inside the directory instead.
 RUN mkdir -p /app /keep /dotdir /dotmulti /work/sub /hdir /hreal /urldir /fromdir /addfiledir /dirmerge/baz && \
     echo keep > /app/keep && \
     echo keep > /keep/keep && \
