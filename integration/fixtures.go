@@ -208,7 +208,6 @@ func generateTarFixtures(config *integrationTestConfig) error {
 		return err
 	}
 
-	// the first entry is a nested directory whose implicit parent must not inherit its mode
 	mz1563, err := buildTar([]tarEntry{
 		{name: "a/b/", typeflag: tar.TypeDir, mode: 0o700},
 		{name: "a/b/artifact.txt", typeflag: tar.TypeReg, mode: 0o644, content: "artifact\n"},

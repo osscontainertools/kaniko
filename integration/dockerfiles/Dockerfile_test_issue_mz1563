@@ -1,5 +1,4 @@
-# mz1563: a tar directory whose parent is missing makes kaniko create that
-# parent with the directory's mode, 0700 here, instead of 0755. Breaks on
-# v1.29.3.
+# mz1563: ADD of a tar whose directory comes without its parent.
+# Breaks on v1.29.3: /dest/a ends up 0700, the mode of a/b, instead of 0755.
 FROM busybox
 ADD context/tars/mz1563.tar /dest/
