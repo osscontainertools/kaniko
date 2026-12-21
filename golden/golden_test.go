@@ -71,6 +71,7 @@ import (
 	testissuemz822 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz822"
 	testissuemz936 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz936"
 	testissuemz989 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz989"
+	testprunebuildplan "github.com/osscontainertools/kaniko/golden/testdata/test_prune_build_plan"
 	testunittests "github.com/osscontainertools/kaniko/golden/testdata/test_unittests"
 	testwarmer "github.com/osscontainertools/kaniko/golden/testdata/test_warmer"
 	testwarmeraddcache "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_add_cache"
@@ -180,28 +181,29 @@ func renderCommand(env map[string]string, args []string) string {
 }
 
 var allTests = map[string][]types.GoldenTests{
-	"test_issue_mz195":  {testissuemz195.Tests},
-	"test_issue_mz333":  {testissuemz333.Tests},
-	"test_issue_mz334":  {testissuemz334.Tests},
-	"test_issue_mz338":  {testissuemz338.Tests},
-	"test_issue_mz487":  {testissuemz487.Tests},
-	"test_issue_mz480":  {testissuemz480.Tests},
-	"test_issue_mz703":  {testissuemz703.Tests},
-	"test_issue_mz791":  {testissuemz791.Tests},
-	"test_issue_mz813":  {testissuemz813.Tests},
-	"test_issue_mz822":  {testissuemz822.Tests},
-	"test_issue_mz936":  {testissuemz936.Tests},
-	"test_issue_mz989":  {testissuemz989.Tests},
-	"test_issue_mz1128": {testissuemz1128.Tests},
-	"test_issue_mz1133": {testissuemz1133.Tests},
-	"test_issue_mz1233": testissuemz1233.Tests,
-	"test_issue_mz1280": {testissuemz1280.Tests},
-	"test_issue_mz1346": {testissuemz1346.Tests},
-	"test_issue_mz1372": testissuemz1372.Tests,
-	"test_issue_mz1427": {testissuemz1427.Tests},
-	"test_issue_mz1658": {testissuemz1658.Tests},
-	"test_issue_mz1746": {testissuemz1746.Tests},
-	"test_unittests":    testunittests.Tests,
+	"test_issue_mz195":      {testissuemz195.Tests},
+	"test_issue_mz333":      {testissuemz333.Tests},
+	"test_issue_mz334":      {testissuemz334.Tests},
+	"test_issue_mz338":      {testissuemz338.Tests},
+	"test_issue_mz487":      {testissuemz487.Tests},
+	"test_issue_mz480":      {testissuemz480.Tests},
+	"test_issue_mz703":      {testissuemz703.Tests},
+	"test_issue_mz791":      {testissuemz791.Tests},
+	"test_issue_mz813":      {testissuemz813.Tests},
+	"test_issue_mz822":      {testissuemz822.Tests},
+	"test_issue_mz936":      {testissuemz936.Tests},
+	"test_issue_mz989":      {testissuemz989.Tests},
+	"test_issue_mz1128":     {testissuemz1128.Tests},
+	"test_issue_mz1133":     {testissuemz1133.Tests},
+	"test_issue_mz1233":     testissuemz1233.Tests,
+	"test_issue_mz1280":     {testissuemz1280.Tests},
+	"test_issue_mz1346":     {testissuemz1346.Tests},
+	"test_issue_mz1372":     testissuemz1372.Tests,
+	"test_issue_mz1427":     {testissuemz1427.Tests},
+	"test_issue_mz1658":     {testissuemz1658.Tests},
+	"test_issue_mz1746":     {testissuemz1746.Tests},
+	"test_prune_build_plan": {testprunebuildplan.Tests},
+	"test_unittests":        testunittests.Tests,
 }
 var update bool
 
@@ -220,6 +222,7 @@ var previewEnv = map[string]string{
 	"FF_KANIKO_FROM_RESET":                   "1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH":           "1",
 	"FF_KANIKO_NATIVE_INIT":                  "1",
+	"FF_KANIKO_PRUNE_BUILD_PLAN":             "1",
 	"FF_KANIKO_RUN_HEREDOC_SCRIPT":           "1",
 	"FF_KANIKO_RUN_NETWORK_NONE":             "1",
 	"FF_KANIKO_SHARED_LAYER_CACHE":           "1",

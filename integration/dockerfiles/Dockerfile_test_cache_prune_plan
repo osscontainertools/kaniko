@@ -1,0 +1,17 @@
+# A cached cross-stage copy must not force an unsquashed base stage to unpack
+# or save files that no uncached consumer reads.
+# Saves /a and unpacks base on the cached build when FF_KANIKO_PRUNE_BUILD_PLAN is off.
+# Both sibling and final inherit from base so base stays unsquashed. On the
+# cached build final's COPY --from=base hits cache, so base has no live file
+# dependencies, skips unpacking, and saves no files.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS base
+RUN echo base > /base
+RUN echo a > /a
+
+FROM base AS sibling
+RUN echo sibling > /sibling
+
+FROM base AS final
+COPY --from=base /a /a_copy
+RUN echo final > /final

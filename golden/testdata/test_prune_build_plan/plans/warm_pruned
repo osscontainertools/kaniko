@@ -1,0 +1,31 @@
+FROM registry.example.com/base:1 AS base
+  STREAM registry.example.com/base:1
+RUN echo base > /base
+  CACHE HIT: 7aa628a904c0722399124b99368ec7f8b88850734724237ae2702ff592d06ee4
+RUN echo a > /a
+  CACHE HIT: dd9647108adb6325b0b7c1fc0ce4a4147bb14dc44f15341fa28b6591a720419c
+SAVE STAGE /kaniko/stages/0
+
+FROM registry.example.com/base:1 AS shared_consumer
+  STREAM registry.example.com/base:1
+RUN echo base > /base
+  CACHE HIT: 7aa628a904c0722399124b99368ec7f8b88850734724237ae2702ff592d06ee4
+
+FROM base AS sibling
+  UNPACK /kaniko/stages/0
+RUN echo sibling > /sibling
+  CACHE MISS: 9c5e7999f1f80d6cdc8086a6cd86d1200d059451bc803f804b6e10d208d7edb0
+CLEAN
+
+FROM base AS final
+  UNPACK /kaniko/stages/0
+COPY --from=base /a /a_copy
+  CACHE REDIRECT HIT: c7006e517c4536d7b405e77d890804df1b867f2bbde56aa5291de10900c44657
+  CACHE HIT: c7006e517c4536d7b405e77d890804df1b867f2bbde56aa5291de10900c44657
+COPY --from=registry.example.com/ext:1 /ext /ext
+  CACHE REDIRECT HIT: b70726fd86a0635c7551290f83c7fc49f4651560742343ab7e70489dc1b5529c
+  CACHE HIT: b70726fd86a0635c7551290f83c7fc49f4651560742343ab7e70489dc1b5529c
+COPY --link <<EOF /linked
+  CACHE HIT: 0fcae0b6b2469366e901c75502964ac151ff02743a3842c32df885538940fd51
+RUN echo final > /final
+  CACHE MISS: 33f946fea13c7a3849526a73f221ade797317b1bfee7fb15acaf5474d0ef437e
