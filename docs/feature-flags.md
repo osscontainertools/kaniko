@@ -59,6 +59,7 @@ FF_KANIKO_RUN_MOUNT_TMPFS=true
 FF_KANIKO_RUN_NETWORK_NONE=true
 FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SHARED_LAYER_CACHE=true
+FF_KANIKO_SKIP_CACHED_SOURCES=true
 FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
@@ -731,6 +732,13 @@ Will be deprecated in `v1.30.0`.
 
 When two stages run the same command on the same base, each downloads the cached layer, or the second downloads the layer the first just pushed to the cache. With `FF_KANIKO_DEFER_CACHE_PUSH` that upload may not have landed yet, so the command runs again.
 Set this flag to `true` to store such a layer under `/kaniko/layers` the first time and load it from there afterwards.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_SKIP_CACHED_SOURCES`
+
+A `COPY --from` that is served from the cache still downloads and extracts the image or stage it copies from, even though the files are never used. The same goes for a cached `RUN` with a bind mount from another image or stage.
+Set this flag to `true` to skip the download when every step that reads the files is cached.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

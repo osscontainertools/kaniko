@@ -1572,7 +1572,7 @@ func saveLayerToImage(image v1.Image, layer v1.Layer, createdBy string, opts *co
 // CalculateDependencies returns per stage the COPY --from source patterns and the bind
 // mount source paths that later stages read from it. In warmer mode it also returns the
 // remote ADD sources.
-func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptions, fileContext util.FileContext) (map[int][]string, map[int][]string, map[*instructions.CopyCommand][]string, []addcache.Source, error) {
+func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptions, fileContext util.FileContext, cacheInfo []*stageCacheInfo) (map[int][]string, map[int][]string, map[*instructions.CopyCommand][]string, []addcache.Source, error) {
 	images := make(map[int]v1.Image)
 	stageArgs := make(map[int]*dockerfile.BuildArgs)
 	depGraph := map[int][]string{}
@@ -1631,7 +1631,8 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 
 		cmds := s.Commands
 
-		for _, c := range cmds {
+		for jdx, c := range cmds {
+			cached := cacheInfo != nil && cacheInfo[s.Index].cacheHits[jdx]
 			switch cmd := c.(type) {
 			case *instructions.AddCommand:
 				if opts.RequireAddChecksum {
@@ -1666,6 +1667,9 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 						return nil, nil, nil, nil, err
 					}
 					copySources[cmd] = resolved
+					if cached {
+						continue
+					}
 					i, err := strconv.Atoi(cmd.From)
 					if err != nil {
 						continue
@@ -1695,6 +1699,9 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 					})
 					if err != nil {
 						return nil, nil, nil, nil, err
+					}
+					if cached {
+						continue
 					}
 					for _, m := range dockerfile.CrossStageMounts(cmd) {
 						i, err := strconv.Atoi(m.From)
@@ -2030,7 +2037,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		return nil, err
 	}
 
-	crossStageDependencies, mountDependencies, copySources, _, err := CalculateDependencies(kanikoStages, opts, fileContext)
+	crossStageDependencies, mountDependencies, copySources, _, err := CalculateDependencies(kanikoStages, opts, fileContext, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -2118,6 +2125,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 	}
 
+	fetchedImageDigests := externalImageDigests
 	// rolling cache keys are required, only resumable states keep the keys of
 	// squashed and unsquashed chains identical
 	if opts.Cache && opts.CacheCopyLayers && config.FF.SkipCachedStages && config.FF.CacheLookahead && config.FF.InferCrossStageCacheKey && config.FF.RollingCacheKey {
@@ -2125,6 +2133,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		position := make(map[int]int)
 		stagesDependencies := make(map[int]int)
 		copyDependencies := make(map[int]int)
+		readImageDigests := make(map[string]string)
 		for i, s := range kanikoStages {
 			isTarget := slices.ContainsFunc(opts.Target, func(t string) bool { return strings.EqualFold(t, s.Name) })
 			if s.Push || s.Final || isTarget {
@@ -2150,12 +2159,16 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 				case *commands.CopyCommand:
 					if copyFromIndex, err := strconv.Atoi(cmd.From()); err == nil {
 						copyDependencies[copyFromIndex]++
+					} else if cmd.From() != "" {
+						readImageDigests[cmd.From()] = externalImageDigests[cmd.From()]
 					}
 				case *commands.RunCommand, *commands.RunMarkerCommand:
 					for _, from := range commands.MountSources(cmd) {
 						fromIndex, err := strconv.Atoi(from)
 						if err == nil {
 							copyDependencies[fromIndex]++
+						} else {
+							readImageDigests[from] = externalImageDigests[from]
 						}
 					}
 				}
@@ -2194,6 +2207,14 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			}
 		}
 		kanikoStages = onlyUsedStages
+
+		if config.FF.SkipCachedSources {
+			fetchedImageDigests = readImageDigests
+			crossStageDependencies, mountDependencies, _, _, err = CalculateDependencies(kanikoStages, opts, fileContext, cacheInfo)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 
 	var layerActions map[int]map[int]layerAction
@@ -2211,7 +2232,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if err != nil {
 			return nil, err
 		}
-		sharedRemote, err = sharedRemoteImages(kanikoStages, plannedUnpack, externalImageDigests, opts)
+		sharedRemote, err = sharedRemoteImages(kanikoStages, plannedUnpack, fetchedImageDigests, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -2221,7 +2242,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	printPlan := opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN")
 	if printPlan || tracePlan {
 		var plan bytes.Buffer
-		err := RenderStages(&plan, kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, externalImageDigests, sharedRemote, layerActions)
+		err := RenderStages(&plan, kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, fetchedImageDigests, sharedRemote, layerActions)
 		redacted := hint.RedactTokens(plan.String())
 		if printPlan {
 			if _, werr := io.WriteString(Out, redacted); err == nil {
@@ -2239,7 +2260,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 	}
 
-	if err := downloadExtraStages(extraStageImages, externalImageDigests, sharedRemote); err != nil {
+	if err := downloadExtraStages(extraStageImages, fetchedImageDigests, sharedRemote); err != nil {
 		return nil, err
 	}
 
@@ -2829,8 +2850,8 @@ func downloadExtraStages(images map[string]v1.Image, externalImageDigests map[st
 	_, endFetch := timing.Scope("Fetching Extra Stages")
 	defer endFetch()
 
-	for name, sourceImage := range images {
-		digest := externalImageDigests[name]
+	for name, digest := range externalImageDigests {
+		sourceImage := images[name]
 		if !config.FF.SharedBaseCache {
 			err := saveStage(name, sourceImage)
 			if err != nil {
