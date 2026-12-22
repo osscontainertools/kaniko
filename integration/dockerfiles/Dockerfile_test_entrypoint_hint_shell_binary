@@ -1,0 +1,4 @@
+FROM debian:13.7
+SHELL ["/bin/bash", "-c"]
+RUN printf '\000\000\000\000\n' > /binary && chmod 755 /binary
+CMD /binary

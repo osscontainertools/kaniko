@@ -801,6 +801,9 @@ var outputChecks = map[string]func(string, []byte) error{
 		"HEALTHCHECK /check.sh has Windows line endings in its #! line, convert it to LF line endings",
 	),
 	"Dockerfile_test_entrypoint_hint_shell_script": checkEntrypointHints(),
+	"Dockerfile_test_entrypoint_hint_shell_binary": checkEntrypointHints(
+		"CMD /binary is neither an ELF binary nor a script with a #! line, add a #! line",
+	),
 	"Dockerfile_test_entrypoint_hint_scratch": checkEntrypointHints(
 		"ENTRYPOINT /busybox needs the ELF interpreter /lib/ld-musl-",
 		"HEALTHCHECK uses the shell form, but /bin/sh does not exist in the image, use the exec form",

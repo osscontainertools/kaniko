@@ -198,10 +198,36 @@ func (c entrypointCheck) checkFormat(instruction, name, file string, viaShell bo
 	case bytes.HasPrefix(head, []byte(elf.ELFMAG)):
 		return checkELF(instruction, name, f)
 	case viaShell:
-		return true
+		if bytes.IndexByte(head, 0) == -1 {
+			hasNUL, err := hasNULByte(f)
+			if err != nil {
+				logrus.Debugf("Checking %s %s for hints: %v", instruction, name, err)
+				return false
+			}
+			if !hasNUL {
+				return true
+			}
+		}
+		fallthrough
 	default:
 		hint.Report(hint.EntrypointNotRunnable, "%s %s is neither an ELF binary nor a script with a #! line, add a #! line", instruction, name)
 		return false
+	}
+}
+
+func hasNULByte(r io.Reader) (bool, error) {
+	buf := make([]byte, 4096)
+	for {
+		n, err := r.Read(buf)
+		if bytes.IndexByte(buf[:n], 0) >= 0 {
+			return true, nil
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return false, nil
+			}
+			return false, err
+		}
 	}
 }
 
