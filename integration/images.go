@@ -800,6 +800,7 @@ var outputChecks = map[string]func(string, []byte) error{
 		"CMD /run.sh is neither an ELF binary nor a script with a #! line, add a #! line",
 		"HEALTHCHECK /check.sh has Windows line endings in its #! line, convert it to LF line endings",
 	),
+	"Dockerfile_test_entrypoint_hint_shell_script": checkEntrypointHints(),
 	"Dockerfile_test_entrypoint_hint_scratch": checkEntrypointHints(
 		"ENTRYPOINT /busybox needs the ELF interpreter /lib/ld-musl-",
 		"HEALTHCHECK uses the shell form, but /bin/sh does not exist in the image, use the exec form",
@@ -811,7 +812,8 @@ var outputChecks = map[string]func(string, []byte) error{
 		"ENTRYPOINT tool is not executable, use COPY --chmod=755 or chmod +x",
 		"HEALTHCHECK /run.sh needs tool, which is not executable, use COPY --chmod=755 or chmod +x",
 	),
-	"Dockerfile_test_entrypoint_hint_path_executable": checkEntrypointHints(),
+	"Dockerfile_test_entrypoint_hint_path_executable":     checkEntrypointHints(),
+	"Dockerfile_test_entrypoint_hint_path_symlink_dotdot": checkEntrypointHints(),
 	"Dockerfile_test_entrypoint_hint_interpreter": checkEntrypointHints(
 		"ENTRYPOINT /env-script needs tool extra, which is not executable, use COPY --chmod=755 or chmod +x",
 		"HEALTHCHECK /bad-interpreter-script needs /app/interpreter, which is not executable, use COPY --chmod=755 or chmod +x",

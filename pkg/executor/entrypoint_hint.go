@@ -97,16 +97,16 @@ func (c entrypointCheck) check(instruction string, argv []string) {
 		return
 	}
 	shellForm := len(argv) == len(c.shell)+1 && slices.Equal(argv[:len(c.shell)], c.shell)
-	runnable := c.checkCommand(instruction, argv[0], shellForm)
+	runnable := c.checkCommand(instruction, argv[0], shellForm, false)
 	if runnable && shellForm {
 		word := scriptCommand(argv[len(c.shell)])
 		if word != "" {
-			c.checkCommand(instruction, word, false)
+			c.checkCommand(instruction, word, false, true)
 		}
 	}
 }
 
-func (c entrypointCheck) checkCommand(instruction, name string, shellForm bool) bool {
+func (c entrypointCheck) checkCommand(instruction, name string, shellForm, viaShell bool) bool {
 	file, fi, err := c.lookup(name)
 	switch {
 	case missing(err) && shellForm:
@@ -128,7 +128,7 @@ func (c entrypointCheck) checkCommand(instruction, name string, shellForm bool) 
 		hint.Report(hint.EntrypointNotRunnable, "%s %s is not executable, use COPY --chmod=755 or chmod +x", instruction, name)
 		return false
 	default:
-		return c.checkFormat(instruction, name, file)
+		return c.checkFormat(instruction, name, file, viaShell)
 	}
 }
 
@@ -137,15 +137,15 @@ func (c entrypointCheck) lookup(name string) (string, fs.FileInfo, error) {
 	case filepath.IsAbs(name):
 		return resolveInRoot(name)
 	case strings.Contains(name, "/"):
-		return resolveInRoot(filepath.Join("/", c.workdir, name))
+		return resolveInRoot(appendPath(c.workdir, name))
 	}
 	var nonExecutableFile string
 	var nonExecutableInfo fs.FileInfo
 	for _, dir := range c.path {
 		if !filepath.IsAbs(dir) {
-			dir = filepath.Join("/", c.workdir, dir)
+			dir = appendPath(c.workdir, dir)
 		}
-		file, fi, err := resolveInRoot(filepath.Join(dir, name))
+		file, fi, err := resolveInRoot(appendPath(dir, name))
 		switch {
 		case missing(err):
 			continue
@@ -165,7 +165,14 @@ func (c entrypointCheck) lookup(name string) (string, fs.FileInfo, error) {
 	return "", nil, fs.ErrNotExist
 }
 
-func (c entrypointCheck) checkFormat(instruction, name, file string) bool {
+func appendPath(base, path string) string {
+	separator := string(filepath.Separator)
+	base = strings.TrimRight(base, separator)
+	path = strings.TrimLeft(path, separator)
+	return base + separator + path
+}
+
+func (c entrypointCheck) checkFormat(instruction, name, file string, viaShell bool) bool {
 	f, err := util.FSys.Open(file)
 	if err != nil {
 		logrus.Debugf("Checking %s %s for hints: %v", instruction, name, err)
@@ -190,6 +197,8 @@ func (c entrypointCheck) checkFormat(instruction, name, file string) bool {
 		return c.checkShebang(instruction, name, head[2:])
 	case bytes.HasPrefix(head, []byte(elf.ELFMAG)):
 		return checkELF(instruction, name, f)
+	case viaShell:
+		return true
 	default:
 		hint.Report(hint.EntrypointNotRunnable, "%s %s is neither an ELF binary nor a script with a #! line, add a #! line", instruction, name)
 		return false
