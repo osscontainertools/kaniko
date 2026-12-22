@@ -304,8 +304,8 @@ registry.
 
 Expected format is `my.registry.url=/path/to/the/certificate.cert`
 
-To add or replace root CAs globally at runtime (including for non-registry TLS
-connections), see [Custom root certificates](certificates.md).
+To add or replace root CAs globally for each new kaniko run (including for
+non-registry TLS connections), see [Custom root certificates](certificates.md).
 
 ## Flag `--registry-client-cert`
 

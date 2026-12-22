@@ -1,8 +1,8 @@
 # Custom root certificates
 
-kaniko loads its trusted root certificates at startup using Go's `crypto/x509` system cert pool. The official images ship a default CA bundle at `/kaniko/ssl/certs/ca-certificates.crt` and set `SSL_CERT_DIR=/kaniko/ssl/certs`.
+kaniko loads its trusted root certificates once at process startup using Go's `crypto/x509` system cert pool. The official images ship a default CA bundle at `/kaniko/ssl/certs/ca-certificates.crt` and set `SSL_CERT_DIR=/kaniko/ssl/certs`.
 
-You can add or replace trusted root CAs at runtime with volume mounts and environment variables, without rebuilding the kaniko image.
+You can add or replace trusted root CAs for each new kaniko run with volume mounts and environment variables, without rebuilding the kaniko image. Because the system cert pool is built once at startup, changes to a mounted certificate file or directory do not affect an already-running kaniko process.
 
 ## Adding root certificates
 
@@ -137,6 +137,21 @@ For registries requiring mutual TLS (mTLS), pass a client certificate and key wi
 ```shell
 --registry-client-cert=registry.example.com=/path/to/client.crt,/path/to/client.key
 ```
+
+## Rotating or revoking root certificates
+
+Because kaniko reads the certificate store once at startup, any change to a mounted certificate file, directory or Kubernetes `ConfigMap` takes effect only when a new kaniko process starts.
+
+### Rotating a CA
+
+1. Add the new CA alongside the current CA in the mounted file, directory or `ConfigMap` so both old and new certificates validate during rollout.
+2. Start a new kaniko run after the mount is updated (in Kubernetes, start a new Pod or Job once the `ConfigMap` is updated).
+3. After all registries and endpoints serve certificates signed by the new CA, remove the old CA from the mount and start a new kaniko run.
+
+### Recovering from a compromised CA
+
+- If the compromised CA is one you added, remove it from the mounted file, directory or `ConfigMap`, cancel any in-flight kaniko runs that loaded it, and start a new run.
+- If the compromised CA is in the image's bundled `/kaniko/ssl/certs/ca-certificates.crt`, adding files or using `--registry-certificate` cannot remove it, since both only append to the system cert pool. Switch to [Replacing root certificates](#replacing-root-certificates) with a curated CA bundle that omits the compromised CA (on the `alpine` image, set both `SSL_CERT_FILE` and `SSL_CERT_DIR` so `/etc/ssl/certs/ca-certificates.crt` is also excluded), cancel any in-flight runs, and start a new run.
 
 ## Scope and isolation
 

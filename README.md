@@ -603,7 +603,7 @@ registry mirrors and maps) see **[docs/registries.md](docs/registries.md)**.
 
 ### Custom Root Certificates
 
-You can add or replace trusted root CAs at runtime using volume mounts (`/kaniko/ssl/certs/`), `SSL_CERT_DIR`/`SSL_CERT_FILE`, or per-registry `--registry-certificate` flags without rebuilding the kaniko image. See [Custom root certificates](docs/certificates.md).
+You can add or replace trusted root CAs for each new kaniko run using volume mounts (`/kaniko/ssl/certs/`) or `SSL_CERT_DIR`/`SSL_CERT_FILE` without rebuilding the kaniko image. To add a CA for one registry, use `--registry-certificate`. See [Custom root certificates](docs/certificates.md).
 
 ### Subcommands
 
