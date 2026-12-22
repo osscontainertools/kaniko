@@ -92,6 +92,15 @@ type gzipReaderLayer struct {
 	newReader GzipReader
 }
 
+func HasGzipReader(l v1.Layer) bool {
+	ml, ok := l.(*remote.MountableLayer)
+	if ok {
+		l = ml.Layer
+	}
+	_, ok = l.(*gzipReaderLayer)
+	return ok
+}
+
 // Descriptor keeps the URLs and annotations of the stored descriptor, which
 // embedding alone would hide from ggcr.
 func (l *gzipReaderLayer) Descriptor() (*v1.Descriptor, error) {
