@@ -28,6 +28,8 @@ Add `--extra-ignore-file-content` only when intentionally excluding file content
 
 Use "Repository structure" in `DEVELOPMENT.md` to start in the right package (`pkg/commands/` for instruction behavior, `pkg/snapshot/` for layer contents and whiteouts, `pkg/filesystem/` for path resolution, `pkg/executor/build.go` for stage flow, `pkg/cache/` for cache hits and keys). Run with `--verbosity=debug` or `--dryrun` when the failure is in planning or cache lookup.
 
+When the bug is a regression or the cause is not clear from the code, bisect to find the introducing commit (which also gives the version to cite in the test comment from `kaniko-integration-test`). For default behavior, narrow the range first against published release images (`ghcr.io/osscontainertools/kaniko:vX.Y.Z`) before building older commits. When the bug only triggers behind a feature flag, bound the range with `git log -S FF_KANIKO_<NAME>`. A `git bisect run` script must build with `GOOS=linux make out/executor` (exiting `125` on build failure) and run the binary inside `docker run`, never on the host, using the build exit code or `diffoci diff --pull=always` as the verdict.
+
 ## 4. Turn the repro into a test
 
 Add a new integration test Dockerfile (`kaniko-integration-test`) that reproduces the regression, as `docs/testplan.md` requires for every bug fix. Add a golden test (`kaniko-golden-test`) as well when the build plan also needs coverage. Confirm the test fails on `main` before writing the fix, and check `docs/releases.md` for whether the fix needs a feature flag (`kaniko-feature-flag`).
