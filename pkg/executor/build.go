@@ -974,8 +974,15 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				if err != nil {
 					return false, err
 				}
+				if config.FF.ParallelGunzip {
+					img = util.WithGzipReader(img, util.NewParallelGzipReader)
+				}
 				memo.images[ci.cacheKeys[index]] = img
-				layer = stored
+				layers, err := img.Layers()
+				if err != nil {
+					return false, err
+				}
+				layer = layers[0]
 			}
 			if layer != nil && (!config.FF.ImageStages || unpacked) {
 				logrus.Infof("Extracting cached layer to filesystem")
