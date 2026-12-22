@@ -1,11 +1,12 @@
 ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox
-RUN mkdir -p /first /second \
-    && printf '#!/bin/sh\nexit 0\n' > /first/tool \
-    && cp /first/tool /second/tool \
-    && chmod 644 /first/tool /second/tool \
+WORKDIR /app
+RUN mkdir -p first second \
+    && printf '#!/bin/sh\nexit 0\n' > first/tool \
+    && cp first/tool second/tool \
+    && chmod 644 first/tool second/tool \
     && printf '#!/usr/bin/env tool\n' > /run.sh \
     && chmod 755 /run.sh
-ENV PATH=/first:/second
+ENV PATH=first:second
 ENTRYPOINT ["tool"]
 HEALTHCHECK CMD ["/run.sh"]

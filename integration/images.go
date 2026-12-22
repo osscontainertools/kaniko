@@ -812,6 +812,10 @@ var outputChecks = map[string]func(string, []byte) error{
 		"HEALTHCHECK /run.sh needs tool, which is not executable, use COPY --chmod=755 or chmod +x",
 	),
 	"Dockerfile_test_entrypoint_hint_path_executable": checkEntrypointHints(),
+	"Dockerfile_test_entrypoint_hint_interpreter": checkEntrypointHints(
+		"ENTRYPOINT /env-script needs tool extra, which is not executable, use COPY --chmod=755 or chmod +x",
+		"HEALTHCHECK /bad-interpreter-script needs /app/interpreter, which is not executable, use COPY --chmod=755 or chmod +x",
+	),
 	"Dockerfile_test_snapshot_hints_removed_later": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT SnapshotRemovedLater: 18B in 2 files under /tmp/dl added on line 5 are deleted again and still take space in the image, remove them in the same RUN",

@@ -1,0 +1,17 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+WORKDIR /app
+RUN mkdir -p bin \
+    && printf '#!/bin/sh\nexit 0\n' > 'bin/tool extra' \
+    && chmod 644 'bin/tool extra' \
+    && printf '#!/bin/sh\nexit 0\n' > bin/tool \
+    && chmod 755 bin/tool \
+    && printf '#!/usr/bin/env tool extra\nexit 0\n' > /env-script \
+    && chmod 755 /env-script \
+    && printf '#!/app/interpreter\nexit 0\n' > /bad-interpreter-script \
+    && chmod 755 /bad-interpreter-script \
+    && printf '#!/bin/sh\nexit 0\n' > /app/interpreter \
+    && chmod 644 /app/interpreter
+ENV PATH=bin
+ENTRYPOINT ["/env-script"]
+HEALTHCHECK CMD ["/bad-interpreter-script"]

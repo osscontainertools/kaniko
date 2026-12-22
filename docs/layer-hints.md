@@ -32,6 +32,6 @@ HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had 
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
 
-`EntrypointNotRunnable` checks the final stage when kaniko unpacks its filesystem, which it skips for a stage that only sets metadata or whose commands are all cache hits.
+`EntrypointNotRunnable` checks the final stage when its filesystem is available. Metadata-only or cache-hit stages are normally skipped when no filesystem is available; `--materialize` or `InitialFSUnpacked` can make the final-stage check run regardless.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, `EntrypointNotRunnable` on the stage span, see [Telemetry attributes](telemetry.md).

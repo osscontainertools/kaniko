@@ -1147,10 +1147,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	}
 	endCmd(nil)
 
-	if config.FF.LayerHints && s.final && unpacked {
-		reportEntrypointHints(s.cf.Config)
-	}
-
 	if !config.FF.DeferCachePush {
 		err := cacheGroup.Wait()
 		if err != nil {
@@ -2433,6 +2429,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 
 		reviewConfig(stage, &sb.cf.Config)
+		if config.FF.LayerHints && sb.final && needsRootFS {
+			reportEntrypointHints(sb.cf.Config)
+		}
 
 		sourceImage, err := mutate.Config(sb.image, sb.cf.Config)
 		if err != nil {

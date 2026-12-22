@@ -40,6 +40,8 @@ import (
 // Container runtimes set this PATH when the image config has none.
 const defaultSearchPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+const maxELFInterpreterSize = 4096
+
 var shellBuiltins = map[string]bool{
 	".": true, "alias": true, "bg": true, "break": true, "case": true, "cd": true, "command": true,
 	"continue": true, "declare": true, "echo": true, "eval": true, "exec": true, "exit": true,
@@ -52,6 +54,8 @@ var shellBuiltins = map[string]bool{
 }
 
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./][A-Za-z0-9_./+-]*$`)
+
+var errIgnored = errors.New("path is ignored")
 
 type entrypointCheck struct {
 	path    []string
@@ -139,11 +143,13 @@ func (c entrypointCheck) lookup(name string) (string, fs.FileInfo, error) {
 	var nonExecutableInfo fs.FileInfo
 	for _, dir := range c.path {
 		if !filepath.IsAbs(dir) {
-			continue
+			dir = filepath.Join("/", c.workdir, dir)
 		}
 		file, fi, err := resolveInRoot(filepath.Join(dir, name))
 		switch {
 		case missing(err):
+			continue
+		case errors.Is(err, errIgnored):
 			continue
 		case err != nil:
 			return "", nil, err
@@ -200,12 +206,13 @@ func (c entrypointCheck) checkShebang(instruction, name string, head []byte) boo
 		hint.Report(hint.EntrypointNotRunnable, "%s %s has Windows line endings in its #! line, convert it to LF line endings", instruction, name)
 		return false
 	}
-	fields := strings.Fields(string(line))
+	shebang := strings.TrimSpace(string(line))
+	fields := strings.Fields(shebang)
 	if len(fields) == 0 || !filepath.IsAbs(fields[0]) {
 		return true
 	}
 	interpreter := fields[0]
-	_, _, err := resolveInRoot(interpreter)
+	_, fi, err := resolveInRoot(interpreter)
 	switch {
 	case missing(err):
 		hint.Report(hint.EntrypointNotRunnable, "%s %s needs %s, which does not exist in the image, add it to the final stage or change the #! line", instruction, name, interpreter)
@@ -213,18 +220,25 @@ func (c entrypointCheck) checkShebang(instruction, name string, head []byte) boo
 	case err != nil:
 		logrus.Debugf("Checking %s %s for hints: %v", instruction, name, err)
 		return false
+	case !fi.Mode().IsRegular():
+		hint.Report(hint.EntrypointNotRunnable, "%s %s needs %s, which is not a regular file, point it at an executable", instruction, name, interpreter)
+		return false
+	case fi.Mode().Perm()&0o111 == 0:
+		hint.Report(hint.EntrypointNotRunnable, "%s %s needs %s, which is not executable, use COPY --chmod=755 or chmod +x", instruction, name, interpreter)
+		return false
 	}
-	if filepath.Base(interpreter) == "env" && len(fields) > 1 && !strings.HasPrefix(fields[1], "-") {
-		_, fi, err := c.lookup(fields[1])
+	optionalArg := strings.TrimSpace(strings.TrimPrefix(shebang, interpreter))
+	if filepath.Base(interpreter) == "env" && optionalArg != "" && !strings.HasPrefix(optionalArg, "-") {
+		_, fi, err := c.lookup(optionalArg)
 		switch {
 		case missing(err):
-			hint.Report(hint.EntrypointNotRunnable, "%s %s needs %s, which is not found in PATH, add it to the final stage or change the #! line", instruction, name, fields[1])
+			hint.Report(hint.EntrypointNotRunnable, "%s %s needs %s, which is not found in PATH, add it to the final stage or change the #! line", instruction, name, optionalArg)
 			return false
 		case err != nil:
 			logrus.Debugf("Checking %s %s for hints: %v", instruction, name, err)
 			return false
 		case !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0:
-			hint.Report(hint.EntrypointNotRunnable, "%s %s needs %s, which is not executable, use COPY --chmod=755 or chmod +x", instruction, name, fields[1])
+			hint.Report(hint.EntrypointNotRunnable, "%s %s needs %s, which is not executable, use COPY --chmod=755 or chmod +x", instruction, name, optionalArg)
 			return false
 		}
 	}
@@ -246,19 +260,33 @@ func checkELF(instruction, name string, f fs.File) bool {
 		if p.Type != elf.PT_INTERP {
 			continue
 		}
-		data, err := io.ReadAll(p.Open())
+		if p.Filesz > maxELFInterpreterSize {
+			logrus.Debugf("Checking %s %s for hints: ELF interpreter segment is larger than %d bytes", instruction, name, maxELFInterpreterSize)
+			return false
+		}
+		data, err := io.ReadAll(io.LimitReader(p.Open(), maxELFInterpreterSize+1))
 		if err != nil {
 			logrus.Debugf("Checking %s %s for hints: %v", instruction, name, err)
 			return false
 		}
+		if len(data) > maxELFInterpreterSize {
+			logrus.Debugf("Checking %s %s for hints: ELF interpreter segment exceeds %d bytes", instruction, name, maxELFInterpreterSize)
+			return false
+		}
 		interpreter := string(bytes.TrimRight(data, "\x00"))
-		_, _, err = resolveInRoot(interpreter)
+		_, fi, err := resolveInRoot(interpreter)
 		switch {
 		case missing(err):
 			hint.Report(hint.EntrypointNotRunnable, "%s %s needs the ELF interpreter %s, which does not exist in the image, link it statically, for Go with CGO_ENABLED=0, or use a base image that has it", instruction, name, interpreter)
 			return false
 		case err != nil:
 			logrus.Debugf("Checking %s %s for hints: %v", instruction, name, err)
+			return false
+		case !fi.Mode().IsRegular():
+			hint.Report(hint.EntrypointNotRunnable, "%s %s needs the ELF interpreter %s, which is not a regular file, point it at an executable", instruction, name, interpreter)
+			return false
+		case fi.Mode().Perm()&0o111 == 0:
+			hint.Report(hint.EntrypointNotRunnable, "%s %s needs the ELF interpreter %s, which is not executable, use COPY --chmod=755 or chmod +x", instruction, name, interpreter)
 			return false
 		}
 	}
@@ -285,7 +313,7 @@ func resolveInRoot(p string) (string, fs.FileInfo, error) {
 		return "", nil, err
 	}
 	if util.CheckIgnoreList(file) {
-		return "", nil, fmt.Errorf("%s: path is ignored", file)
+		return "", nil, fmt.Errorf("%s: %w", file, errIgnored)
 	}
 	fi, err := fs.Stat(util.FSys, file)
 	return file, fi, err
