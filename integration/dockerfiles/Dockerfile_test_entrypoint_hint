@@ -1,0 +1,5 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+RUN printf '#!/bin/bash\necho start\n' > /start.sh && chmod +x /start.sh
+ENTRYPOINT ["/start.sh"]
+HEALTHCHECK CMD curl -f http://localhost/ || exit 1

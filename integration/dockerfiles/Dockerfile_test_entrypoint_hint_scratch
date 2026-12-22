@@ -1,0 +1,7 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}alpine AS build
+
+FROM scratch
+COPY --from=build /bin/busybox /busybox
+ENTRYPOINT ["/busybox", "true"]
+HEALTHCHECK CMD /busybox true

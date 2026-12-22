@@ -25,10 +25,13 @@ HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had 
 | --- | --- |
 | `RunApkCacheMount` | `RUN --mount=type=cache,target=/var/cache/apk` while `/etc/apk/cache` does not resolve to the mount, so only the package index is cached |
 | `WorkdirIgnored` | `WORKDIR` is inside a mount point, an `--ignore-path` or `/kaniko`, so files written there are not added to the image |
+| `EntrypointNotRunnable` | the program that `ENTRYPOINT`, `CMD` or `HEALTHCHECK` starts in the final image does not exist or is not found in `PATH`, is not executable, starts with a `#!` line that ends in a carriage return or names an interpreter the image does not have, is a dynamically linked binary whose ELF interpreter the image does not have, or is neither a script nor an ELF binary. For the shell form, the shell and the first word of the command are checked |
 | `EnvSecret` | `ENV` sets a value that contains a random-looking token in a known format, such as `ghp_`, `glpat-` or `npm_` tokens, the password in a `scheme://user:password@host` URL, or a PEM private key, so the token is stored in the image config |
 | `EnvBuildOnly` | `ENV` sets a variable that only affects the build, such as `DEBIAN_FRONTEND`, `PIP_NO_CACHE_DIR` or `NPM_CONFIG_LOGLEVEL`, or a proxy variable such as `HTTP_PROXY`, which is a predefined ARG, so it is stored in the image config and set in every container run from the image |
 | `ArgSecret` | `ARG` resolves, from its default or a `--build-arg`, to a value that contains such a token. docker stores ARG values in the image history, and so does kaniko for a literal default when `--single-snapshot` makes the ARG the snapshotted command |
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
 
-With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).
+`EntrypointNotRunnable` checks the final stage when kaniko unpacks its filesystem, which it skips for a stage that only sets metadata or whose commands are all cache hits.
+
+With telemetry on, each hint is a `kaniko.hint` event on the command span, `EntrypointNotRunnable` on the stage span, see [Telemetry attributes](telemetry.md).

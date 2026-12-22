@@ -1,0 +1,7 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+WORKDIR /app
+RUN printf '#!/usr/bin/env sh\necho ok\n' > ok.sh && chmod +x ok.sh \
+    && printf '#!/bin/sh\necho check\n' > check.sh && chmod 644 check.sh
+ENTRYPOINT ["./ok.sh"]
+HEALTHCHECK CMD ["/app/check.sh"]

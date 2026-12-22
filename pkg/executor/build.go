@@ -1147,6 +1147,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	}
 	endCmd(nil)
 
+	if config.FF.LayerHints && s.final && unpacked {
+		reportEntrypointHints(s.cf.Config)
+	}
+
 	if !config.FF.DeferCachePush {
 		err := cacheGroup.Wait()
 		if err != nil {

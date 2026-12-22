@@ -37,6 +37,7 @@ const (
 	SnapshotMetadataRewrite Rule = "SnapshotMetadataRewrite"
 	RunApkCacheMount        Rule = "RunApkCacheMount"
 	WorkdirIgnored          Rule = "WorkdirIgnored"
+	EntrypointNotRunnable   Rule = "EntrypointNotRunnable"
 	EnvSecret               Rule = "EnvSecret"
 	EnvBuildOnly            Rule = "EnvBuildOnly"
 	ArgSecret               Rule = "ArgSecret"

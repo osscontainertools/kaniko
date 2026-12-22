@@ -792,6 +792,26 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_entrypoint_hint": checkEntrypointHints(
+		"ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line",
+		"HEALTHCHECK curl is not found in PATH, add it to the final stage",
+	),
+	"Dockerfile_test_entrypoint_hint_script": checkEntrypointHints(
+		"CMD /run.sh is neither an ELF binary nor a script with a #! line, add a #! line",
+		"HEALTHCHECK /check.sh has Windows line endings in its #! line, convert it to LF line endings",
+	),
+	"Dockerfile_test_entrypoint_hint_scratch": checkEntrypointHints(
+		"ENTRYPOINT /busybox needs the ELF interpreter /lib/ld-musl-",
+		"HEALTHCHECK uses the shell form, but /bin/sh does not exist in the image, use the exec form",
+	),
+	"Dockerfile_test_entrypoint_hint_mode": checkEntrypointHints(
+		"HEALTHCHECK /app/check.sh is not executable, use COPY --chmod=755 or chmod +x",
+	),
+	"Dockerfile_test_entrypoint_hint_path_nonexecutable": checkEntrypointHints(
+		"ENTRYPOINT tool is not executable, use COPY --chmod=755 or chmod +x",
+		"HEALTHCHECK /run.sh needs tool, which is not executable, use COPY --chmod=755 or chmod +x",
+	),
+	"Dockerfile_test_entrypoint_hint_path_executable": checkEntrypointHints(),
 	"Dockerfile_test_snapshot_hints_removed_later": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT SnapshotRemovedLater: 18B in 2 files under /tmp/dl added on line 5 are deleted again and still take space in the image, remove them in the same RUN",
@@ -1032,6 +1052,21 @@ const (
 	otlpStatusOK    = 1
 	otlpStatusError = 2
 )
+
+func checkEntrypointHints(want ...string) func(string, []byte) error {
+	return func(_ string, out []byte) error {
+		for _, s := range want {
+			if !strings.Contains(string(out), "HINT EntrypointNotRunnable: "+s) {
+				return fmt.Errorf("output must contain HINT EntrypointNotRunnable: %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT EntrypointNotRunnable:")
+		if n != len(want) {
+			return fmt.Errorf("output must contain exactly %d EntrypointNotRunnable hints, got %d", len(want), n)
+		}
+		return nil
+	}
+}
 
 func checkTrace(wantCode int, wantMessage string) func(string, []byte) error {
 	return func(_ string, out []byte) error {
