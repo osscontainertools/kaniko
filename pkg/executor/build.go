@@ -987,7 +987,13 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			if layer != nil && (!config.FF.ImageStages || unpacked) {
 				// a loaded layer may come from a snapshot, which is read from its uncompressed tar
 				if config.FF.ParallelGunzip && s.layerActions[index] != layerLoad {
-					assert.Assert("executor.build.parallel-gunzip", util.HasGzipReader(layer), "cached layer of %q lost its gzip reader", command.String())
+					inner := layer
+					ml, ok := layer.(*ggcrremote.MountableLayer)
+					if ok {
+						inner = ml.Layer
+					}
+					_, ok = inner.(*util.GzipReaderLayer)
+					assert.Assert("executor.build.parallel-gunzip", ok, "cached layer of %q lost its gzip reader", command.String())
 				}
 				logrus.Infof("Extracting cached layer to filesystem")
 				t := timing.StartCounted("Extracting cached layer")
