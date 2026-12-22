@@ -43,7 +43,7 @@ whitelists not respected, and unchanged files added to layers.
 
 ## Design
 
-During snapshotting, filepaths should be resolved using a consitent API which
+During snapshotting, filepaths should be resolved using a consistent API which
 takes into account both symlinks and whitelist.
 
 * Callers of this API should not be concerned with the type of object at a given filepath (e.g. symlink or not).
