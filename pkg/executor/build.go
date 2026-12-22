@@ -660,8 +660,13 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 			logrus.Debugf("Optimize: cache key for command %v %v", command.String(), ck)
 			ci.cacheKeys[i] = ck
 
-			// a precompute-resolved copy must apply its cached layer even after
-			// an earlier miss, its source stage may be eliminated. An independently
+			if len(mountKeys) > 0 {
+				memo, ok := layerCache.(*memoizedLayerCache)
+				precomputed = ok && memo.has(ck)
+			}
+
+			// a precompute-resolved copy or mount must apply its cached layer even
+			// after an earlier miss, its source may not be available. An independently
 			// keyed layer holds nothing from below, so no earlier miss reaches it.
 			if command.ShouldCacheOutput() && (!stopCache || independentKey || (precomputed && config.FF.SkipCachedStages)) {
 				img, err := layerCache.RetrieveLayer(ck)

@@ -739,7 +739,7 @@ Becomes default in `v1.30.0`.
 
 A `COPY --from` that is served from the cache still downloads and extracts the image or stage it copies from, even though the files are never used. The same goes for a cached `RUN` with a bind mount from another image or stage.
 Set this flag to `true` to skip the download when every step that reads the files is cached.
-Defaults to `false`.
+Requires `--cache-copy-layers`. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SKIP_CACHED_STAGES`
