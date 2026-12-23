@@ -27,6 +27,9 @@ import (
 	"hash"
 	"io"
 	"os"
+	"runtime"
+	"runtime/debug"
+	"sync"
 	"time"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -41,6 +44,30 @@ type LayerFormat struct {
 	Zstd      bool
 	Level     int
 }
+
+// The blob also depends on the tar writer and the compressor. Bump
+// canonical/vN when zeroTarTimes or newCompressor change what they write.
+func (f LayerFormat) Key() string {
+	return fmt.Sprintf("canonical/v1 %s zstd=%t level=%d %s", f.MediaType, f.Zstd, f.Level, compressorVersion())
+}
+
+var compressorVersion = sync.OnceValue(func() string {
+	// archive/tar and compress/gzip come with the toolchain, zstd with klauspost/compress
+	version := "unknown"
+	info, ok := debug.ReadBuildInfo()
+	if ok {
+		for _, dep := range info.Deps {
+			if dep.Path != "github.com/klauspost/compress" {
+				continue
+			}
+			version = dep.Version
+			if dep.Replace != nil {
+				version = dep.Replace.Path + "@" + dep.Replace.Version
+			}
+		}
+	}
+	return runtime.Version() + " github.com/klauspost/compress@" + version
+})
 
 type LayerFunc func(v1.Layer) (v1.Layer, error)
 
