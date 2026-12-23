@@ -742,7 +742,7 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotSensitiveFile: /root/.vault-token, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.npmrc, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.yarnrc.yml, use RUN --mount=type=secret or remove it in the same RUN",
-			"HINT SnapshotSensitiveFile: /root/.docker/config.json, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /home/user/.docker/config.json, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.kube/config, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.m2/settings.xml, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.composer/auth.json, use RUN --mount=type=secret or remove it in the same RUN",
