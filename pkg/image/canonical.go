@@ -1,0 +1,231 @@
+/*
+Copyright 2026 OSS Container Tools
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package image
+
+import (
+	"archive/tar"
+	"bufio"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"hash"
+	"io"
+	"os"
+	"time"
+
+	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/partial"
+	"github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/klauspost/compress/zstd"
+)
+
+type LayerFormat struct {
+	MediaType types.MediaType
+	Zstd      bool
+	Level     int
+}
+
+type LayerFunc func(v1.Layer) (v1.Layer, error)
+
+func StreamLayers(dir string, f LayerFormat) LayerFunc {
+	return func(layer v1.Layer) (_ v1.Layer, retErr error) {
+		rc, err := layer.Uncompressed()
+		if err != nil {
+			return nil, fmt.Errorf("getting layer: %w", err)
+		}
+		defer assignIfNil(&retErr, rc.Close)
+		return CanonicalTar(rc, dir, f)
+	}
+}
+
+func CanonicalTar(r io.Reader, dir string, f LayerFormat) (_ v1.Layer, retErr error) {
+	err := os.MkdirAll(dir, 0o755)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.CreateTemp(dir, "canonical-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		err := file.Close()
+		if err != nil && !errors.Is(err, os.ErrClosed) {
+			retErr = errors.Join(retErr, err)
+		}
+		err = os.Remove(file.Name())
+		if err != nil {
+			retErr = errors.Join(retErr, err)
+		}
+	}()
+
+	buffered := bufio.NewWriterSize(file, 1<<20)
+	digest := sha256.New()
+	size := &countingWriter{}
+	compressor, err := newCompressor(io.MultiWriter(buffered, digest, size), f)
+	if err != nil {
+		return nil, err
+	}
+	diffID := sha256.New()
+	tw := tar.NewWriter(io.MultiWriter(compressor, diffID))
+	err = zeroTarTimes(tar.NewReader(r), tw)
+	if err != nil {
+		return nil, errors.Join(err, compressor.Close())
+	}
+	// a verifying reader checks the digest only once it reaches io.EOF
+	_, err = io.Copy(io.Discard, r)
+	if err != nil {
+		return nil, errors.Join(fmt.Errorf("verifying layer: %w", err), compressor.Close())
+	}
+	err = tw.Close()
+	if err != nil {
+		return nil, errors.Join(err, compressor.Close())
+	}
+	err = compressor.Close()
+	if err != nil {
+		return nil, err
+	}
+	err = buffered.Flush()
+	if err != nil {
+		return nil, err
+	}
+	err = file.Close()
+	if err != nil {
+		return nil, err
+	}
+	return partial.CompressedToLayer(&blobLayer{
+		path:      file.Name(),
+		digest:    sha256Hash(digest),
+		diffID:    sha256Hash(diffID),
+		size:      size.n,
+		mediaType: f.MediaType,
+	})
+}
+
+// Keep in sync with materializeLayerTime in go-containerregistry's mutate package.
+func zeroTarTimes(tr *tar.Reader, tw *tar.Writer) error {
+	t := time.Time{}
+	for {
+		header, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("reading layer: %w", err)
+		}
+
+		header.ModTime = t
+
+		// PAX and GNU Format support additional timestamps in the header
+		if header.Format == tar.FormatPAX || header.Format == tar.FormatGNU {
+			header.AccessTime = t
+			header.ChangeTime = t
+		}
+
+		err = tw.WriteHeader(header)
+		if err != nil {
+			return fmt.Errorf("writing tar header: %w", err)
+		}
+
+		if header.Typeflag == tar.TypeReg {
+			_, err = io.CopyN(tw, tr, header.Size)
+			if err != nil {
+				return fmt.Errorf("writing layer file: %w", err)
+			}
+		}
+	}
+}
+
+// Keep in sync with internal/gzip and internal/zstd in go-containerregistry.
+func newCompressor(w io.Writer, f LayerFormat) (io.WriteCloser, error) {
+	if f.Zstd {
+		return zstd.NewWriter(w, zstd.WithEncoderLevel(zstd.EncoderLevelFromZstd(f.Level)))
+	}
+	return gzip.NewWriterLevel(w, f.Level)
+}
+
+// Keep in sync with mutate.Canonical in go-containerregistry.
+func CanonicalStream(img v1.Image, baseHistory int, canonical LayerFunc) (v1.Image, error) {
+	imgCfg, err := img.ConfigFile()
+	if err != nil {
+		return nil, err
+	}
+	layers, err := img.Layers()
+	if err != nil {
+		return nil, err
+	}
+	addendums := historyAddendums(imgCfg.History, layers)
+	for i := baseHistory; i < len(addendums); i++ {
+		a := &addendums[i]
+		a.History.Created = v1.Time{}
+		a.History.Author = ""
+		if a.Layer == nil {
+			continue
+		}
+		a.Layer, err = canonical(a.Layer)
+		if err != nil {
+			return nil, err
+		}
+	}
+	cfg := &v1.ConfigFile{
+		Architecture: imgCfg.Architecture,
+		OS:           imgCfg.OS,
+		OSVersion:    imgCfg.OSVersion,
+		Config:       imgCfg.Config,
+	}
+	cfg.Config.Hostname = ""
+	return stackOn(empty.Image, cfg, addendums)
+}
+
+type blobLayer struct {
+	path      string
+	digest    v1.Hash
+	diffID    v1.Hash
+	size      int64
+	mediaType types.MediaType
+}
+
+func (l *blobLayer) Digest() (v1.Hash, error)            { return l.digest, nil }
+func (l *blobLayer) DiffID() (v1.Hash, error)            { return l.diffID, nil }
+func (l *blobLayer) Size() (int64, error)                { return l.size, nil }
+func (l *blobLayer) MediaType() (types.MediaType, error) { return l.mediaType, nil }
+func (l *blobLayer) Compressed() (io.ReadCloser, error)  { return os.Open(l.path) }
+
+type countingWriter struct {
+	n int64
+}
+
+func (w *countingWriter) Write(p []byte) (int, error) {
+	w.n += int64(len(p))
+	return len(p), nil
+}
+
+func sha256Hash(h hash.Hash) v1.Hash {
+	return v1.Hash{Algorithm: "sha256", Hex: hex.EncodeToString(h.Sum(nil))}
+}
+
+func assignIfNil(dst *error, fn func() error) {
+	err := fn()
+	if err != nil && *dst == nil {
+		*dst = err
+	}
+}
