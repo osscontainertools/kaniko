@@ -17,7 +17,12 @@ limitations under the License.
 package cmd
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/osscontainertools/kaniko/pkg/config"
 
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/testutil"
@@ -95,6 +100,30 @@ func TestIsURL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.description, func(t *testing.T) {
 			testutil.CheckDeepEqual(t, tt.expected, util.IsURL(tt.path))
+		})
+	}
+}
+
+func TestResolveSourceContextLocalSubPath(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("flag=%t", enabled), func(t *testing.T) {
+			prev := config.FF.LocalContextSubPath
+			config.FF.LocalContextSubPath = enabled
+			t.Cleanup(func() { config.FF.LocalContextSubPath = prev })
+
+			root := t.TempDir()
+			if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			opts := &config.KanikoOptions{SrcContext: root, ContextSubPath: "sub"}
+			if err := resolveSourceContext(opts); err != nil {
+				t.Fatal(err)
+			}
+			expected := root
+			if enabled {
+				expected = filepath.Join(root, "sub")
+			}
+			testutil.CheckDeepEqual(t, expected, opts.SrcContext)
 		})
 	}
 }
