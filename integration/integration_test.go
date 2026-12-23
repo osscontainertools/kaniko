@@ -1722,7 +1722,7 @@ func TestReproducible(t *testing.T) {
 	t.Parallel()
 	cwd := config.dir
 
-	build := func(t *testing.T, dockerfile, ref string) {
+	build := func(t *testing.T, dockerfile, ref string, extraFlags ...string) []byte {
 		t.Helper()
 		var buildArgs []string
 		for _, arg := range argsMap[dockerfile] {
@@ -1731,11 +1731,13 @@ func TestReproducible(t *testing.T) {
 		buildArgs = append(buildArgs, "--build-arg", "IMAGE_REPO="+config.imageRepo)
 		flags := []string{"-c", buildContextPath, "--reproducible"}
 		flags = append(flags, additionalKanikoFlagsMap[dockerfile]...)
-		_, err := buildKanikoImage(t, dockerfilesPath, dockerfile, buildArgs, flags, ref,
+		flags = append(flags, extraFlags...)
+		out, err := buildKanikoImage(t, dockerfilesPath, dockerfile, buildArgs, flags, ref,
 			cwd, "", "")
 		if err != nil {
 			t.Fatalf("build %s -> %s: %v", dockerfile, ref, err)
 		}
+		return out
 	}
 	baseRefs := map[string]string{
 		"Dockerfile_test_copy_reproducible":         "alpine@sha256:5ce5f501c457015c4b91f91a15ac69157d9b06f1a75cf9107bf2b62e0843983a",
@@ -1750,6 +1752,14 @@ func TestReproducible(t *testing.T) {
 		"Dockerfile_test_issue_mz851":               {ggcrtypes.OCIManifestSchema1, ggcrtypes.OCIConfigJSON, ggcrtypes.OCILayer, ggcrtypes.OCILayerZStd},
 		"Dockerfile_test_issue_mz1365":              {ggcrtypes.DockerManifestSchema2, ggcrtypes.DockerConfigJSON, ggcrtypes.DockerLayer, ggcrtypes.DockerLayer, ggcrtypes.DockerLayer},
 		"Dockerfile_test_reproducible_mounted_base": {ggcrtypes.OCIManifestSchema1, ggcrtypes.OCIConfigJSON, ggcrtypes.OCILayer, ggcrtypes.OCILayer, ggcrtypes.OCILayer},
+	}
+	// --cache leaves COPY layers to --cache-copy-layers, so copy_reproducible has nothing to find
+	cacheHits := map[string]bool{
+		"Dockerfile_test_copy_reproducible":         false,
+		"Dockerfile_test_issue_mz731":               true,
+		"Dockerfile_test_issue_mz851":               true,
+		"Dockerfile_test_issue_mz1365":              true,
+		"Dockerfile_test_reproducible_mounted_base": true,
 	}
 	for dockerfile := range imageBuilder.TestReproducibleDockerfiles {
 		if match, _ := filepath.Match(config.dockerfilesPattern, dockerfile); !match {
@@ -1782,6 +1792,31 @@ func TestReproducible(t *testing.T) {
 			testutil.CheckDeepEqual(t, layerMediaTypes[dockerfile], manifestMediaTypes(t, ref0))
 
 			checkLayerMagics(t, ref0, layerMediaTypes[dockerfile][2:])
+
+			// the first build fills the cache and the second reads it, both give the same image
+			cache := filepath.Join(config.imageRepo, "cache", "reproducible", strconv.FormatInt(time.Now().UnixNano(), 10))
+			cacheFlags := []string{"--cache=true", "--cache-repo", cache}
+			ref2 := GetVersionedKanikoImage(config.imageRepo, dockerfile, 2)
+			ref3 := GetVersionedKanikoImage(config.imageRepo, dockerfile, 3)
+			build(t, dockerfile, ref2, cacheFlags...)
+			out := build(t, dockerfile, ref3, cacheFlags...)
+			diffoci(t, ref2, ref3)
+			img2, err := getImageDetails(ref2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			img3, err := getImageDetails(ref3)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testutil.CheckDeepEqual(t, img2.digest, img3.digest)
+			hit := bytes.Contains(out, []byte("Found cached layer"))
+			if hit != cacheHits[dockerfile] {
+				t.Errorf("the cached build found cached layers: %v, want %v:\n%s", hit, cacheHits[dockerfile], out)
+			}
+			if slices.Contains(KanikoEnv, "FF_KANIKO_REPRODUCIBLE_CACHE=1") && hit && !bytes.Contains(out, []byte("Using the reproducible layer cached under")) {
+				t.Errorf("the cached build rewrote its layers instead of taking them from the cache:\n%s", out)
+			}
 		})
 	}
 }

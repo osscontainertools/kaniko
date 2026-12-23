@@ -48,6 +48,7 @@ FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
+FF_KANIKO_REPRODUCIBLE_CACHE=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
 FF_KANIKO_REPRODUCIBLE_STREAM=true
 FF_KANIKO_RESUME_BLOB_DOWNLOADS=true
@@ -584,6 +585,13 @@ Becomes default in `v1.30.0`.
 
 With `--target`, a `COPY --from=<name>` or `RUN --mount=from=<name>` that names a stage after the target pulls the image `<name>` from the registry.
 Set this flag to `true` to fail the build instead.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_REPRODUCIBLE_CACHE`
+
+`--reproducible` rewrites every layer at the end of each build, also the layers it took from the cache, and the push uploads the rewritten layers.
+Set this flag to `true` to cache the rewritten layers next to the original ones. A later build with `--cache` takes them from the cache, and the push mounts them. Files keep their real timestamps during the build.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
