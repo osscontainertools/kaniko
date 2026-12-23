@@ -47,3 +47,24 @@ RUN mkdir -p /app && dd if=/dev/zero of=/app/metadata-rewrite.bin bs=1M count=2
 RUN mkdir -p /srv && dd if=/dev/zero of=/srv/content-change.bin bs=1M count=2
 RUN echo x >> /srv/content-change.bin
 RUN chmod 600 /app/metadata-rewrite.bin /etc/debian_version && chown 1000:1000 /app/metadata-rewrite.bin
+
+# Credential config files with tokens or keys, plus harmless ones and a RUN-created .env.
+RUN mkdir -p /root/.docker /root/.kube /root/.m2 /root/.composer /root/.config/gh \
+        /app/.docker /app/.kube /app/.m2 /app/.composer /app/.config/gh \
+    && printf 'vault' > /root/.vault-token \
+    && : > /app/.vault-token \
+    && printf '//registry.npmjs.org/:_authToken=%s%s\n' 'npm_' 'e5tL7LuakMqum8xEAOTeboI3pLo4RKCIWbTw' > /root/.npmrc \
+    && printf 'registry=https://registry.npmjs.org/\n' > /app/.npmrc \
+    && printf 'npmAuthToken: %s%s\n' 'npm_' 'e5tL7LuakMqum8xEAOTeboI3pLo4RKCIWbTw' > /root/.yarnrc.yml \
+    && printf 'nodeLinker: node-modules\n' > /app/.yarnrc.yml \
+    && printf '{"auths":{"https://u:%s%s@registry.example.com":{}}}\n' 'Zq8vT2mK' '9xLw4Rb7' > /root/.docker/config.json \
+    && printf '{"credsStore":"desktop"}\n' > /app/.docker/config.json \
+    && printf '%s%s\n%s\n%s\n%s%s\n' '-----BEGIN ' 'PRIVATE KEY-----' 'MIIEvQIBADANBgkq' 'hkiG9w0BAQEFAASC' '-----END ' 'PRIVATE KEY-----' > /root/.kube/config \
+    && printf 'apiVersion: v1\n' > /app/.kube/config \
+    && printf '<settings><servers><server><password>%s%s</password></server></servers></settings>\n' 'glpat-' 'aB3dE5fG7hI9jK1lM3nO' > /root/.m2/settings.xml \
+    && printf '<settings/>\n' > /app/.m2/settings.xml \
+    && printf '{"github-oauth":{"github.com":"%s%s"}}\n' 'ghp_' '3ClSkgLv3iyNGctYU0i1vLfUVXDahWURXvZS' > /root/.composer/auth.json \
+    && printf '{}\n' > /app/.composer/auth.json \
+    && printf 'github.com:\n  oauth_token: %s%s\n' 'gho_' '3ClSkgLv3iyNGctYU0i1vLfUVXDahWURXvZS' > /root/.config/gh/hosts.yml \
+    && printf 'github.com:\n  git_protocol: https\n' > /app/.config/gh/hosts.yml \
+    && printf 'GH_TOKEN=%s%s\n' 'ghp_' '3ClSkgLv3iyNGctYU0i1vLfUVXDahWURXvZS' > /app/.env

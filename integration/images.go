@@ -739,14 +739,35 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotSensitiveFile: /root/.git-credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.ssh/id_rsa, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.vault-token, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.npmrc, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.yarnrc.yml, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.docker/config.json, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.kube/config, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.m2/settings.xml, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.composer/auth.json, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.config/gh/hosts.yml, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotMetadataRewrite: 2.097MB in /app/metadata-rewrite.bin added on line 46 had its metadata (mode/owner) rewritten, set ownership and permissions in the RUN that creates it",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
 			}
 		}
-		if strings.Contains(string(out), "HINT SnapshotSensitiveFile: /root/.netrc") {
-			return fmt.Errorf("zero-byte /root/.netrc must not produce a hint")
+		for _, path := range []string{
+			"/root/.netrc",
+			"/app/.vault-token",
+			"/app/.npmrc",
+			"/app/.yarnrc.yml",
+			"/app/.docker/config.json",
+			"/app/.kube/config",
+			"/app/.m2/settings.xml",
+			"/app/.composer/auth.json",
+			"/app/.config/gh/hosts.yml",
+			"/app/.env",
+		} {
+			if strings.Contains(string(out), "HINT SnapshotSensitiveFile: "+path) {
+				return fmt.Errorf("%s must not produce a hint", path)
+			}
 		}
 		if n := strings.Count(string(out), "HINT SnapshotMetadataRewrite:"); n != 1 {
 			return fmt.Errorf("output must contain exactly one SnapshotMetadataRewrite hint, got %d", n)
@@ -754,9 +775,16 @@ var outputChecks = map[string]func(string, []byte) error{
 		return nil
 	},
 	"Dockerfile_test_snapshot_sensitive_context": func(_ string, out []byte) error {
-		s := "HINT SnapshotSensitiveFile: /root/.netrc, exclude it in .dockerignore or provide it with RUN --mount=type=secret"
-		if !strings.Contains(string(out), s) {
-			return fmt.Errorf("output must contain %s", s)
+		for _, path := range []string{"/root/.netrc", "/app/.env", "/app/.env.local", "/app/.npmrc"} {
+			s := "HINT SnapshotSensitiveFile: " + path + ", exclude it in .dockerignore or provide it with RUN --mount=type=secret"
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		for _, path := range []string{"/app/.env.example", "/opt/.npmrc"} {
+			if strings.Contains(string(out), "HINT SnapshotSensitiveFile: "+path) {
+				return fmt.Errorf("%s must not produce a hint", path)
+			}
 		}
 		return nil
 	},

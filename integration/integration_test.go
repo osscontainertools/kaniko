@@ -264,6 +264,12 @@ func runIntegrationTests(m *testing.M) int {
 		fmt.Println("Couldn't generate tar fixtures", err)
 		return 1
 	}
+	defer removeCredentialFixtures(config)
+	err = generateCredentialFixtures(config)
+	if err != nil {
+		fmt.Println("Couldn't generate credential fixtures", err)
+		return 1
+	}
 
 	allDockerfiles, err = FindDockerFiles(dockerfilesPath, config.dockerfilesPattern)
 	if err != nil {

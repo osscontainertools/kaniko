@@ -224,6 +224,58 @@ var sensitivePaths = []string{
 	"/.ssh/id_ecdsa",
 	"/.cargo/credentials.toml",
 	"/.gem/credentials",
+	"/.vault-token",
+}
+
+var sensitiveTokenPaths = []string{
+	"/.npmrc",
+	"/.yarnrc.yml",
+	"/.docker/config.json",
+	"/.kube/config",
+	"/.m2/settings.xml",
+	"/.composer/auth.json",
+	"/.config/gh/hosts.yml",
+}
+
+const maxSensitiveFileBytes = 1 << 20
+
+func isSensitiveFile(file string, source HintSource) bool {
+	hasSuffix := func(p string) bool { return strings.HasSuffix(file, p) }
+	always := false
+	switch {
+	case slices.ContainsFunc(sensitivePaths, hasSuffix):
+		always = true
+	case slices.ContainsFunc(sensitiveTokenPaths, hasSuffix):
+	case source == SourceContext && strings.HasPrefix(filepath.Base(file), ".env"):
+	default:
+		return false
+	}
+	fi, err := os.Lstat(file)
+	if err != nil {
+		logrus.Debugf("Checking %s for hints: %v", file, err)
+		return false
+	}
+	if !fi.Mode().IsRegular() || fi.Size() == 0 {
+		return false
+	}
+	if always {
+		return true
+	}
+	f, err := util.FSys.Open(file)
+	if err != nil {
+		logrus.Debugf("Reading %s for hints: %v", file, err)
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxSensitiveFileBytes))
+	closeErr := f.Close()
+	if closeErr != nil {
+		logrus.Debugf("Closing %s for hints: %v", file, closeErr)
+	}
+	if err != nil {
+		logrus.Debugf("Reading %s for hints: %v", file, err)
+		return false
+	}
+	return hint.ContainsToken(string(data))
 }
 
 type ruleUsage struct {
@@ -264,15 +316,8 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 				}
 			}
 		}
-		for _, p := range sensitivePaths {
-			if strings.HasSuffix(file, p) {
-				fi, err := os.Lstat(file)
-				if err != nil {
-					logrus.Debugf("Checking %s for hints: %v", file, err)
-				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
-					hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
-				}
-			}
+		if isSensitiveFile(file, source) {
+			hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
 		}
 	}
 	for i, u := range usage {
