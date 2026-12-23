@@ -17,6 +17,7 @@ limitations under the License.
 package commands
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,6 +56,11 @@ func ToAbsPath(path string, workdir string) string {
 // For testing
 var mkdirAllWithPermissions = util.MkdirAllWithPermissions
 
+func hasPasswdFile() bool {
+	_, err := os.Stat("/etc/passwd")
+	return err == nil
+}
+
 func (w *WorkdirCommand) ApplyMetadata(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
 	replacementEnvs := buildArgs.ReplacementEnvs(config.Env)
 	resolvedWorkingDir, err := util.ResolveEnvironmentReplacement(w.cmd.Path, replacementEnvs, true)
@@ -81,6 +87,10 @@ func (w *WorkdirCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile
 	w.snapshotFiles = []string{}
 	if _, err := os.Stat(config.WorkingDir); os.IsNotExist(err) {
 		owner, err := util.GetActiveUserGroup(config.User, "", replacementEnvs)
+		if errors.Is(err, util.ErrUserNotFound) && !hasPasswdFile() {
+			// Without /etc/passwd a named user cannot resolve, docker creates the directory as root
+			owner, err = &util.Owner{}, nil
+		}
 		if err != nil {
 			return fmt.Errorf("getting user group: %w", err)
 		}

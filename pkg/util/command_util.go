@@ -528,6 +528,17 @@ func getGIDFromName(groupStr string) (uint32, error) {
 	return getGID(group.Gid)
 }
 
+// ErrUserNotFound matches errors for a user that is neither a uid nor in the passwd file.
+var ErrUserNotFound = errors.New("user not found")
+
+type userNotFoundError struct{ user string }
+
+func (e *userNotFoundError) Error() string {
+	return fmt.Sprintf("user %v is not a uid and does not exist on the system", e.user)
+}
+
+func (e *userNotFoundError) Is(target error) bool { return target == ErrUserNotFound }
+
 var fallbackToUIDError = new(fallbackToUIDErrorType)
 
 type fallbackToUIDErrorType struct{}
@@ -553,7 +564,7 @@ func LookupUser(userStr string) (*user.User, error) {
 			uid, err := getUID(userStr)
 			if err != nil {
 				// at this point, the user does not exist and the userStr is not a valid number.
-				return nil, fmt.Errorf("user %v is not a uid and does not exist on the system", userStr)
+				return nil, &userNotFoundError{user: userStr}
 			}
 			userObj = &user.User{
 				Uid:     strconv.FormatUint(uint64(uid), 10),
