@@ -49,7 +49,7 @@ RUN echo x >> /srv/content-change.bin
 RUN chmod 600 /app/metadata-rewrite.bin /etc/debian_version && chown 1000:1000 /app/metadata-rewrite.bin
 
 # Credential config files with tokens or keys, plus harmless ones and a RUN-created .env.
-RUN mkdir -p /home/user/.docker /root/.kube /root/.m2 /root/.composer /root/.config/gh \
+RUN mkdir -p /home/user/.docker /root/.kube /srv/.kube /root/.m2 /root/.composer /root/.config/gh \
         /app/.docker /app/.kube /app/.m2 /app/.composer /app/.config/gh \
     && printf 'vault' > /root/.vault-token \
     && : > /app/.vault-token \
@@ -57,10 +57,15 @@ RUN mkdir -p /home/user/.docker /root/.kube /root/.m2 /root/.composer /root/.con
     && printf 'registry=https://registry.npmjs.org/\n' > /app/.npmrc \
     && printf 'npmAuthToken: %s%s\n' 'npm_' 'e5tL7LuakMqum8xEAOTeboI3pLo4RKCIWbTw' > /root/.yarnrc.yml \
     && printf 'nodeLinker: node-modules\n' > /app/.yarnrc.yml \
-    && printf '{"auths":{"https://u:%s%s@registry.example.com":{}}}\n' 'Zq8vT2mK' '9xLw4Rb7' > /home/user/.docker/config.json \
-    && printf '{"credsStore":"desktop"}\n' > /app/.docker/config.json \
-    && printf '%s%s\n%s\n%s\n%s%s\n' '-----BEGIN ' 'PRIVATE KEY-----' 'MIIEvQIBADANBgkq' 'hkiG9w0BAQEFAASC' '-----END ' 'PRIVATE KEY-----' > /root/.kube/config \
-    && printf 'apiVersion: v1\n' > /app/.kube/config \
+    && docker_auth=$(printf 'u:%s%s' 'Zq8vT2mK' '9xLw4Rb7' | base64 -w0) \
+    && printf '{"auths":{"registry.example.com":{"auth":"%s"}}}\n' "$docker_auth" > /home/user/.docker/config.json \
+    && docker_placeholder=$(printf 'user:password' | base64 -w0) \
+    && printf '{"credsStore":"desktop","auths":{"registry.example.com":{},"example.com":{"auth":"%s"}}}\n' "$docker_placeholder" > /app/.docker/config.json \
+    && kube_key=$(printf '%s%s\n%s\n%s\n%s%s\n' '-----BEGIN ' 'PRIVATE KEY-----' 'MIIEvQIBADANBgkq' 'hkiG9w0BAQEFAASC' '-----END ' 'PRIVATE KEY-----' | base64 -w0) \
+    && printf 'apiVersion: v1\nusers:\n- name: admin\n  user:\n    client-key-data: %s\n' "$kube_key" > /root/.kube/config \
+    && printf 'apiVersion: v1\nusers:\n- name: svc\n  user:\n    token: %s%s\n' 'Zq8vT2mK' '9xLw4Rb7' > /srv/.kube/config \
+    && kube_cert=$(printf '-----BEGIN CERTIFICATE-----\nMIIEvQIBADANBgkq\nhkiG9w0BAQEFAASC\n-----END CERTIFICATE-----\n' | base64 -w0) \
+    && printf 'apiVersion: v1\nclusters:\n- cluster:\n    certificate-authority-data: %s\nusers:\n- user:\n    client-key-data: DATA+OMITTED\n    token: REDACTED\n' "$kube_cert" > /app/.kube/config \
     && printf '<settings><servers><server><password>%s%s</password></server></servers></settings>\n' 'glpat-' 'aB3dE5fG7hI9jK1lM3nO' > /root/.m2/settings.xml \
     && printf '<settings/>\n' > /app/.m2/settings.xml \
     && printf '{"github-oauth":{"github.com":"%s%s"}}\n' 'ghp_' '3ClSkgLv3iyNGctYU0i1vLfUVXDahWURXvZS' > /root/.composer/auth.json \

@@ -4,7 +4,7 @@
 | --- | --- |
 | `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`, or wherever a variable such as `PIP_CACHE_DIR`, `GOCACHE` or `CARGO_HOME` moves them, and generated output, such as `__pycache__`, `.pytest_cache` |
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
-| `SnapshotSensitiveFile` | credential files such as `~/.netrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.vault-token`, and config files such as `~/.npmrc`, `~/.docker/config.json` or `~/.kube/config`, or `.env*` from the build context, when they contain a token or private key |
+| `SnapshotSensitiveFile` | credential files such as `~/.netrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.vault-token`, and config files such as `~/.npmrc`, `~/.docker/config.json` or `~/.kube/config`, or `.env*` from the build context, when they contain a token, private key, or base64-encoded Docker or Kubernetes credentials |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
