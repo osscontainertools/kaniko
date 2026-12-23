@@ -132,8 +132,8 @@ github.com/AzureAD/microsoft-authentication-library-for-go/apps/internal/shared
 github.com/AzureAD/microsoft-authentication-library-for-go/apps/internal/version
 github.com/AzureAD/microsoft-authentication-library-for-go/apps/managedidentity
 github.com/AzureAD/microsoft-authentication-library-for-go/apps/public
-# github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.3
-## explicit; go 1.26.0
+# github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.4
+## explicit; go 1.27.0
 github.com/GoogleCloudPlatform/docker-credential-gcr/v2/auth
 github.com/GoogleCloudPlatform/docker-credential-gcr/v2/cli
 github.com/GoogleCloudPlatform/docker-credential-gcr/v2/config

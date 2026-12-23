@@ -56,8 +56,8 @@ github.com/AzureAD/microsoft-authentication-extensions-for-go/cache v0.1.1 h1:WJ
 github.com/AzureAD/microsoft-authentication-extensions-for-go/cache v0.1.1/go.mod h1:tCcJZ0uHAmvjsVYzEFivsRTN00oz5BEsRgQHu5JZ9WE=
 github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1 h1:0O6j18nQDoIff6/mtosT5LNU2WehEwp+LqfX6699oqY=
 github.com/AzureAD/microsoft-authentication-library-for-go v1.10.1/go.mod h1:xdYAf5bjkOpsd3auA8riiJW4vneBubt9caavL7626jQ=
-github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.3 h1:KuXnVs2aCZ1twK1vZPCfbGth3WPEozpx839dV23DRbA=
-github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.3/go.mod h1:nLC7CqiD/xklTIuwpPKNP0xRNCt2Pz7RtWibOnYHvIU=
+github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.4 h1:25bkFUoV+cEUlGIkHoBSAPpFd+Gx7PwbjzRiJJsARDE=
+github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.4/go.mod h1:4rAWA8s9CNO3R5YQelYuK4XyCaqoAWC6jd6876/fxls=
 github.com/Microsoft/go-winio v0.5.2/go.mod h1:WpS1mjBmmwHBEWmogvA2mj8546UReBk4v8QkMxJ6pZY=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
