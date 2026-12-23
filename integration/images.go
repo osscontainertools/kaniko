@@ -390,6 +390,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz1201":               {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz824":                {"--cache=true"},
+	"Dockerfile_test_issue_1646":                 {"--cache=true"},
 	"Dockerfile_test_issue_mz1462":               {"--cache=true", "--no-push-cache", "--cache-dir=/plain-cache", "--image-format=oci"},
 	"Dockerfile_test_issue_519":                  {"--target=final_stage,nosquash1,nosquash2"},
 	"Dockerfile_test_issue_mz849":                {"--image-format=docker"},
@@ -1241,6 +1242,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz1469":                      {},
 		"Dockerfile_test_issue_mz1469_surplus":              {},
 		"Dockerfile_test_issue_mz1469_surplus_reproducible": {},
+		"Dockerfile_test_issue_1646":                        {},
 		"Dockerfile_test_issue_mz1480":                      {},
 		// docker sets none of these annotations
 		"Dockerfile_test_issue_mz1227":               {},
@@ -1732,6 +1734,7 @@ var historyDockerfiles = map[string]string{
 	"Dockerfile_test_issue_mz1469":                      "RUN echo aligned > /aligned",
 	"Dockerfile_test_issue_mz1469_surplus":              "RUN echo aligned > /aligned",
 	"Dockerfile_test_issue_mz1469_surplus_reproducible": "RUN echo aligned > /aligned",
+	"Dockerfile_test_issue_1646":                        "RUN echo aligned > /aligned",
 	"Dockerfile_test_issue_mz1480":                      "RUN echo aligned > /aligned",
 }
 

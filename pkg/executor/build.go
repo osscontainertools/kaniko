@@ -2072,6 +2072,12 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			if err != nil {
 				return nil, fmt.Errorf("precompute: %w", err)
 			}
+			if config.FF.AlignHistory {
+				baseImage, err = image_util.AlignHistory(baseImage)
+				if err != nil {
+					return nil, fmt.Errorf("precompute: %w", err)
+				}
+			}
 			args := baseArgs
 			if stage.BaseImageStoredLocally {
 				args = resetArgs(stage, stageArgs[stage.BaseImageIndex], stageConfigs[stage.BaseImageIndex].Env)
