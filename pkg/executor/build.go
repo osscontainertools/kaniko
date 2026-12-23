@@ -1016,7 +1016,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				if err != nil {
 					return false, fmt.Errorf("failed to save layer: %w", err)
 				}
-				if s.reproducible != nil {
+				if s.reproducible != nil && s.reproducible.cache {
 					err := s.reproducible.recordKey(appended, ck)
 					if err != nil {
 						return false, err
@@ -1142,8 +1142,22 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 					return false, fmt.Errorf("failed to save snapshot to image: %w", err)
 				}
 			}
-			if s.reproducible != nil && pushedToCache && appended != nil {
+			if s.reproducible != nil && s.reproducible.cache && pushedToCache && appended != nil {
 				err := s.reproducible.recordKey(appended, ck)
+				if err != nil {
+					return false, err
+				}
+			}
+			if s.reproducible != nil && s.reproducible.inline && s.reproducible.inPushed[s.index] && appended != nil {
+				format := defaultCanonicalFormat
+				if config.FF.ReproduciblePreserveFormat {
+					format = canonicalLayerFormat(imageMediaType, opts)
+				}
+				key := ""
+				if s.reproducible.cache && pushedToCache {
+					key = reproducibleCacheKey(ck, format)
+				}
+				err := s.reproducible.rewriteSnapshot(appended, tarPath, config.KanikoLayersDir, format, key, opts, s.span)
 				if err != nil {
 					return false, err
 				}
@@ -2071,8 +2085,13 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	stageBuilders := make([]*stageBuilder, lastStage.Index+1)
 	layerCache := newMemoizedLayerCache(NewLayerCache(opts))
 	var reproducible *reproducibleLayers
-	if opts.Reproducible && opts.Cache && config.FF.ReproducibleCache {
-		reproducible = newReproducibleLayers()
+	if opts.Reproducible && (opts.Cache && config.FF.ReproducibleCache || config.FF.ReproducibleInline) {
+		reproducible = newReproducibleLayers(opts, kanikoStages)
+		defer func() {
+			if retErr != nil {
+				reproducible.abandon()
+			}
+		}()
 	}
 	if opts.Cache && config.FF.CacheLookahead {
 		images := make([]v1.Image, lastStage.Index+1)

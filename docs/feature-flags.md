@@ -49,6 +49,7 @@ FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_CACHE=true
+FF_KANIKO_REPRODUCIBLE_INLINE=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
 FF_KANIKO_REPRODUCIBLE_STREAM=true
 FF_KANIKO_RESUME_BLOB_DOWNLOADS=true
@@ -592,6 +593,13 @@ Becomes default in `v1.30.0`.
 
 `--reproducible` rewrites every layer at the end of each build, also the layers it took from the cache, and the push uploads the rewritten layers.
 Set this flag to `true` to cache the rewritten layers next to the original ones. A later build with `--cache` takes them from the cache, and the push mounts them. Files keep their real timestamps during the build.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_REPRODUCIBLE_INLINE`
+
+`--reproducible` rewrites the layers one after the other at the end of the build, before the push starts.
+Set this flag to `true` to rewrite each layer right after its snapshot, while the build goes on.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

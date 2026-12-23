@@ -21,8 +21,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"os"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -40,8 +43,10 @@ import (
 
 const reproducibleSourceLabel = "kaniko.cache.reproducible-source"
 
+var errBuildFailed = errors.New("build failed")
+
 func streamReproducible() bool {
-	return config.FF.ReproducibleStream || config.FF.ReproducibleCache
+	return config.FF.ReproducibleStream || config.FF.ReproducibleCache || config.FF.ReproducibleInline
 }
 
 // The format mutate.Canonical writes without layer options.
@@ -65,12 +70,49 @@ func canonicalLayerFormat(outMediaType types.MediaType, opts *config.KanikoOptio
 }
 
 type reproducibleLayers struct {
-	mu   sync.Mutex
-	keys map[v1.Hash]string
+	cache    bool
+	inline   bool
+	inPushed map[int]bool
+	// one rewrite at a time, so the build keeps the other cores
+	slot      chan struct{}
+	abandoned atomic.Bool
+
+	mu    sync.Mutex
+	keys  map[v1.Hash]string
+	twins map[v1.Hash]*canonicalTwin
 }
 
-func newReproducibleLayers() *reproducibleLayers {
-	return &reproducibleLayers{keys: map[v1.Hash]string{}}
+// layer and err are set before done is closed
+type canonicalTwin struct {
+	format image_util.LayerFormat
+	done   chan struct{}
+	layer  v1.Layer
+	err    error
+}
+
+func newReproducibleLayers(opts *config.KanikoOptions, stages []config.KanikoStage) *reproducibleLayers {
+	return &reproducibleLayers{
+		cache:    opts.Cache && config.FF.ReproducibleCache,
+		inline:   config.FF.ReproducibleInline,
+		inPushed: stagesInPushedImages(stages),
+		slot:     make(chan struct{}, 1),
+		keys:     map[v1.Hash]string{},
+		twins:    map[v1.Hash]*canonicalTwin{},
+	}
+}
+
+func stagesInPushedImages(stages []config.KanikoStage) map[int]bool {
+	in := map[int]bool{}
+	for _, stage := range slices.Backward(stages) {
+		if !stage.Push && !in[stage.Index] {
+			continue
+		}
+		in[stage.Index] = true
+		if stage.BaseImageStoredLocally {
+			in[stage.BaseImageIndex] = true
+		}
+	}
+	return in
 }
 
 func (r *reproducibleLayers) recordKey(layer v1.Layer, ck string) error {
@@ -91,6 +133,72 @@ func (r *reproducibleLayers) cacheKey(diffID v1.Hash) (string, bool) {
 	return ck, ok
 }
 
+func (r *reproducibleLayers) abandon() {
+	r.abandoned.Store(true)
+}
+
+// The rewrite pushes the entry under key, unless key is empty.
+func (r *reproducibleLayers) rewriteSnapshot(layer v1.Layer, tarPath, dir string, f image_util.LayerFormat, key string, opts *config.KanikoOptions, parent trace.Span) error {
+	diffID, err := layer.DiffID()
+	if err != nil {
+		return err
+	}
+	twin := &canonicalTwin{format: f, done: make(chan struct{})}
+	r.mu.Lock()
+	_, started := r.twins[diffID]
+	if !started {
+		r.twins[diffID] = twin
+	}
+	r.mu.Unlock()
+	if started {
+		return nil
+	}
+	deferredCachePushes.Go(func() error {
+		r.slot <- struct{}{}
+		abandoned := r.abandoned.Load()
+		if abandoned {
+			twin.err = errBuildFailed
+		} else {
+			twin.layer, twin.err = canonicalSnapshot(tarPath, dir, f)
+		}
+		<-r.slot
+		close(twin.done)
+		switch {
+		case abandoned:
+			return nil
+		case twin.err != nil:
+			// the end of the build rewrites the layer itself
+			logrus.Warnf("Rewriting %s for --reproducible: %v", tarPath, twin.err)
+			return nil
+		case key == "":
+			return nil
+		default:
+			return pushCanonicalLayer(opts, key, diffID, twin.layer, parent)
+		}
+	})
+	return nil
+}
+
+func canonicalSnapshot(tarPath, dir string, f image_util.LayerFormat) (_ v1.Layer, retErr error) {
+	file, err := os.Open(tarPath)
+	if err != nil {
+		return nil, err
+	}
+	defer assignIfNil(&retErr, file.Close)
+	return image_util.CanonicalTar(file, dir, f)
+}
+
+func (r *reproducibleLayers) rewritten(diffID v1.Hash, f image_util.LayerFormat) (v1.Layer, bool) {
+	r.mu.Lock()
+	twin, ok := r.twins[diffID]
+	r.mu.Unlock()
+	if !ok || twin.format != f {
+		return nil, false
+	}
+	<-twin.done
+	return twin.layer, twin.err == nil
+}
+
 func (r *reproducibleLayers) canonicalLayers(dir string, f image_util.LayerFormat, opts *config.KanikoOptions, layerCache cache.LayerCache, parent trace.Span) image_util.LayerFunc {
 	stream := image_util.StreamLayers(dir, f)
 	return func(layer v1.Layer) (v1.Layer, error) {
@@ -98,14 +206,17 @@ func (r *reproducibleLayers) canonicalLayers(dir string, f image_util.LayerForma
 		if err != nil {
 			return nil, err
 		}
+		twin, rewritten := r.rewritten(diffID, f)
 		ck, cached := r.cacheKey(diffID)
 		key := reproducibleCacheKey(ck, f)
 		var entry v1.Layer
 		hit := false
-		if cached {
+		if cached && !rewritten {
 			entry, hit = lookupCanonicalLayer(layerCache, key, diffID, f)
 		}
 		switch {
+		case rewritten:
+			return twin, nil
 		case hit:
 			logrus.Infof("Using the reproducible layer cached under %s", key)
 			return entry, nil
