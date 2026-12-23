@@ -275,6 +275,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_PRECOMPILE_DOCKERIGNORE=1",
 	"FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS=1",
 	"FF_KANIKO_PROBE_CREDENTIALS=1",
+	"FF_KANIKO_PRUNE_BUILD_PLAN=1",
 	"FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=1",
 	"FF_KANIKO_REJECT_FORWARD_STAGE_REFS=1",
 	"FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS=1",
@@ -421,6 +422,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz334":                {"--cache-copy-layers=true"},
 	"Dockerfile_test_issue_mz960":                {"--cache-copy-layers=true"},
 	"Dockerfile_test_cache_shared_base":          {"--cache-copy-layers=true"},
+	"Dockerfile_test_cache_prune_plan":           {"--cache-copy-layers=true", "--target=final,sibling"},
 	"Dockerfile_test_issue_mz876":                {"--use-new-run"},
 	"Dockerfile_test_issue_mz876_add":            {"--cache-copy-layers=true", "--cache-run-layers=false", "--reproducible"},
 	"Dockerfile_test_issue_mz876_del":            {"--reproducible"},
@@ -856,6 +858,19 @@ var cacheHitOutputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_cache_prune_plan": func(_ string, out []byte) error {
+		text := string(out)
+		if !strings.Contains(text, "Cache hit via inferred cross-stage key for cmd: COPY --from=base /a /a_copy") {
+			return fmt.Errorf("expected inferred-key cache hit for COPY --from=base /a /a_copy")
+		}
+		if !strings.Contains(text, "Skipping unpacking as no commands require it.") {
+			return fmt.Errorf("expected unsquashed base stage to skip unpacking")
+		}
+		if strings.Contains(text, "Saving files for later use: [a]") {
+			return fmt.Errorf("expected pruned base stage not to save /a")
+		}
+		return nil
+	},
 	"Dockerfile_test_issue_mz334": func(_ string, out []byte) error {
 		for _, cmd := range []string{
 			"COPY --from=first /blubb /blubb",
@@ -1178,6 +1193,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_cache_perm":         {},
 		"Dockerfile_test_cache_copy":         {},
 		"Dockerfile_test_cache_shared_base":  {},
+		"Dockerfile_test_cache_prune_plan":   {},
 		"Dockerfile_test_issue_3429":         {},
 		"Dockerfile_test_issue_workdir":      {},
 		"Dockerfile_test_issue_add":          {},

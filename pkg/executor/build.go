@@ -61,7 +61,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	image_util "github.com/osscontainertools/kaniko/pkg/image"
 	"github.com/osscontainertools/kaniko/pkg/image/remote"
-	"github.com/osscontainertools/kaniko/pkg/mounts"
 	"github.com/osscontainertools/kaniko/pkg/provenance"
 	"github.com/osscontainertools/kaniko/pkg/snapshot"
 	"github.com/osscontainertools/kaniko/pkg/timing"
@@ -110,7 +109,7 @@ type stageBuilder struct {
 	span            trace.Span
 	stageNames      map[int]string
 	plannedUnpack   *bool
-	layerActions    map[int]layerAction
+	planned         []plannedCommand
 	push            bool
 	saveStage       bool
 }
@@ -122,11 +121,16 @@ const (
 	layerLoad
 )
 
-type stageCacheInfo struct {
-	redirectKeys []string
-	redirectHits []bool
-	cacheKeys    []string
-	cacheHits    []bool
+type cmdCacheInfo struct {
+	redirectKey   string
+	redirectHit   bool
+	cacheKey      string
+	cacheHit      bool
+	resolved      bool
+	probed        bool
+	layerState    string
+	chainValid    bool
+	chainSnapshot CompositeCache
 }
 
 // mz334: memoizedLayerCache pins retrieved layers in memory so the build pass resolves
@@ -162,24 +166,6 @@ func (m *memoizedLayerCache) has(key string) bool {
 	return ok
 }
 
-func mergeStageCacheInfo(base *stageCacheInfo, baseCmds []instructions.Command, child *stageCacheInfo) *stageCacheInfo {
-	merged := &stageCacheInfo{}
-	for j, c := range baseCmds {
-		_, isOnbuild := c.(*instructions.OnbuildCommand)
-		if !isOnbuild {
-			merged.redirectKeys = append(merged.redirectKeys, base.redirectKeys[j])
-			merged.redirectHits = append(merged.redirectHits, base.redirectHits[j])
-			merged.cacheKeys = append(merged.cacheKeys, base.cacheKeys[j])
-			merged.cacheHits = append(merged.cacheHits, base.cacheHits[j])
-		}
-	}
-	merged.redirectKeys = append(merged.redirectKeys, child.redirectKeys...)
-	merged.redirectHits = append(merged.redirectHits, child.redirectHits...)
-	merged.cacheKeys = append(merged.cacheKeys, child.cacheKeys...)
-	merged.cacheHits = append(merged.cacheHits, child.cacheHits...)
-	return merged
-}
-
 func commandHash(stage int, cmd string) string {
 	sum := sha256.Sum256([]byte(strconv.Itoa(stage) + "|" + cmd))
 	return hex.EncodeToString(sum[:])
@@ -202,8 +188,8 @@ func makeSnapshotter(opts *config.KanikoOptions) (*snapshot.Snapshotter, error) 
 	return snapshot.NewSnapshotter(l, config.RootDir, opts.SnapshotHashWorkers), nil
 }
 
-// newStageBuilder returns a new type stageBuilder which contains all the information required to build the stage
-func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *config.KanikoOptions, stage config.KanikoStage, fileContext util.FileContext) (*stageBuilder, error) {
+func newStageBuilderFromPlanned(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *config.KanikoOptions, ps plannedStage) (*stageBuilder, error) {
+	stage := ps.stage
 	_opts := *opts
 	if !stage.Push {
 		_opts.Labels = []string{}
@@ -269,22 +255,15 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 		cf:              imageConfig,
 		baseImageDigest: digest.String(),
 		platformKey:     platformKey,
+		cmds:            make([]commands.DockerCommand, len(ps.commands)),
+		lines:           make([]int, len(ps.commands)),
 		args:            args.Clone(),
 		push:            stage.Push,
 		saveStage:       stage.SaveStage,
 	}
-
-	addCacheDir := ""
-	if opts.Cache {
-		addCacheDir = opts.CacheDir
-	}
-	for _, cmd := range stage.Commands {
-		command, err := commands.GetCommand(cmd, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers, addCacheDir)
-		if err != nil {
-			return nil, err
-		}
-		s.cmds = append(s.cmds, command)
-		s.lines = append(s.lines, commandLine(cmd))
+	for i, pc := range ps.commands {
+		s.cmds[i] = pc.rawCommand
+		s.lines[i] = pc.line
 	}
 	s.args.AddMetaArgs(stage.MetaArgs)
 	return s, nil
@@ -516,17 +495,16 @@ func redirectCacheKey(inferredKey CompositeCache, layerCache cache.LayerCache) (
 	return ResumeCompositeCache(rawKey), nil
 }
 
-func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, args *dockerfile.BuildArgs, opts *config.KanikoOptions, fileContext util.FileContext, layerCache cache.LayerCache, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, hasContext bool) (string, *stageCacheInfo, v1.Config, error) {
+func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, args *dockerfile.BuildArgs, opts *config.KanikoOptions, fileContext util.FileContext, layerCache cache.LayerCache, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, hasContext bool) (string, []cmdCacheInfo, v1.Config, error) {
+	return s.optimizeWithPlan(compositeKeyPtr, cfg, args, opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, hasContext, nil)
+}
+
+func (s *stageBuilder) optimizeWithPlan(compositeKeyPtr *CompositeCache, cfg v1.Config, args *dockerfile.BuildArgs, opts *config.KanikoOptions, fileContext util.FileContext, layerCache cache.LayerCache, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, hasContext bool, planned *plannedStage) (string, []cmdCacheInfo, v1.Config, error) {
 	keyValid := compositeKeyPtr != nil
 	if hasContext {
 		assert.Assert("executor.optimize.keyValid", keyValid, "optimize: key must be valid")
 	}
-	ci := &stageCacheInfo{
-		redirectKeys: make([]string, len(s.cmds)),
-		redirectHits: make([]bool, len(s.cmds)),
-		cacheKeys:    make([]string, len(s.cmds)),
-		cacheHits:    make([]bool, len(s.cmds)),
-	}
+	ci := make([]cmdCacheInfo, len(s.cmds))
 	var compositeKey CompositeCache
 	if keyValid {
 		compositeKey = *compositeKeyPtr
@@ -558,118 +536,179 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 				return "", ci, v1.Config{}, err
 			}
 		}
-		if opts.Cache && keyValid {
+		independentKey := command.HasIndependentCacheKey()
+		if opts.Cache && (keyValid || (config.FF.PruneBuildPlan && independentKey)) {
 			// mz334: cross-stage copies key off the inferred pointer first, the
 			// source files do not exist during precompute or after elimination.
 			copyCmd, isCopy := commands.CastAbstractCopyCommand(command)
 			crossStageCopy := isCopy && copyCmd.From() != ""
-			independentKey := command.HasIndependentCacheKey()
-			inferred := false
-			precomputed := false
+
+			var ck string
 			var layerKey CompositeCache
-			seed := compositeKey
-			if independentKey {
-				// WorkingDir and User pick the destination and the ownership
-				seed = *NewCompositeCache(cfg.WorkingDir, cfg.User)
-			}
-			mountKeys, ok := mountCacheKeys(command, stageFinalCacheKeys, externalImageDigests)
-			if !ok {
-				// the source stage stopped caching in the precompute pass
-				stopCache = true
-				keyValid = false
-				finalCacheKey = ""
-				continue // RUN is never MetadataOnly, safe to skip
-			}
-			seed.AddKey(mountKeys...)
-			if crossStageCopy && config.FF.InferCrossStageCacheKey && opts.CacheCopyLayers && opts.CacheRunLayers {
-				inferredKey, err := populateCompositeKey(command, nil, seed.Clone(), args, cfg.Env, fileContext, stageFinalCacheKeys, externalImageDigests)
-				if err == nil {
-					inferredCK, err := inferredKey.Hash()
+			precomputed := false
+			skipRemoteProbe := false
+			pinnedHit := false
+			reusedFromPlan := false
+
+			if hasContext && config.FF.PruneBuildPlan && config.FF.CacheLookahead && planned != nil && i < len(planned.commands) {
+				pc := planned.commands[i]
+				if pc.resolved && (!crossStageCopy || (pc.redirectHit && config.FF.SkipCachedStages)) && (pc.chainValid || independentKey) {
+					reusedFromPlan = true
+					ci[i] = pc.cmdCacheInfo
+					ci[i].cacheHit = false
+					ci[i].probed = false
+					ck = pc.cacheKey
+					precomputed = pc.redirectHit
+					pinnedHit = pc.cacheHit
+					skipRemoteProbe = !pc.cacheHit && pc.probed && pc.layerAction != layerLoad && config.FF.SharedLayerCache
+					if pc.chainValid {
+						compositeKey = pc.chainSnapshot.Clone()
+					} else {
+						compositeKey.AddKey(ck)
+					}
+					var err error
+					finalCacheKey, err = compositeKey.Hash()
 					if err != nil {
-						return "", ci, v1.Config{}, err
+						return "", ci, v1.Config{}, fmt.Errorf("failed to hash composite key: %w", err)
 					}
-					ci.redirectKeys[i] = inferredCK
-					if memo, ok := layerCache.(*memoizedLayerCache); ok {
-						precomputed = memo.has(inferredCK)
-					}
-					contentKey, err := redirectCacheKey(inferredKey, layerCache)
-					if err != nil {
-						return "", ci, v1.Config{}, err
-					}
-					if contentKey != nil {
-						// a fresh resolution means the source stage is alive, verify
-						// the pointer against the content hash of its files. With
-						// elimination off nothing is dropped, so verify the whole chain.
-						if hasContext && (!precomputed || !config.FF.SkipCachedStages) {
-							files, err := command.FilesUsedFromContext(&cfg, args)
-							if err != nil {
-								return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context on line %d: %w", s.lines[i], err)
-							}
-							hashedKey, err := populateCompositeKey(command, files, seed.Clone(), args, cfg.Env, fileContext, nil, nil)
-							if err != nil {
-								return "", ci, v1.Config{}, err
-							}
-							ick, err := contentKey.Hash()
-							if err != nil {
-								return "", ci, v1.Config{}, err
-							}
-							ck, err := hashedKey.Hash()
-							if err != nil {
-								return "", ci, v1.Config{}, err
-							}
-							assert.Assert("executor.compositekey.key-match", ick == ck, "pointer inferred content key %v does not match the computed content key %v", ick, ck)
-						}
-						layerKey = *contentKey
-						inferred = true
-						ci.redirectHits[i] = true
-						// mz334: log when the inferred key produced the hit (integration test observability only).
-						logrus.Infof("Cache hit via inferred cross-stage key for cmd: %s", command.String())
-					}
+					ci[i].chainValid = true
+					ci[i].chainSnapshot = compositeKey.Clone()
 				}
 			}
-			if !inferred {
-				if crossStageCopy && !hasContext {
-					// Can't hash COPY --from contents without the file context.
+
+			if !reusedFromPlan {
+				inferred := false
+				seed := compositeKey
+				if independentKey {
+					// WorkingDir and User pick the destination and the ownership
+					seed = *NewCompositeCache(cfg.WorkingDir, cfg.User)
+				}
+				mountKeys, ok := mountCacheKeys(command, stageFinalCacheKeys, externalImageDigests)
+				if !ok {
+					// the source stage stopped caching in the precompute pass
 					stopCache = true
 					keyValid = false
 					finalCacheKey = ""
-					continue // COPY is never MetadataOnly, safe to skip
+					continue // RUN is never MetadataOnly, safe to skip
 				}
-				files, err := command.FilesUsedFromContext(&cfg, args)
-				if err != nil {
-					return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context on line %d: %w", s.lines[i], err)
+				seed.AddKey(mountKeys...)
+				canInferCrossStage := false
+				if crossStageCopy && config.FF.InferCrossStageCacheKey && opts.CacheCopyLayers {
+					_, copyFromStage := stageIndex(copyCmd.From())
+					canInferCrossStage = opts.CacheRunLayers || (config.FF.PruneBuildPlan && !copyFromStage)
 				}
-				layerKey, err = populateCompositeKey(command, files, seed, args, cfg.Env, fileContext, nil, nil)
-				if err != nil {
-					return "", ci, v1.Config{}, err
+				if canInferCrossStage {
+					inferredKey, err := populateCompositeKey(command, nil, seed.Clone(), args, cfg.Env, fileContext, stageFinalCacheKeys, externalImageDigests)
+					if err == nil {
+						inferredCK, err := inferredKey.Hash()
+						if err != nil {
+							return "", ci, v1.Config{}, err
+						}
+						ci[i].redirectKey = inferredCK
+						memo, ok := layerCache.(*memoizedLayerCache)
+						if ok {
+							precomputed = memo.has(inferredCK)
+						}
+						contentKey, err := redirectCacheKey(inferredKey, layerCache)
+						if err != nil {
+							return "", ci, v1.Config{}, err
+						}
+						if contentKey != nil {
+							// a fresh resolution means the source stage is alive, verify
+							// the pointer against the content hash of its files. With
+							// elimination off nothing is dropped, so verify the whole chain.
+							if hasContext && (!precomputed || !config.FF.SkipCachedStages) {
+								files, err := command.FilesUsedFromContext(&cfg, args)
+								if err != nil {
+									return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context on line %d: %w", s.lines[i], err)
+								}
+								hashedKey, err := populateCompositeKey(command, files, seed.Clone(), args, cfg.Env, fileContext, nil, nil)
+								if err != nil {
+									return "", ci, v1.Config{}, err
+								}
+								ick, err := contentKey.Hash()
+								if err != nil {
+									return "", ci, v1.Config{}, err
+								}
+								ck, err := hashedKey.Hash()
+								if err != nil {
+									return "", ci, v1.Config{}, err
+								}
+								assert.Assert("executor.compositekey.key-match", ick == ck, "pointer inferred content key %v does not match the computed content key %v", ick, ck)
+							}
+							layerKey = *contentKey
+							inferred = true
+							ci[i].redirectHit = true
+							// mz334: log when the inferred key produced the hit (integration test observability only).
+							logrus.Infof("Cache hit via inferred cross-stage key for cmd: %s", command.String())
+						}
+					}
 				}
-			}
+				if !inferred {
+					if crossStageCopy && !hasContext {
+						// Can't hash COPY --from contents without the file context.
+						stopCache = true
+						keyValid = false
+						finalCacheKey = ""
+						continue // COPY is never MetadataOnly, safe to skip
+					}
+					files, err := command.FilesUsedFromContext(&cfg, args)
+					if err != nil {
+						return "", ci, v1.Config{}, fmt.Errorf("failed to get files used from context on line %d: %w", s.lines[i], err)
+					}
+					layerKey, err = populateCompositeKey(command, files, seed, args, cfg.Env, fileContext, nil, nil)
+					if err != nil {
+						return "", ci, v1.Config{}, err
+					}
+				}
 
-			var err error
-			var ck string
-			compositeKey, ck, err = advanceChain(compositeKey, layerKey, independentKey)
-			if err != nil {
-				return "", ci, v1.Config{}, err
-			}
+				var err error
+				if keyValid {
+					compositeKey, ck, err = advanceChain(compositeKey, layerKey, independentKey)
+					if err != nil {
+						return "", ci, v1.Config{}, err
+					}
+					logrus.Debugf("Optimize: composite key for command %v %v", command.String(), compositeKey)
+					finalCacheKey, err = compositeKey.Hash()
+					if err != nil {
+						return "", ci, v1.Config{}, fmt.Errorf("failed to hash composite key: %w", err)
+					}
+					ci[i].chainValid = true
+					ci[i].chainSnapshot = compositeKey.Clone()
+				} else {
+					ck, err = layerKey.Hash()
+					if err != nil {
+						return "", ci, v1.Config{}, fmt.Errorf("failed to hash composite key: %w", err)
+					}
+				}
 
-			logrus.Debugf("Optimize: composite key for command %v %v", command.String(), compositeKey)
-			finalCacheKey, err = compositeKey.Hash()
-			if err != nil {
-				return "", ci, v1.Config{}, fmt.Errorf("failed to hash composite key: %w", err)
+				logrus.Debugf("Optimize: cache key for command %v %v", command.String(), ck)
+				ci[i].cacheKey = ck
+				ci[i].resolved = true
+				ci[i].layerState = layerKey.State()
 			}
-
-			logrus.Debugf("Optimize: cache key for command %v %v", command.String(), ck)
-			ci.cacheKeys[i] = ck
 
 			// a precompute-resolved copy must apply its cached layer even after
 			// an earlier miss, its source stage may be eliminated. An independently
 			// keyed layer holds nothing from below, so no earlier miss reaches it.
 			if command.ShouldCacheOutput() && (!stopCache || independentKey || (precomputed && config.FF.SkipCachedStages)) {
-				img, err := layerCache.RetrieveLayer(ck)
-				if err != nil {
-					logrus.Debugf("Failed to retrieve layer: %s", err)
+				ci[i].probed = true
+				var img v1.Image
+				var err error
+				if !skipRemoteProbe {
+					img, err = layerCache.RetrieveLayer(ck)
+				}
+				if skipRemoteProbe || err != nil {
+					if pinnedHit {
+						return "", ci, v1.Config{}, fmt.Errorf("retrieving pinned cached layer %s: %w", ck, err)
+					}
+					if err != nil {
+						logrus.Debugf("Failed to retrieve layer: %s", err)
+					}
 					logrus.Infof("No cached layer found for cmd %s", command.String())
-					logrus.Debugf("Key missing was: %s", layerKey.Key())
+					if !reusedFromPlan {
+						logrus.Debugf("Key missing was: %s", layerKey.Key())
+					}
 					sawCacheMiss = true
 					// FF_KANIKO_CACHE_PROBE_AFTER_MISS: when set, a regular cache miss no
 					// longer disables lookups for the remaining layers in the stage. Cached
@@ -684,8 +723,9 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 					continue
 				}
 
-				ci.cacheHits[i] = true
-				if cacheCmd := command.CacheCommand(img); cacheCmd != nil {
+				ci[i].cacheHit = true
+				cacheCmd := command.CacheCommand(img)
+				if cacheCmd != nil {
 					if sawCacheMiss {
 						logrus.Debugf("Applying cached layer for cmd %s after an earlier miss in the same stage (FF_KANIKO_CACHE_PROBE_AFTER_MISS)", command.String())
 					}
@@ -714,7 +754,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 	return finalCacheKey, ci, cfg, nil
 }
 
-func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo) (_ bool, retErr error) {
+func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci []cmdCacheInfo) (_ bool, retErr error) {
 	assert.Assert("executor.stagebuilder.config-nonnull", s.cf != nil, "stageBuilder (index %d) has nil config file", s.index)
 	// Unpack file system to root if we need to.
 	shouldUnpack := false
@@ -818,7 +858,11 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}()
 
-		if s.layerActions[index] == layerLoad {
+		var action layerAction
+		if index < len(s.planned) {
+			action = s.planned[index].layerAction
+		}
+		if action == layerLoad {
 			assert.Assert("executor.build.shared-layer-load", isCacheCommand, "planned load of %q must be a cache hit", command.String())
 		}
 
@@ -867,62 +911,73 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		inferred := false
 		var inferredCacheKey string
 		var layerKey CompositeCache
-		seed := compositeKey
-		if independentKey {
-			// WorkingDir and User pick the destination and the ownership
-			seed = *NewCompositeCache(s.cf.Config.WorkingDir, s.cf.Config.User)
-		}
-		if opts.Cache && config.FF.InferCrossStageCacheKey && opts.CacheCopyLayers && opts.CacheRunLayers {
-			copyCmd, isCopy := commands.CastAbstractCopyCommand(command)
-			if isCopy && copyCmd.From() != "" {
-				inferredKey, err := populateCompositeKey(command, nil, seed.Clone(), s.args, s.cf.Config.Env, fileContext, stageFinalCacheKeys, externalImageDigests)
-				if err == nil {
-					inferredCacheKey, err = inferredKey.Hash()
-					if err != nil {
-						return false, err
-					}
-					contentKey, err := redirectCacheKey(inferredKey, layerCache)
-					if err != nil {
-						return false, err
-					}
-					if contentKey != nil {
-						layerKey = *contentKey
-						inferred = true
-					}
-				}
-			}
-		}
-		// If the command uses files from the context, add them.
+		var layerState string
 		var files []string
 		var ck string
-		if !inferred {
-			var err error
-			files, err = command.FilesUsedFromContext(&s.cf.Config, s.args)
-			if err != nil {
-				return false, fmt.Errorf("failed to get files used from context: %w", err)
+		if config.FF.PruneBuildPlan && opts.Cache && index < len(ci) && ci[index].cacheKey != "" {
+			ck = ci[index].cacheKey
+			inferredCacheKey = ci[index].redirectKey
+			layerState = ci[index].layerState
+			if ci[index].chainValid {
+				compositeKey = ci[index].chainSnapshot
+			}
+		} else {
+			seed := compositeKey
+			if independentKey {
+				// WorkingDir and User pick the destination and the ownership
+				seed = *NewCompositeCache(s.cf.Config.WorkingDir, s.cf.Config.User)
+			}
+			if opts.Cache && config.FF.InferCrossStageCacheKey && opts.CacheCopyLayers && opts.CacheRunLayers {
+				copyCmd, isCopy := commands.CastAbstractCopyCommand(command)
+				if isCopy && copyCmd.From() != "" {
+					inferredKey, err := populateCompositeKey(command, nil, seed.Clone(), s.args, s.cf.Config.Env, fileContext, stageFinalCacheKeys, externalImageDigests)
+					if err == nil {
+						inferredCacheKey, err = inferredKey.Hash()
+						if err != nil {
+							return false, err
+						}
+						contentKey, err := redirectCacheKey(inferredKey, layerCache)
+						if err != nil {
+							return false, err
+						}
+						if contentKey != nil {
+							layerKey = *contentKey
+							inferred = true
+						}
+					}
+				}
+			}
+			// If the command uses files from the context, add them.
+			if !inferred {
+				var err error
+				files, err = command.FilesUsedFromContext(&s.cf.Config, s.args)
+				if err != nil {
+					return false, fmt.Errorf("failed to get files used from context: %w", err)
+				}
+				if opts.Cache {
+					mountKeys, ok := mountCacheKeys(command, stageFinalCacheKeys, externalImageDigests)
+					if !ok {
+						return false, fmt.Errorf("no cache key for the mount sources of %s", command.String())
+					}
+					seed.AddKey(mountKeys...)
+					layerKey, err = populateCompositeKey(command, files, seed, s.args, s.cf.Config.Env, fileContext, nil, nil)
+					if err != nil {
+						return false, err
+					}
+				}
 			}
 			if opts.Cache {
-				mountKeys, ok := mountCacheKeys(command, stageFinalCacheKeys, externalImageDigests)
-				if !ok {
-					return false, fmt.Errorf("no cache key for the mount sources of %s", command.String())
-				}
-				seed.AddKey(mountKeys...)
-				layerKey, err = populateCompositeKey(command, files, seed, s.args, s.cf.Config.Env, fileContext, nil, nil)
+				var err error
+				compositeKey, ck, err = advanceChain(compositeKey, layerKey, independentKey)
 				if err != nil {
 					return false, err
 				}
-			}
-		}
-		if opts.Cache {
-			var err error
-			compositeKey, ck, err = advanceChain(compositeKey, layerKey, independentKey)
-			if err != nil {
-				return false, err
-			}
-			// optimize looked the layer up under its key and this pushes under ck,
-			// so a drift between the passes is a cache that silently never hits
-			if ci.cacheKeys[index] != "" {
-				assert.Assert("executor.compositekey.pass-match", ci.cacheKeys[index] == ck, "optimize cache key %v does not match build %v for command %q", ci.cacheKeys[index], ck, command.String())
+				layerState = layerKey.State()
+				// optimize looked the layer up under its key and this pushes under ck,
+				// so a drift between the passes is a cache that silently never hits
+				if index < len(ci) && ci[index].cacheKey != "" {
+					assert.Assert("executor.compositekey.pass-match", ci[index].cacheKey == ck, "optimize cache key %v does not match build %v for command %q", ci[index].cacheKey, ck, command.String())
+				}
 			}
 		}
 
@@ -959,15 +1014,15 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			if err != nil {
 				return false, fmt.Errorf("%s: %w", command.String(), err)
 			}
-			if s.layerActions[index] == layerLoad && layer != nil {
-				_, err := os.Stat(filepath.Join(config.KanikoLayersDir, ci.cacheKeys[index]))
+			if action == layerLoad && layer != nil {
+				_, err := os.Stat(filepath.Join(config.KanikoLayersDir, ci[index].cacheKey))
 				if err != nil {
 					return false, fmt.Errorf("loading stored layer of %q: %w", command.String(), err)
 				}
 			}
 			memo, ok := layerCache.(*memoizedLayerCache)
-			if s.layerActions[index] == layerStore && layer != nil && ok {
-				stored, err := storeCachedLayer(layer, filepath.Join(config.KanikoLayersDir, ci.cacheKeys[index]))
+			if action == layerStore && layer != nil && ok {
+				stored, err := storeCachedLayer(layer, filepath.Join(config.KanikoLayersDir, ci[index].cacheKey))
 				if err != nil {
 					return false, fmt.Errorf("storing layer: %w", err)
 				}
@@ -975,10 +1030,14 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				if err != nil {
 					return false, err
 				}
-				memo.images[ci.cacheKeys[index]] = img
+				memo.images[ci[index].cacheKey] = img
 				layer = stored
 			}
-			if layer != nil && (!config.FF.ImageStages || unpacked) {
+			extractLayer := !config.FF.ImageStages || unpacked
+			if config.FF.PruneBuildPlan && index < len(s.planned) {
+				extractLayer = s.planned[index].needsExtract
+			}
+			if layer != nil && extractLayer {
 				logrus.Infof("Extracting cached layer to filesystem")
 				t := timing.StartCounted("Extracting cached layer")
 				extracted, whitedOut, err := util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
@@ -1073,7 +1132,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				reread = true
 			case s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != ""):
 				reread = true
-			case config.FF.ReuseSnapshotLayer && opts.Cache && command.ShouldCacheOutput() && len(opts.CacheTo) > 0:
+			case config.FF.ReuseSnapshotLayer && opts.Cache && command.ShouldCacheOutput() && (len(opts.CacheTo) > 0 || (config.FF.PruneBuildPlan && action == layerStore)):
 				// matches the compression check in cacheLayerImage
 				reread = opts.Compression != config.ZStd || extractMediaTypeVendor(imageMediaType) == types.OCIVendorPrefix
 			}
@@ -1094,10 +1153,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				logrus.Debugf("Build: composite key for command %v %v", command.String(), compositeKey)
 				logrus.Debugf("Build: cache key for command %v %v", command.String(), ck)
 
-				// Push layer to cache (in parallel) now along with new config file
-				if command.ShouldCacheOutput() && len(opts.CacheTo) > 0 {
+				if command.ShouldCacheOutput() && action == layerStore && (len(opts.CacheTo) > 0 || config.FF.PruneBuildPlan) {
 					memo, ok := layerCache.(*memoizedLayerCache)
-					if s.layerActions[index] == layerStore && ok {
+					if ok {
 						stored := filepath.Join(config.KanikoLayersDir, ck)
 						err := os.Link(tarPath, stored)
 						if err != nil {
@@ -1109,6 +1167,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 						}
 						memo.images[ck] = img
 					}
+				}
+
+				// Push layer to cache (in parallel) now along with new config file
+				if command.ShouldCacheOutput() && len(opts.CacheTo) > 0 {
 					cacheGroup.Go(func() error {
 						return pushCache(opts, ck, tarPath, snapshot, command.String(), s.span)
 					})
@@ -1116,7 +1178,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 					// subsequent optimize pass can find the content key and continue
 					// the cache chain without unpacking the source stage.
 					if inferredCacheKey != "" && inferredCacheKey != ck {
-						rawKey := layerKey.State()
+						rawKey := layerState
 						h, err := ResumeCompositeCache(rawKey).Hash()
 						if err != nil {
 							return false, err
@@ -1511,7 +1573,7 @@ func (l relabeledLayer) MediaType() (types.MediaType, error) {
 	return l.mediaType, nil
 }
 
-// inheritCompression is shared by DoBuild and RenderStages so the plan names the blobs the build pushes.
+// inheritCompression is shared by DoBuild and renderPlan so the plan names the blobs the build pushes.
 func inheritCompression(opts *config.KanikoOptions, outMediaType types.MediaType, baseHasZstd bool) *config.KanikoOptions {
 	// zstd only when consumers of the base already need zstd support
 	if !config.FF.InheritCompression || opts.Compression != "" || opts.TarPath != "" || !baseHasZstd || extractMediaTypeVendor(outMediaType) != types.OCIVendorPrefix {
@@ -1593,16 +1655,25 @@ func saveLayerToImage(image v1.Image, layer v1.Layer, createdBy string, opts *co
 // mount source paths that later stages read from it. In warmer mode it also returns the
 // remote ADD sources.
 func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptions, fileContext util.FileContext) (map[int][]string, map[int][]string, map[*instructions.CopyCommand][]string, []addcache.Source, error) {
+	deps, err := calculateCommandDependencies(stages, opts, fileContext)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	return deps.allCopyDeps, deps.allMountDeps, deps.copySources, deps.addSources, nil
+}
+
+func calculateCommandDependencies(stages []config.KanikoStage, opts *config.KanikoOptions, fileContext util.FileContext) (*commandDeps, error) {
 	images := make(map[int]v1.Image)
 	stageArgs := make(map[int]*dockerfile.BuildArgs)
 	depGraph := map[int][]string{}
 	mountDeps := map[int][]string{}
 	copySources := map[*instructions.CopyCommand][]string{}
+	byInstruction := map[instructions.Command][]stageDep{}
 	var addSources []addcache.Source
 	baseArgs := dockerfile.NewBuildArgs(opts.BuildArgs)
 	err := baseArgs.InitPredefinedArgs(opts.CustomPlatform, stages[len(stages)-1].Name)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, err
 	}
 	for _, s := range stages {
 		ba := baseArgs.Clone()
@@ -1623,11 +1694,11 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				logrus.Warnf("Ignoring config of %s: %v", s.BaseName, err)
 				image = image_util.EmptyBaseImage
 			} else if err != nil {
-				return nil, nil, nil, nil, err
+				return nil, err
 			} else if s.BaseImageDigest != "" {
 				baseConfig, err := image.ConfigFile()
 				if err != nil {
-					return nil, nil, nil, nil, err
+					return nil, err
 				}
 				// MakeKanikoStages read the same config for ONBUILD, the dependency walk is moving to BaseEnv.
 				assert.Assert("executor.build.base-env-match", slices.Equal(baseConfig.Config.Env, s.BaseEnv), "stage %d base env %v equals the planned base env %v", s.Index, baseConfig.Config.Env, s.BaseEnv)
@@ -1635,17 +1706,17 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 		}
 		baseConfig, err := image.ConfigFile()
 		if err != nil {
-			return nil, nil, nil, nil, err
+			return nil, err
 		}
 		ba = resetArgs(s, ba, baseConfig.Config.Env)
 		cfg, err := initializeConfig(image, opts, s.Reset)
 		if err != nil {
-			return nil, nil, nil, nil, err
+			return nil, err
 		}
 		if len(s.Reset) > 0 {
 			image, err = mutate.Config(image, cfg.Config)
 			if err != nil {
-				return nil, nil, nil, nil, err
+				return nil, err
 			}
 		}
 
@@ -1657,20 +1728,20 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				if opts.RequireAddChecksum {
 					err := commands.RequireAddChecksum(cmd, fileContext, ba.ReplacementEnvs(cfg.Config.Env))
 					if err != nil {
-						return nil, nil, nil, nil, err
+						return nil, err
 					}
 				}
 				if opts.WarmerMode {
 					replacementEnvs := ba.ReplacementEnvs(cfg.Config.Env)
 					srcs, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, replacementEnvs, true)
 					if err != nil {
-						return nil, nil, nil, nil, err
+						return nil, err
 					}
 					var checksum digest.Digest
 					if cmd.Checksum != "" {
 						checksum, err = commands.ResolveChecksum(cmd.Checksum, srcs, replacementEnvs)
 						if err != nil {
-							return nil, nil, nil, nil, err
+							return nil, err
 						}
 					}
 					for _, src := range srcs {
@@ -1683,11 +1754,12 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				if cmd.From != "" {
 					resolved, err := util.ResolveEnvironmentReplacementList(cmd.SourcePaths, ba.ReplacementEnvs(cfg.Config.Env), true)
 					if err != nil {
-						return nil, nil, nil, nil, err
+						return nil, err
 					}
 					copySources[cmd] = resolved
-					i, err := strconv.Atoi(cmd.From)
-					if err != nil {
+					i, ok := stageIndex(cmd.From)
+					if !ok {
+						byInstruction[cmd] = append(byInstruction[cmd], stageDep{sourceStage: -1, externalRef: cmd.From})
 						continue
 					}
 					deps := resolved
@@ -1697,7 +1769,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 						for _, src := range cmd.SourcePaths {
 							dep, err := util.ResolveEnvironmentReplacement(src, ba.ReplacementEnvs(cfg.Config.Env), false)
 							if err != nil {
-								return nil, nil, nil, nil, err
+								return nil, err
 							}
 							if !strings.Contains(dep, "/./") {
 								dep = "/./" + strings.TrimPrefix(dep, "/")
@@ -1705,6 +1777,7 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 							deps = append(deps, dep)
 						}
 					}
+					byInstruction[cmd] = append(byInstruction[cmd], stageDep{sourceStage: i, patterns: deps})
 					depGraph[i] = append(depGraph[i], deps...)
 				}
 			case *instructions.RunCommand:
@@ -1714,23 +1787,33 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 						return util.ResolveEnvironmentReplacement(word, replacementEnvs, false)
 					})
 					if err != nil {
-						return nil, nil, nil, nil, err
+						return nil, err
 					}
 					for _, m := range dockerfile.CrossStageMounts(cmd) {
-						i, err := strconv.Atoi(m.From)
-						if err == nil {
+						i, ok := stageIndex(m.From)
+						if ok {
 							if config.FF.GlobCharPaths {
 								mountDeps[i] = append(mountDeps[i], m.Source)
 							} else {
 								depGraph[i] = append(depGraph[i], m.Source)
 							}
+							byInstruction[cmd] = append(byInstruction[cmd], stageDep{
+								sourceStage: i,
+								patterns:    []string{m.Source},
+								asMountDep:  config.FF.GlobCharPaths,
+							})
+						} else {
+							byInstruction[cmd] = append(byInstruction[cmd], stageDep{
+								sourceStage: -1,
+								externalRef: m.From,
+							})
 						}
 					}
 				}
 			case *instructions.EnvCommand:
 				keys, err := util.UpdateConfigEnv(cmd.Env, &cfg.Config, ba.ReplacementEnvs(cfg.Config.Env), cmd.Unset)
 				if err != nil {
-					return nil, nil, nil, nil, err
+					return nil, err
 				}
 				// Match EnvCommand: later ENV values override arguments of the same name.
 				if cmd.Unset || config.FF.EnvOverrideArg {
@@ -1744,13 +1827,13 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 				}
 				image, err = mutate.Config(image, cfg.Config)
 				if err != nil {
-					return nil, nil, nil, nil, err
+					return nil, err
 				}
 			case *instructions.ArgCommand:
 				for _, arg := range cmd.Args {
 					k, v, err := commands.ParseArg(arg.Key, arg.Value, cfg.Config.Env, ba)
 					if err != nil {
-						return nil, nil, nil, nil, err
+						return nil, err
 					}
 					ba.AddArg(k, v)
 				}
@@ -1767,7 +1850,13 @@ func CalculateDependencies(stages []config.KanikoStage, opts *config.KanikoOptio
 		slices.Sort(mountDeps[i])
 		mountDeps[i] = slices.Compact(mountDeps[i])
 	}
-	return depGraph, mountDeps, copySources, addSources, nil
+	return &commandDeps{
+		byInstruction: byInstruction,
+		copySources:   copySources,
+		allCopyDeps:   depGraph,
+		allMountDeps:  mountDeps,
+		addSources:    addSources,
+	}, nil
 }
 
 // for testing
@@ -1781,468 +1870,24 @@ type pushedLayer struct {
 	origin *name.Repository
 }
 
-func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCacheInfo, opts *config.KanikoOptions, fileContext util.FileContext, crossStageDependencies map[int][]string, mountDependencies map[int][]string, layerCache *memoizedLayerCache, externalImageDigests map[string]string, sharedRemote map[string]bool, layerActions map[int]map[int]layerAction) (retErr error) {
-	printf := func(format string, args ...any) {
-		if retErr == nil {
-			_, retErr = fmt.Fprintf(w, format, args...)
-		}
-	}
-
-	if opts.PreserveContext {
-		printf("SAVE CONTEXT\n")
-	}
-	if opts.PreCleanup {
-		printf("CLEAN\n")
-	}
-	sources := mounts.Snapshot()
-	stageLayers := map[int][]pushedLayer{}
-	stageMediaTypes := map[int]types.MediaType{}
-	stageHasZstd := map[int]bool{}
-	for _, ref := range slices.Sorted(maps.Keys(externalImageDigests)) {
-		if sharedRemote[externalImageDigests[ref]] {
-			printf("FETCH %s\n", ref)
-			printf("UNPACK %s %s%s\n", ref, config.KanikoInterStageDepsDir, ref)
-		} else {
-			printf("STREAM %s %s%s\n", ref, config.KanikoInterStageDepsDir, ref)
-		}
-	}
-	for _, s := range stages {
-		needsRootFS := len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0 || (s.Index == 0 && opts.InitialFSUnpacked)
-		resetFlag := ""
-		if len(s.Reset) > 0 {
-			resetFlag = "--reset=" + strings.Join(s.Reset, ",") + " "
-		}
-		if s.Name != "" {
-			printf("FROM %s%s AS %s\n", resetFlag, s.BaseName, s.Name)
-		} else {
-			printf("FROM %s%s\n", resetFlag, s.BaseName)
-		}
-		var layers []pushedLayer
-		var mediaType types.MediaType
-		if s.BaseImageStoredLocally {
-			printf("  UNPACK %s%d\n", config.KanikoIntermediateStagesDir, s.BaseImageIndex)
-			// The stored stage is read back from its layout, which does not know where a layer came from.
-			for _, l := range stageLayers[s.BaseImageIndex] {
-				layers = append(layers, pushedLayer{name: l.name, key: l.key})
-			}
-			mediaType = stageMediaTypes[s.BaseImageIndex]
-			stageHasZstd[s.Index] = stageHasZstd[s.BaseImageIndex]
-		} else {
-			if sharedRemote[s.BaseImageDigest] {
-				printf("  FETCH %s\n", s.BaseName)
-				printf("  UNPACK %s\n", s.BaseName)
-			} else if s.BaseName != constants.NoBaseImage {
-				printf("  STREAM %s\n", s.BaseName)
-			}
-			base := image_util.EmptyBaseImage
-			if s.BaseImageDigest != "" {
-				var err error
-				base, err = image_util.RetrieveSourceImage(s, opts)
-				if err != nil {
-					return err
-				}
-			}
-			base, err := applyImageFormat(base, opts.ImageFormat)
-			if err != nil {
-				return err
-			}
-			baseLayers, err := base.Layers()
-			if err != nil {
-				return err
-			}
-			for _, l := range baseLayers {
-				digest, err := l.Digest()
-				if err != nil {
-					return err
-				}
-				layer := pushedLayer{name: digest.String(), key: digest}
-				// a stored base comes back from its layout without a source
-				ml, ok := l.(*ggcrremote.MountableLayer)
-				if ok && !sharedRemote[s.BaseImageDigest] {
-					repo := ml.Reference.Context()
-					layer.origin = &repo
-				}
-				layers = append(layers, layer)
-			}
-			mediaType, err = base.MediaType()
-			if err != nil {
-				return err
-			}
-			stageHasZstd[s.Index], err = hasZstdLayers(base)
-			if err != nil {
-				return err
-			}
-		}
-		stageMediaTypes[s.Index] = mediaType
-		stageOpts := inheritCompression(opts, mediaType, stageHasZstd[s.Index])
-		addCacheDir := ""
-		if opts.Cache {
-			addCacheDir = opts.CacheDir
-		}
-		for jdx, c := range s.Commands {
-			command, err := commands.GetCommand(c, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers, addCacheDir)
-			if err != nil {
-				return err
-			}
-			if command == nil {
-				continue
-			}
-			printf("%s\n", command)
-			action := layerActions[s.Index][jdx]
-			cached := opts.Cache && config.FF.CacheLookahead && cacheInfo[s.Index].cacheHits[jdx]
-			if !cached && action != layerLoad && command.RequiresUnpackedFS() {
-				needsRootFS = true
-			}
-			snapshots := shouldTakeSnapshot(command.MetadataOnly(), jdx == len(s.Commands)-1, opts)
-			var key v1.Hash
-			var origin *name.Repository
-			if opts.Cache && opts.CacheCopyLayers && config.FF.InferCrossStageCacheKey && config.FF.CacheLookahead {
-				if copyCmd, ok := c.(*instructions.CopyCommand); ok && copyCmd.From != "" {
-					ci := cacheInfo[s.Index]
-					if ck := ci.redirectKeys[jdx]; ck != "" {
-						if ci.redirectHits[jdx] {
-							printf("  CACHE REDIRECT HIT: %s\n", ck)
-						} else {
-							printf("  CACHE REDIRECT MISS: %s\n", ck)
-						}
-					}
-				}
-			}
-			if opts.Cache && config.FF.CacheLookahead {
-				ci := cacheInfo[s.Index]
-				if ck := ci.cacheKeys[jdx]; ck != "" {
-					stored := filepath.Join(config.KanikoLayersDir, ck)
-					if ci.cacheHits[jdx] {
-						if action == layerLoad {
-							printf("  LOAD %s\n", stored)
-						} else {
-							printf("  CACHE HIT: %s\n", ck)
-						}
-						cached, err := layerCache.RetrieveLayer(ck)
-						if err == nil {
-							cachedLayers, err := cached.Layers()
-							if err == nil && len(cachedLayers) == 1 && snapshots {
-								key, origin, err = planLayerMediaType(cachedLayers[0], mediaType, stageOpts)
-								if err != nil {
-									return err
-								}
-							}
-						}
-					} else if action == layerLoad {
-						printf("  LOAD %s\n", stored)
-						if snapshots {
-							key = mounts.PlannedDigest(ck)
-						}
-					} else {
-						printf("  CACHE MISS: %s\n", ck)
-						if snapshots && command.ShouldCacheOutput() && len(opts.CacheTo) > 0 {
-							key = mounts.PlannedDigest(ck)
-							var repos []name.Repository
-							for _, repo := range opts.CacheTo {
-								cacheRef := cache.Ref(repo, ck)
-								printf("  UPLOAD %s\n", cacheRef)
-								tag, err := name.NewTag(cacheRef, name.WeakValidation)
-								if err != nil {
-									return err
-								}
-								repos = append(repos, tag.Context())
-							}
-							sources[key] = repos
-						}
-					}
-					if action == layerStore {
-						printf("  STORE %s\n", stored)
-					}
-				}
-			}
-			if snapshots {
-				layers = append(layers, pushedLayer{name: command.String(), key: key, origin: origin})
-			}
-		}
-		stageLayers[s.Index] = layers
-		if s.Push && !opts.NoPush {
-			printf("PUSH %v\n", opts.Destinations)
-			var registries []string
-			for _, destination := range opts.Destinations {
-				dest, err := name.NewTag(destination, name.WeakValidation)
-				if err != nil {
-					return err
-				}
-				registries = append(registries, dest.RegistryStr())
-			}
-			for _, l := range layers {
-				var source name.Repository
-				serves := len(registries) > 0
-				for _, registry := range registries {
-					i, ok := mounts.Mountable(sources[l.key], registry)
-					switch {
-					case config.FF.CrossRepoMount && ok:
-						source = sources[l.key][i]
-					case l.origin != nil && l.origin.RegistryStr() == registry:
-						source = *l.origin
-					default:
-						serves = false
-					}
-				}
-				if serves {
-					printf("  MOUNT %s FROM %s\n", l.name, source)
-				} else {
-					printf("  UPLOAD %s\n", l.name)
-				}
-			}
-		}
-		if s.Final {
-			if opts.Cleanup {
-				printf("CLEAN\n")
-			}
-			return retErr
-		}
-		if s.SaveStage {
-			printf("SAVE STAGE %s%d\n", config.KanikoIntermediateStagesDir, s.Index)
-		}
-		filesToSave := slices.Concat(crossStageDependencies[s.Index], mountDependencies[s.Index])
-		if len(filesToSave) > 0 {
-			printf("SAVE FILES %v %s%d\n", filesToSave, config.KanikoInterStageDepsDir, s.Index)
-		}
-		if !config.FF.ImageStages || needsRootFS {
-			printf("CLEAN\n")
-		}
-		printf("\n")
-	}
-	assert.Unreachable("we should always have a final stage")
-	return retErr
-}
-
 // DoBuild executes building the Dockerfile
 func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	started := time.Now()
-	stageFinalCacheKeys := make(map[int]string)
 
 	_, endPlanning := timing.Scope("Planning")
 	defer endPlanning()
 
-	var predefinedArgs []string
-	var err error
-	if config.FF.FromPredefinedArgs {
-		predefinedArgs, err = dockerfile.PredefinedArgs(opts.CustomPlatform)
-		if err != nil {
-			return nil, err
-		}
-	}
-	t := timing.Start("Parsing Dockerfile")
-	stages, metaArgs, err := dockerfile.ParseStages(opts.DockerfilePath, predefinedArgs, opts.BuildArgs)
-	t.End()
+	plan, err := planBuild(opts)
 	if err != nil {
 		return nil, err
-	}
-
-	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs)
-	if err != nil {
-		return nil, err
-	}
-	stageNames := map[int]string{}
-	for _, s := range kanikoStages {
-		stageNames[s.Index] = s.Name
-	}
-
-	fileContext, err := util.NewFileContextFromDockerfile(opts.DockerfilePath, opts.SrcContext)
-	if err != nil {
-		return nil, err
-	}
-
-	crossStageDependencies, mountDependencies, copySources, _, err := CalculateDependencies(kanikoStages, opts, fileContext)
-	if err != nil {
-		return nil, err
-	}
-	logrus.Infof("Built cross stage deps: %v", crossStageDependencies)
-
-	assert.Assert("executor.build.stages-nonempty", len(kanikoStages) > 0, "no stages to build")
-
-	// Some stages may refer to other random images, not previous stages
-	externalImageDigests, extraStageImages, err := resolveExtraStageDigests(kanikoStages, externalImages, opts)
-	if err != nil {
-		return nil, err
-	}
-	lastStage := kanikoStages[len(kanikoStages)-1]
-	assert.Assert("executor.build.last-stage-final", lastStage.Final, "last stage (index %d, name %q) must be the final stage", lastStage.Index, lastStage.Name)
-	baseArgs := dockerfile.NewBuildArgs(opts.BuildArgs)
-	err = baseArgs.InitPredefinedArgs(opts.CustomPlatform, lastStage.Name)
-	if err != nil {
-		return nil, err
-	}
-
-	stageArgs := make([]*dockerfile.BuildArgs, lastStage.Index+1)
-	cacheInfo := make([]*stageCacheInfo, lastStage.Index+1)
-	stageBuilders := make([]*stageBuilder, lastStage.Index+1)
-	layerCache := newMemoizedLayerCache(NewLayerCache(opts))
-	if opts.Cache && config.FF.CacheLookahead {
-		images := make([]v1.Image, lastStage.Index+1)
-		stageConfigs := make([]v1.Config, lastStage.Index+1)
-		for _, stage := range kanikoStages {
-			var baseImage v1.Image
-			if stage.BaseImageStoredLocally {
-				baseImage = images[stage.BaseImageIndex]
-			} else {
-				baseImage, err = image_util.RetrieveSourceImage(stage, opts)
-				if err != nil {
-					return nil, fmt.Errorf("precompute: failed to get baseImage: %w", err)
-				}
-			}
-			baseImage, err = image_util.WithImageConfigType(image_util.WithoutAnnotations(baseImage))
-			if err != nil {
-				return nil, fmt.Errorf("precompute: %w", err)
-			}
-			args := baseArgs
-			if stage.BaseImageStoredLocally {
-				args = resetArgs(stage, stageArgs[stage.BaseImageIndex], stageConfigs[stage.BaseImageIndex].Env)
-			}
-			assert.Assert("executor.build.stage-order", args != nil, "stages must be processed in order: base stage %d not yet in stageArgs", stage.BaseImageIndex)
-
-			sb, err := newStageBuilder(baseImage, args, opts, stage, fileContext)
-			if err != nil {
-				return nil, err
-			}
-			sb.stageNames = stageNames
-
-			var compositeKey *CompositeCache
-			if stage.BaseImageStoredLocally {
-				if cacheKey, ok := stageFinalCacheKeys[stage.BaseImageIndex]; ok {
-					compositeKey = ResumeCompositeCache(cacheKey)
-				}
-			} else if config.FF.PlatformCacheKey {
-				compositeKey = NewCompositeCache(sb.baseImageDigest, sb.platformKey)
-			} else {
-				compositeKey = NewCompositeCache(sb.baseImageDigest)
-			}
-			if len(stage.Reset) > 0 && compositeKey != nil {
-				compositeKey.AddKey("--reset=" + strings.Join(stage.Reset, ","))
-			}
-
-			cfg := sb.cf.Config
-			if stage.BaseImageStoredLocally {
-				cfg = stageConfigs[stage.BaseImageIndex]
-				resetConfig(&cfg, stage.Reset)
-			}
-			finalCacheKey, ci, resultCfg, err := sb.optimize(compositeKey, cfg, sb.args, opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, false)
-			if err != nil {
-				return nil, fmt.Errorf("precompute: failed to optimize stage %d: %w", stage.Index, err)
-			}
-			cacheInfo[stage.Index] = ci
-			if finalCacheKey != "" {
-				stageFinalCacheKeys[stage.Index] = finalCacheKey
-			}
-			stageArgs[stage.Index] = sb.args
-			stageConfigs[stage.Index] = resultCfg
-			images[stage.Index] = baseImage
-			stageBuilders[stage.Index] = sb
-		}
-	}
-
-	// rolling cache keys are required, only resumable states keep the keys of
-	// squashed and unsquashed chains identical
-	if opts.Cache && opts.CacheCopyLayers && config.FF.SkipCachedStages && config.FF.CacheLookahead && config.FF.InferCrossStageCacheKey && config.FF.RollingCacheKey {
-		buildTargets := make(map[int]bool)
-		position := make(map[int]int)
-		stagesDependencies := make(map[int]int)
-		copyDependencies := make(map[int]int)
-		for i, s := range kanikoStages {
-			isTarget := slices.ContainsFunc(opts.Target, func(t string) bool { return strings.EqualFold(t, s.Name) })
-			if s.Push || s.Final || isTarget {
-				buildTargets[s.Index] = true
-			}
-			if s.Push {
-				// push stage cannot be squashed
-				stagesDependencies[s.Index] = 1
-			}
-			position[s.Index] = i
-		}
-		for _, s := range slices.Backward(kanikoStages) {
-			if !buildTargets[s.Index] && stagesDependencies[s.Index] == 0 && copyDependencies[s.Index] == 0 {
-				// counts only grow from later stages, liveness is final here
-				logrus.Infof("Eliminating stage '%v' [idx: '%v'], all consumers are served from cache", s.BaseName, s.Index)
-				continue
-			}
-			if s.BaseImageStoredLocally {
-				stagesDependencies[s.BaseImageIndex]++
-			}
-			for _, c := range stageBuilders[s.Index].cmds {
-				switch cmd := c.(type) {
-				case *commands.CopyCommand:
-					if copyFromIndex, err := strconv.Atoi(cmd.From()); err == nil {
-						copyDependencies[copyFromIndex]++
-					}
-				case *commands.RunCommand, *commands.RunMarkerCommand:
-					for _, from := range commands.MountSources(cmd) {
-						fromIndex, err := strconv.Atoi(from)
-						if err == nil {
-							copyDependencies[fromIndex]++
-						}
-					}
-				}
-			}
-		}
-	squash:
-		for i, s := range kanikoStages {
-			if buildTargets[s.Index] || stagesDependencies[s.Index] > 0 || copyDependencies[s.Index] > 0 {
-				if s.BaseImageStoredLocally && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && len(s.Reset) == 0 {
-					sb := kanikoStages[position[s.BaseImageIndex]]
-					for _, c := range sb.Commands {
-						_, isOnbuild := c.(*instructions.OnbuildCommand)
-						if isOnbuild {
-							// mz960: squashing drops the base stage's ONBUILD declarations, so the
-							// merged chain hashes fewer commands than the lookahead did and every
-							// key after the ONBUILD diverges
-							continue squash
-						}
-					}
-					// squash stages[i] into stages[i].BaseName
-					logrus.Infof("Squashing stages: %s into %s", s.Name, sb.Name)
-					// We squash the base stage into the current stage because,
-					// no one else depends on the base stage so it can be freely moved,
-					// the current stage might depend on other stages so it is not safe to move it.
-					cacheInfo[s.Index] = mergeStageCacheInfo(cacheInfo[sb.Index], sb.Commands, cacheInfo[s.Index])
-					kanikoStages[i] = dockerfile.Squash(sb, s)
-					stagesDependencies[s.BaseImageIndex] = 0
-				}
-			}
-		}
-		var onlyUsedStages []config.KanikoStage
-		for _, s := range kanikoStages {
-			if buildTargets[s.Index] || stagesDependencies[s.Index] > 0 || copyDependencies[s.Index] > 0 {
-				s.SaveStage = stagesDependencies[s.Index] > 0
-				onlyUsedStages = append(onlyUsedStages, s)
-			}
-		}
-		kanikoStages = onlyUsedStages
-	}
-
-	var layerActions map[int]map[int]layerAction
-	if opts.Cache && config.FF.CacheLookahead && config.FF.SharedLayerCache {
-		layerActions, err = sharedLayers(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, opts, fileContext)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	var sharedRemote map[string]bool
-	var plannedUnpack map[int]bool
-	if config.FF.SharedBaseCache {
-		plannedUnpack, err = needsUnpack(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, opts, fileContext)
-		if err != nil {
-			return nil, err
-		}
-		sharedRemote, err = sharedRemoteImages(kanikoStages, plannedUnpack, externalImageDigests, opts)
-		if err != nil {
-			return nil, err
-		}
 	}
 
 	tracePlan := os.Getenv(tracing.EndpointEnv) != "" && !config.EnvBool(tracing.OmitDockerfileEnv)
 	printPlan := opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN")
 	if printPlan || tracePlan {
-		var plan bytes.Buffer
-		err := RenderStages(&plan, kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, externalImageDigests, sharedRemote, layerActions)
-		redacted := hint.RedactTokens(plan.String())
+		var rendered bytes.Buffer
+		err := renderPlan(&rendered, plan)
+		redacted := hint.RedactTokens(rendered.String())
 		if printPlan {
 			if _, werr := io.WriteString(Out, redacted); err == nil {
 				err = werr
@@ -2259,7 +1904,8 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 	}
 
-	if err := downloadExtraStages(extraStageImages, externalImageDigests, sharedRemote); err != nil {
+	err = downloadExtraStages(plan.externalImages, plan.externalImageDigests, plan.sharedRemote)
+	if err != nil {
 		return nil, err
 	}
 
@@ -2273,7 +1919,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		return nil, err
 	}
 	if opts.PreserveContext {
-		if len(kanikoStages) > 1 || opts.PreCleanup || opts.Cleanup {
+		if plan.preserveContext {
 			logrus.Info("Creating snapshot of build context")
 			t := timing.StartCounted("Snapshotting context")
 			var added []string
@@ -2329,10 +1975,13 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	endPlanning()
 	var pushImage v1.Image
 	var pushIndex v1.ImageIndex
+	stageArgs := make([]*dockerfile.BuildArgs, plan.lastStageIndex+1)
+	stageFinalCacheKeys := maps.Clone(plan.stageFinalCacheKeys)
 	// the stage whose remote base sits at the bottom of each stage's chain of local bases
-	remoteBase := make([]config.KanikoStage, lastStage.Index+1)
-	remoteBaseImage := make([]v1.Image, lastStage.Index+1)
-	for _, stage := range kanikoStages {
+	remoteBase := make([]config.KanikoStage, plan.lastStageIndex+1)
+	remoteBaseImage := make([]v1.Image, plan.lastStageIndex+1)
+	for _, ps := range plan.stages {
+		stage := ps.stage
 		remoteBase[stage.Index] = stage
 		if stage.BaseImageStoredLocally {
 			remoteBase[stage.Index] = remoteBase[stage.BaseImageIndex]
@@ -2345,7 +1994,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		)
 		endStage = closeStage
 
-		baseImage, err := retrieveBaseImage(stage, opts, sharedRemote[stage.BaseImageDigest])
+		baseImage, err := retrieveBaseImage(stage, opts, plan.sharedRemote[stage.BaseImageDigest])
 		if err != nil {
 			return nil, fmt.Errorf("failed to get baseImage: %w", err)
 		}
@@ -2361,7 +2010,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 		remoteBaseImage[stage.Index] = baseImage
 
-		args := baseArgs
+		args := plan.baseArgs
 		if stage.BaseImageStoredLocally {
 			remoteBaseImage[stage.Index] = remoteBaseImage[stage.BaseImageIndex]
 			baseConfig, err := baseImage.ConfigFile()
@@ -2371,20 +2020,18 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			args = resetArgs(stage, stageArgs[stage.BaseImageIndex], baseConfig.Config.Env)
 		}
 		assert.Assert("executor.build.stage-order", args != nil, "stages must be processed in order: base stage %d not yet in stageArgs", stage.BaseImageIndex)
-		// args is a pointer but is cloned inside newStageBuilder, so sharing it is safe.
-		sb, err := newStageBuilder(
-			baseImage, args, opts, stage,
-			fileContext)
+		// args is a pointer but is cloned inside newStageBuilderFromPlanned, so sharing it is safe.
+		sb, err := newStageBuilderFromPlanned(baseImage, args, opts, ps)
 		if err != nil {
 			return nil, err
 		}
 		sb.span = stageSpan
-		sb.stageNames = stageNames
-		planned, ok := plannedUnpack[stage.Index]
-		if ok {
+		sb.stageNames = plan.stageNames
+		if config.FF.SharedBaseCache || config.FF.PruneBuildPlan {
+			planned := ps.unpackFS
 			sb.plannedUnpack = &planned
 		}
-		sb.layerActions = layerActions[stage.Index]
+		sb.planned = ps.commands
 		logrus.Infof("Building stage '%v' [idx: '%v', base-idx: '%v']",
 			stage.BaseName, stage.Index, stage.BaseImageIndex)
 
@@ -2408,22 +2055,21 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 		// Apply optimizations to the instructions.
 		precomputedKey := stageFinalCacheKeys[stage.Index]
-		finalCacheKey, buildCi, _, err := sb.optimize(compositeKey, sb.cf.Config, sb.args.Clone(), opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, true)
+		finalCacheKey, buildCi, _, err := sb.optimizeWithPlan(compositeKey, sb.cf.Config, sb.args.Clone(), opts, plan.fileContext, plan.layerCache, stageFinalCacheKeys, plan.externalImageDigests, true, &ps)
 		if err != nil {
 			return nil, fmt.Errorf("failed to optimize instructions: %w", err)
 		}
 		if opts.Cache && precomputedKey != "" {
 			assert.Assert("executor.build.cache-lookahead", precomputedKey == finalCacheKey, "precomputed finalCacheKey %q != built finalCacheKey %q for stage %d", precomputedKey, finalCacheKey, stage.Index)
 		}
-		if opts.Cache && cacheInfo[stage.Index] != nil {
-			precompute := cacheInfo[stage.Index]
-			assert.Assert("executor.build.cache-lookahead.length", len(precompute.cacheKeys) == len(buildCi.cacheKeys), "stage %d: precompute cacheKeys length %d != build %d", stage.Index, len(precompute.cacheKeys), len(buildCi.cacheKeys))
-			for i := range precompute.cacheKeys {
-				if precompute.cacheKeys[i] != "" {
-					assert.Assert("executor.build.cache-lookahead.cache-key", precompute.cacheKeys[i] == buildCi.cacheKeys[i], "stage %d cmd %d: precompute cacheKey %q != build %q", stage.Index, i, precompute.cacheKeys[i], buildCi.cacheKeys[i])
+		if opts.Cache && config.FF.CacheLookahead {
+			assert.Assert("executor.build.cache-lookahead.length", len(ps.commands) == len(buildCi), "stage %d: precompute cacheKeys length %d != build %d", stage.Index, len(ps.commands), len(buildCi))
+			for i, pc := range ps.commands {
+				if pc.cacheKey != "" {
+					assert.Assert("executor.build.cache-lookahead.cache-key", pc.cacheKey == buildCi[i].cacheKey, "stage %d cmd %d: precompute cacheKey %q != build %q", stage.Index, i, pc.cacheKey, buildCi[i].cacheKey)
 				}
-				if precompute.redirectKeys[i] != "" {
-					assert.Assert("executor.build.cache-lookahead.redirect-key", precompute.redirectKeys[i] == buildCi.redirectKeys[i], "stage %d cmd %d: precompute redirectKey %q != build %q", stage.Index, i, precompute.redirectKeys[i], buildCi.redirectKeys[i])
+				if pc.redirectKey != "" {
+					assert.Assert("executor.build.cache-lookahead.redirect-key", pc.redirectKey == buildCi[i].redirectKey, "stage %d cmd %d: precompute redirectKey %q != build %q", stage.Index, i, pc.redirectKey, buildCi[i].redirectKey)
 				}
 			}
 		}
@@ -2442,8 +2088,8 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 
 		stageArgs[stage.Index] = sb.args
-		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
-		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
+		crossStageDeps := len(ps.copyDeps) > 0 || len(ps.mountDeps) > 0
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, plan.fileContext, snapshotter, crossStageDeps, plan.copySources, stageFinalCacheKeys, plan.externalImageDigests, plan.layerCache, buildCi)
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
@@ -2577,7 +2223,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 				pushImage = mutate.Annotations(sourceImage, annotations).(v1.Image)
 			}
 			if opts.Provenance {
-				statement, err := provenanceStatement(pushImage, opts, kanikoStages, externalImageDigests, started, created)
+				statement, err := provenanceStatement(pushImage, opts, plan.stageConfigs(), plan.externalImageDigests, started, created)
 				if err != nil {
 					return nil, fmt.Errorf("creating provenance: %w", err)
 				}
@@ -2610,7 +2256,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			}
 		}
 
-		files, err := filesToSave(crossStageDependencies[stage.Index], mountDependencies[stage.Index])
+		files, err := filesToSave(ps.copyDeps, ps.mountDeps)
 		if err != nil {
 			return nil, err
 		}
@@ -2944,142 +2590,6 @@ func loadSharedBase(digest string) (v1.Image, error) {
 		return nil, fmt.Errorf("store entry holds %s", d)
 	}
 	return img, nil
-}
-
-// sharedRemoteImages returns the digests of remote images that are read more than once,
-// by several unpacking stages, by a COPY --from, or by a re-read on push or save.
-func sharedRemoteImages(stages []config.KanikoStage, plannedUnpack map[int]bool, externalImageDigests map[string]string, opts *config.KanikoOptions) (map[string]bool, error) {
-	shared := map[string]bool{}
-	reads := map[string]int{}
-	retried := config.FF.VerifyLayerDigest && opts.ImageFSExtractRetry > 0
-	for _, s := range stages {
-		if s.BaseImageDigest == "" {
-			continue
-		}
-		if plannedUnpack[s.Index] {
-			reads[s.BaseImageDigest]++
-			// a streamed layer is verified only after its files are written, so a retried extraction
-			// must read the base from the store, where layers are verified before they are kept
-			if retried {
-				shared[s.BaseImageDigest] = true
-			}
-		}
-		pushRereads := false
-		if s.Push {
-			rereads, err := pushStageRereadsBase(s, opts)
-			if err != nil {
-				return nil, err
-			}
-			pushRereads = rereads
-		}
-		if (s.SaveStage && !s.Final) || pushRereads {
-			reads[s.BaseImageDigest]++
-		}
-	}
-	for _, digest := range externalImageDigests {
-		reads[digest]++
-	}
-	for digest, n := range reads {
-		if n > 1 {
-			shared[digest] = true
-		}
-	}
-	return shared, nil
-}
-
-func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, crossStageDependencies map[int][]string, mountDependencies map[int][]string, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]bool, error) {
-	unpacks := map[int]bool{}
-	for _, s := range stages {
-		switch {
-		case s.Index == 0 && opts.InitialFSUnpacked:
-			unpacks[s.Index] = false
-		case len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0 || (s.Final && opts.Materialize):
-			unpacks[s.Index] = true
-		default:
-			unpack := false
-			for jdx, c := range s.Commands {
-				command, err := commands.GetCommand(c, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers, "")
-				if err != nil {
-					return nil, err
-				}
-				cached := opts.Cache && config.FF.CacheLookahead && cacheInfo[s.Index].cacheHits[jdx]
-				if command != nil && !cached && command.RequiresUnpackedFS() {
-					unpack = true
-				}
-			}
-			unpacks[s.Index] = unpack
-		}
-	}
-	return unpacks, nil
-}
-
-func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, crossStageDependencies map[int][]string, mountDependencies map[int][]string, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]map[int]layerAction, error) {
-	type use struct {
-		key      string
-		stage    int
-		cmd      int
-		hit      bool
-		consumer bool
-	}
-	uses := map[string][]use{}
-	for _, s := range stages {
-		ci := cacheInfo[s.Index]
-		// sync with shouldUnpack and unpacked in stageBuilder.build
-		unpack := len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0 || (s.Final && opts.Materialize) || (s.Index == 0 && opts.InitialFSUnpacked)
-		// sync with stopCache in stageBuilder.optimize
-		stopCache := false
-		var stageUses []use
-		for jdx, c := range s.Commands {
-			command, err := commands.GetCommand(c, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers, "")
-			if err != nil {
-				return nil, err
-			}
-			if command == nil {
-				continue
-			}
-			ck := ci.cacheKeys[jdx]
-			eligible := ck != "" && command.ShouldCacheOutput()
-			hit := ci.cacheHits[jdx]
-			load := eligible && !hit && len(uses[ck]) > 0 && (!stopCache || command.HasIndependentCacheKey())
-			if !hit && !load && command.RequiresUnpackedFS() {
-				unpack = true
-			}
-			switch {
-			case hit || load:
-				stageUses = append(stageUses, use{key: ck, stage: s.Index, cmd: jdx, hit: hit, consumer: true})
-			case eligible:
-				if !config.FF.CacheProbeAfterMiss {
-					stopCache = true
-				}
-				if shouldTakeSnapshot(command.MetadataOnly(), jdx == len(s.Commands)-1, opts) && len(opts.CacheTo) > 0 {
-					stageUses = append(stageUses, use{key: ck, stage: s.Index, cmd: jdx})
-				}
-			}
-		}
-		// the build pass looks up a whole stage before running it, so a layer serves later stages only
-		for _, u := range stageUses {
-			// sync with the extraction of cached layers in stageBuilder.build
-			if (!u.hit || !config.FF.ImageStages || unpack) && (u.consumer || len(uses[u.key]) == 0) {
-				uses[u.key] = append(uses[u.key], u)
-			}
-		}
-	}
-	actions := map[int]map[int]layerAction{}
-	for _, us := range uses {
-		if len(us) > 1 {
-			for i, u := range us {
-				if actions[u.stage] == nil {
-					actions[u.stage] = map[int]layerAction{}
-				}
-				if i == 0 {
-					actions[u.stage][u.cmd] = layerStore
-				} else {
-					actions[u.stage][u.cmd] = layerLoad
-				}
-			}
-		}
-	}
-	return actions, nil
 }
 
 func pushStageRereadsBase(stage config.KanikoStage, opts *config.KanikoOptions) (bool, error) {

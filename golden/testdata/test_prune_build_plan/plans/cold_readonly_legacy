@@ -1,0 +1,32 @@
+STREAM registry.example.com/ext:1 /kaniko/deps/registry.example.com/ext:1
+FROM registry.example.com/base:1 AS base
+  FETCH registry.example.com/base:1
+  UNPACK registry.example.com/base:1
+RUN echo base > /base
+  CACHE MISS: 7aa628a904c0722399124b99368ec7f8b88850734724237ae2702ff592d06ee4
+RUN echo a > /a
+  CACHE MISS: dd9647108adb6325b0b7c1fc0ce4a4147bb14dc44f15341fa28b6591a720419c
+SAVE STAGE /kaniko/stages/0
+SAVE FILES [/a] /kaniko/deps/0
+CLEAN
+
+FROM registry.example.com/base:1 AS shared_consumer
+  FETCH registry.example.com/base:1
+  UNPACK registry.example.com/base:1
+RUN echo base > /base
+  CACHE MISS: 7aa628a904c0722399124b99368ec7f8b88850734724237ae2702ff592d06ee4
+CLEAN
+
+FROM base AS sibling
+  UNPACK /kaniko/stages/0
+RUN echo sibling > /sibling
+  CACHE MISS: 9c5e7999f1f80d6cdc8086a6cd86d1200d059451bc803f804b6e10d208d7edb0
+CLEAN
+
+FROM base AS final
+  UNPACK /kaniko/stages/0
+COPY --from=base /a /a_copy
+  CACHE REDIRECT MISS: c7006e517c4536d7b405e77d890804df1b867f2bbde56aa5291de10900c44657
+COPY --from=registry.example.com/ext:1 /ext /ext
+COPY --link <<EOF /linked
+RUN echo final > /final
