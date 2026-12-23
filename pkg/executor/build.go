@@ -2490,6 +2490,17 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 					skipBaseRewrite = skippable
 				}
 				switch {
+				case streamReproducible():
+					format := defaultCanonicalFormat
+					if config.FF.ReproduciblePreserveFormat {
+						format = canonicalLayerFormat(outMediaType, stageOpts)
+					}
+					canonical := image_util.StreamLayers(config.KanikoLayersDir, format)
+					if skipBaseRewrite {
+						sourceImage, err = image_util.CanonicalAboveBaseStream(sourceImage, remoteBaseImage[stage.Index], canonical)
+					} else {
+						sourceImage, err = image_util.CanonicalStream(sourceImage, canonical)
+					}
 				case skipBaseRewrite && config.FF.ReproduciblePreserveFormat:
 					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, stageOpts)...)
 				case skipBaseRewrite:

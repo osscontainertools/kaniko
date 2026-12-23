@@ -49,6 +49,7 @@ FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
+FF_KANIKO_REPRODUCIBLE_STREAM=true
 FF_KANIKO_RESUME_BLOB_DOWNLOADS=true
 FF_KANIKO_REUSE_SNAPSHOT_LAYER=true
 FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT=true
@@ -604,6 +605,13 @@ Will be deprecated in `v1.30.0`.
 
 `--reproducible` reads the whole base image a second time and holds each base layer in memory, which is slow and can run out of memory on large bases.
 Set this flag to `true` to only process the layers kaniko added. The built image is the same.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_REPRODUCIBLE_STREAM`
+
+`--reproducible` holds every layer in memory while it rewrites the timestamps, so a build with large layers can run out of memory.
+Set this flag to `true` to rewrite the layers through files under `/kaniko/layers` instead. The image is the same.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
