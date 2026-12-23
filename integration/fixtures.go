@@ -274,3 +274,34 @@ func removeTarFixtures(config *integrationTestConfig) {
 		_ = os.Remove(filepath.Join(dir, name))
 	}
 }
+
+// Credentials are split so the repository never holds a complete one.
+var credentialFixtures = map[string]string{
+	"env_token":      "GH_TOKEN=" + "ghp" + "_" + "3ClSkgLv3iyNGctYU0i1vLfUVXDahWURXvZS\n",
+	"env_pem":        "KEY=" + "-----BEGIN " + "PRIVATE KEY-----\nMIIEvQIBADANBgkq\nhkiG9w0BAQEFAASC\n-----END " + "PRIVATE KEY-----\n",
+	"env_harmless":   "PORT=8080\nDB=postgres://app:password@db:5432/app\n",
+	"npmrc_token":    "//registry.npmjs.org/:_authToken=" + "npm" + "_" + "e5tL7LuakMqum8xEAOTeboI3pLo4RKCIWbTw\n",
+	"npmrc_harmless": "registry=https://registry.npmjs.org/\n//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n",
+}
+
+func generateCredentialFixtures(config *integrationTestConfig) error {
+	dir := filepath.Join(config.dir, "context", "credentials")
+	err := os.MkdirAll(dir, 0o755)
+	if err != nil {
+		return err
+	}
+	for name, content := range credentialFixtures {
+		err = os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func removeCredentialFixtures(config *integrationTestConfig) {
+	dir := filepath.Join(config.dir, "context", "credentials")
+	for name := range credentialFixtures {
+		_ = os.Remove(filepath.Join(dir, name))
+	}
+}
