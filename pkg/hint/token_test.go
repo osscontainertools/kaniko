@@ -59,3 +59,26 @@ func TestRedactTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestIsSecretValue(t *testing.T) {
+	tests := []struct {
+		in   string
+		want bool
+	}{
+		{"", false},
+		{"x", false},
+		{"password", false},
+		{"REDACTED", false},
+		{"${DOCKER_PASSWORD}", false},
+		{"$TOKEN", false},
+		{password, true},
+		{gh + ghRandom, true},
+		{"eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJhZG1pbiJ9", true},
+	}
+	for _, tt := range tests {
+		got := IsSecretValue(tt.in)
+		if got != tt.want {
+			t.Errorf("IsSecretValue(%q) = %v, want %v", tt.in, got, tt.want)
+		}
+	}
+}
