@@ -97,9 +97,11 @@ type FeatureFlags struct {
 	ProbeCredentials               bool
 	RegistryMapPathPrefix          bool
 	RejectForwardStageRefs         bool
+	ReproducibleCache              bool
 	ReproduciblePreserveBaseLayers bool
 	ReproduciblePreserveFormat     bool
 	ReproducibleSkipBaseRewrite    bool
+	ReproducibleStream             bool
 	ResolveCacheKey                bool
 	ResumeBlobDownloads            bool
 	ReuseSnapshotLayer             bool
@@ -244,9 +246,11 @@ func InitFeatureFlags() {
 		ProbeCredentials:               featureFlag("FF_KANIKO_PROBE_CREDENTIALS", false),
 		RegistryMapPathPrefix:          featureFlag("FF_KANIKO_REGISTRY_MAP_PATH_PREFIX", false),
 		RejectForwardStageRefs:         featureFlag("FF_KANIKO_REJECT_FORWARD_STAGE_REFS", false),
+		ReproducibleCache:              featureFlag("FF_KANIKO_REPRODUCIBLE_CACHE", false),
 		ReproduciblePreserveBaseLayers: featureFlag("FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS", true),
 		ReproduciblePreserveFormat:     featureFlag("FF_KANIKO_REPRODUCIBLE_PRESERVE_FORMAT", true),
 		ReproducibleSkipBaseRewrite:    featureFlag("FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE", false),
+		ReproducibleStream:             featureFlag("FF_KANIKO_REPRODUCIBLE_STREAM", false),
 		ResolveCacheKey:                featureFlag("FF_KANIKO_RESOLVE_CACHE_KEY", true),
 		ResumeBlobDownloads:            featureFlag("FF_KANIKO_RESUME_BLOB_DOWNLOADS", false),
 		ReuseSnapshotLayer:             featureFlag("FF_KANIKO_REUSE_SNAPSHOT_LAYER", false),
