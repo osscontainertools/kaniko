@@ -18,6 +18,7 @@ package executor
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -1346,6 +1347,25 @@ func getLayerOptionsForImage(imageMediaType types.MediaType, opts *config.Kaniko
 	return layerOpts
 }
 
+// Keep in sync with the defaults of tarball.LayerFromOpener in go-containerregistry.
+var defaultCanonicalFormat = image_util.LayerFormat{MediaType: types.DockerLayer, Level: gzip.BestSpeed}
+
+// Keep in sync with getLayerOptionsForImage.
+func canonicalLayerFormat(outMediaType types.MediaType, opts *config.KanikoOptions) image_util.LayerFormat {
+	f := defaultCanonicalFormat
+	if opts.CompressionLevelSet {
+		f.Level = opts.CompressionLevel
+	}
+	if extractMediaTypeVendor(outMediaType) == types.OCIVendorPrefix {
+		if opts.Compression == config.ZStd {
+			f.MediaType, f.Zstd = types.OCILayerZStd, true
+		} else {
+			f.MediaType = types.OCILayer
+		}
+	}
+	return f
+}
+
 func getLayerOptionFromOpts(opts *config.KanikoOptions) []tarball.LayerOption {
 	var layerOpts []tarball.LayerOption
 
@@ -2490,17 +2510,21 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 					skipBaseRewrite = skippable
 				}
 				switch {
-				case streamReproducible():
+				case config.FF.AlignHistory && config.FF.ReproducibleStream:
 					format := defaultCanonicalFormat
 					if config.FF.ReproduciblePreserveFormat {
 						format = canonicalLayerFormat(outMediaType, stageOpts)
 					}
-					canonical := image_util.StreamLayers(config.KanikoLayersDir, format)
+					baseHistory := 0
 					if skipBaseRewrite {
-						sourceImage, err = image_util.CanonicalAboveBaseStream(sourceImage, remoteBaseImage[stage.Index], canonical)
-					} else {
-						sourceImage, err = image_util.CanonicalStream(sourceImage, canonical)
+						baseCfg, err := remoteBaseImage[stage.Index].ConfigFile()
+						if err != nil {
+							reproducibleTimer.End()
+							return nil, err
+						}
+						baseHistory = len(baseCfg.History)
 					}
+					sourceImage, err = image_util.CanonicalStream(sourceImage, baseHistory, image_util.StreamLayers(config.KanikoLayersDir, format))
 				case skipBaseRewrite && config.FF.ReproduciblePreserveFormat:
 					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, stageOpts)...)
 				case skipBaseRewrite:

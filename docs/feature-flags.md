@@ -612,6 +612,7 @@ Becomes default in `v1.30.0`.
 
 `--reproducible` holds every layer in memory while it rewrites the timestamps, so a build with large layers can run out of memory.
 Set this flag to `true` to rewrite the layers through files under `/kaniko/layers` instead. The image is the same.
+Only takes effect together with `FF_KANIKO_ALIGN_HISTORY`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

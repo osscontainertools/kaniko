@@ -168,18 +168,6 @@ func BaseRewriteSkippable(base v1.Image, outMediaType types.MediaType) (bool, er
 // base layers are never read. Callers align base with AlignHistory and check
 // BaseRewriteSkippable first.
 func CanonicalAboveBase(img, base v1.Image, opts ...tarball.LayerOption) (v1.Image, error) {
-	return canonicalAboveBase(img, base, func(top v1.Image) (v1.Image, error) {
-		return mutate.Canonical(top, opts...)
-	})
-}
-
-func CanonicalAboveBaseStream(img, base v1.Image, canonical LayerFunc) (v1.Image, error) {
-	return canonicalAboveBase(img, base, func(top v1.Image) (v1.Image, error) {
-		return CanonicalStream(top, canonical)
-	})
-}
-
-func canonicalAboveBase(img, base v1.Image, canonicalize func(v1.Image) (v1.Image, error)) (v1.Image, error) {
 	imgCfg, err := img.ConfigFile()
 	if err != nil {
 		return nil, err
@@ -215,7 +203,7 @@ func canonicalAboveBase(img, base v1.Image, canonicalize func(v1.Image) (v1.Imag
 	if err != nil {
 		return nil, err
 	}
-	canonical, err := canonicalize(top)
+	canonical, err := mutate.Canonical(top, opts...)
 	if err != nil {
 		return nil, err
 	}
