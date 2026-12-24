@@ -55,7 +55,7 @@ jobs:
         run: |
           go tool covdata textfmt -i out/covdata -o coverage.txt
 
-      - uses: codecov/codecov-action@v7.1.1
+      - uses: codecov/codecov-action@v7.2.0
         with:
           files: coverage.txt
           fail_ci_if_error: false
