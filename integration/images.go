@@ -184,6 +184,8 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
+	"Dockerfile_test_foreign_arch_hint": {"FF_KANIKO_LAYER_HINT_FOREIGN_ARCH=1"},
+
 	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
 	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
 	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
@@ -354,6 +356,9 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 
 // Arguments to build Dockerfiles with when building with docker
 var additionalDockerFlagsMap = map[string][]string{
+	"Dockerfile_test_foreign_arch_hint":         {"--platform=linux/arm64"},
+	"Dockerfile_test_foreign_arch_hint_default": {"--platform=linux/arm64"},
+
 	"Dockerfile_test_target":               {"--target=second"},
 	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
@@ -387,6 +392,8 @@ var executorImages = map[string]string{
 
 // Arguments to build Dockerfiles with when building with kaniko
 var additionalKanikoFlagsMap = map[string][]string{
+	"Dockerfile_test_foreign_arch_hint":          {"--custom-platform=linux/arm64"},
+	"Dockerfile_test_foreign_arch_hint_default":  {"--custom-platform=linux/arm64"},
 	"Dockerfile_test_issue_mz822":                {"--cache=true", "--cache-copy-layers=true"},
 	"Dockerfile_test_digest_retry":               {"--image-fs-extract-retry=2"},
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
@@ -588,6 +595,11 @@ var crossCompileArch = func() string {
 
 // Platform overrides for docker pull and diffoci, keyed by test name.
 var platformMap = map[string]v1.Platform{
+	"TestRun/test_Dockerfile_test_foreign_arch_hint":                  {OS: "linux", Architecture: "arm64"},
+	"TestLayers/test_layer_Dockerfile_test_foreign_arch_hint":         {OS: "linux", Architecture: "arm64"},
+	"TestRun/test_Dockerfile_test_foreign_arch_hint_default":          {OS: "linux", Architecture: "arm64"},
+	"TestLayers/test_layer_Dockerfile_test_foreign_arch_hint_default": {OS: "linux", Architecture: "arm64"},
+
 	"TestRun/test_Dockerfile_test_cross_compile":                 {OS: "linux", Architecture: crossCompileArch},
 	"TestLayers/test_layer_Dockerfile_test_cross_compile":        {OS: "linux", Architecture: crossCompileArch},
 	"TestRun/test_Dockerfile_test_issue_mz1559":                  {OS: "linux", Architecture: crossCompileArch},
@@ -679,6 +691,39 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_foreign_arch_hint_default": func(_ string, out []byte) error {
+		if strings.Contains(string(out), "HINT ForeignArch:") {
+			return fmt.Errorf("ForeignArch must be disabled by default")
+		}
+		return nil
+	},
+	"Dockerfile_test_foreign_arch_hint": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT ForeignArch: /app/amd64 is built for amd64, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
+			"HINT ForeignArch: /app/s390x is built for s390x, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
+			"HINT ForeignArch: /app/mipsle is built for mipsle, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
+			"HINT ForeignArch: /app/mips64le is built for mips64le, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
+			"HINT ForeignArch: /app/real-amd64 is built for amd64, but the stage targets arm64, copied from stage amd64, use TARGETARCH or cross-compile for the target platform",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		if runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" {
+			foreign := "arm64"
+			if runtime.GOARCH == "arm64" {
+				foreign = "amd64"
+			}
+			s := fmt.Sprintf("HINT ForeignArch: /files/%s is built for %s, but the stage targets %s", foreign, foreign, runtime.GOARCH)
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		if n := strings.Count(string(out), "HINT ForeignArch: /app/"); n != 5 {
+			return fmt.Errorf("output must contain exactly five ForeignArch hints under /app, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
 	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {

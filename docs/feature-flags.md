@@ -447,6 +447,13 @@ Set this flag to `true` to write them for the final image only.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_LAYER_HINT_FOREIGN_ARCH`
+
+By default, kaniko does not inspect executable architectures for layer hints.
+Set this flag and `FF_KANIKO_LAYER_HINTS` to `true` to report executables built for a different CPU architecture than the stage.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_LAYER_HINTS`
 
 Set this flag to `true` to log [layer hints](../README.md#layer-hints).

@@ -1,0 +1,20 @@
+FROM --platform=$BUILDPLATFORM alpine:3.22 AS fixtures
+RUN mkdir /files \
+    && printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\076\000' > /files/amd64 \
+    && printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\003\000\267\000' > /files/arm64 \
+    && printf '\177ELF\002\002\001\000\000\000\000\000\000\000\000\000\000\002\000\026' > /files/s390x \
+    && printf '\177ELF\001\001\001\000\000\000\000\000\000\000\000\000\002\000\010\000' > /files/mipsle \
+    && printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\002\000\010\000' > /files/mips64le \
+    && printf '\177ELF\002\001\001\000\000\000\000\000\000\000\000\000\001\000\076\000' > /files/object \
+    && printf '\177ELF\002\001\001' > /files/truncated \
+    && cp /files/amd64 /files/not-executable \
+    && ln -s amd64 /files/link \
+    && chmod 755 /files/amd64 /files/arm64 /files/s390x /files/mipsle /files/mips64le /files/object /files/truncated \
+    && chmod 644 /files/not-executable
+
+FROM --platform=linux/amd64 busybox:1.37.0 AS amd64
+FROM --platform=linux/arm64 busybox:1.37.0 AS arm64
+FROM scratch
+COPY --from=fixtures /files/ /app/
+COPY --from=amd64 /bin/busybox /app/real-amd64
+COPY --from=arm64 /bin/busybox /app/real-arm64

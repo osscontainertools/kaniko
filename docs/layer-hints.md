@@ -8,6 +8,7 @@
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
+| `ForeignArch` | executable ELF files built for a different CPU architecture than the Linux stage, such as a host binary or an `amd64` download in an `arm64` image |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
@@ -19,6 +20,7 @@ HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret 
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
+HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use TARGETARCH or cross-compile for the target platform
 ```
 
 | Hint | Reported when |
@@ -30,5 +32,7 @@ HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had 
 | `ArgSecret` | `ARG` resolves, from its default or a `--build-arg`, to a value that contains such a token. docker stores ARG values in the image history, and so does kaniko for a literal default when `--single-snapshot` makes the ARG the snapshotted command |
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
+
+`ForeignArch` requires [`FF_KANIKO_LAYER_HINT_FOREIGN_ARCH`](feature-flags.md#flag-ff_kaniko_layer_hint_foreign_arch). It inspects executable regular files added to newly snapshotted layers, not base images or cached layers. It identifies ELF architectures from the first 20 bytes, but does not distinguish CPU variants or inspect scripts and other executable formats.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).

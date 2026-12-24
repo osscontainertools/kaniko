@@ -104,6 +104,8 @@ type stageBuilder struct {
 	cf              *v1.ConfigFile
 	baseImageDigest string
 	platformKey     string
+	platformArch    string
+	platformOS      string
 	cmds            []commands.DockerCommand
 	lines           []int // source line per command, aligned with cmds
 	args            *dockerfile.BuildArgs
@@ -254,12 +256,16 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 		return nil, err
 	}
 	platformKey := runtime.GOOS + "/" + runtime.GOARCH
+	platformArch := runtime.GOARCH
+	platformOS := runtime.GOOS
 	if stage.Platform != "" {
 		parsed, err := v1.ParsePlatform(stage.Platform)
 		if err != nil {
 			return nil, fmt.Errorf("invalid platform %q: %w", stage.Platform, err)
 		}
 		platformKey = parsed.String()
+		platformArch = parsed.Architecture
+		platformOS = parsed.OS
 	}
 	s := &stageBuilder{
 		index:           stage.Index,
@@ -269,6 +275,8 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 		cf:              imageConfig,
 		baseImageDigest: digest.String(),
 		platformKey:     platformKey,
+		platformArch:    platformArch,
+		platformOS:      platformOS,
 		args:            args.Clone(),
 		push:            stage.Push,
 		saveStage:       stage.SaveStage,
@@ -1060,6 +1068,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from, s.args.ReplacementEnvs(s.cf.Config.Env), s.cf.Config.WorkingDir)
+			if config.FF.LayerHints && config.FF.LayerHintForeignArch && s.platformOS == "linux" {
+				snapshot.ReportForeignArch(added, source, from, s.platformArch)
+			}
 			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage || source == snapshot.SourceRemoteAdd) {
 				snapshot.ReportUnchanged(snapshotter.Unchanged(added), source, from)
 			}
