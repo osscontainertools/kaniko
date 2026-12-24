@@ -79,7 +79,6 @@ type KanikoOptions struct {
 	TarPathDeprecated            string
 	KanikoDir                    string
 	Target                       []string
-	TargetOrLast                 bool // a Target that names no stage is the last stage
 	CacheRepo                    string
 	CacheFrom                    []string
 	CacheTo                      []string
@@ -237,7 +236,6 @@ type WarmerOptions struct {
 	DockerfilePath string
 	BuildArgs      multiArg
 	Target         []string
-	TargetOrLast   bool // a Target that names no stage is the last stage
 	Dryrun         bool
 	RequireDigest  bool
 	AddCache       bool

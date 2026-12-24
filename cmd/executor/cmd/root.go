@@ -235,7 +235,6 @@ func runBuild(opts *config.KanikoOptions) error {
 func ApplyTarget(opts *config.KanikoOptions, target bake.ResolvedTarget) error {
 	if target.Stage != "" {
 		opts.Target = []string{target.Stage}
-		opts.TargetOrLast = target.StageDefaulted
 	}
 	opts.Destinations = target.Destination
 	if target.Context != "" {
@@ -410,7 +409,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		switch {
 		case target.ID == "":
-		case target.StageDefaulted:
+		case target.Stage == "":
 			logrus.Infof("Building target %q", target.ID)
 		default:
 			logrus.Infof("Building target %q [stage: %q]", target.ID, target.Stage)

@@ -162,9 +162,8 @@ func WarmTargets(opts *config.WarmerOptions, targets []bake.ResolvedTarget) erro
 	for _, t := range targets {
 		topts := *opts
 		topts.BuildArgs = t.BuildArgs()
-		if config.FF.WarmerExecutorParity {
+		if config.FF.WarmerExecutorParity && t.Stage != "" {
 			topts.Target = []string{t.Stage}
-			topts.TargetOrLast = t.StageDefaulted
 		}
 		remote := strings.Contains(t.Context, "://")
 		switch {

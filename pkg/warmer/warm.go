@@ -399,7 +399,6 @@ func DockerfileImages(opts *config.WarmerOptions) ([]WarmImage, []addcache.Sourc
 		BuildArgs:       opts.BuildArgs,
 		RequireDigest:   opts.RequireDigest,
 		Target:          opts.Target,
-		TargetOrLast:    opts.TargetOrLast,
 		WarmerMode:      true,
 	}
 	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(kanikoOpts, stages, metaArgs)

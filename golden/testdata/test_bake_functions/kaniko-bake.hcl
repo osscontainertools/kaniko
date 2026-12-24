@@ -7,6 +7,7 @@ variable "SLUG" {
 }
 
 target "app" {
+  target      = "app"
   destination = [format("registry.example.com/app:%s", SLUG)]
   build_arg = {
     BRANCH   = trimprefix(BRANCH, "Feature/")

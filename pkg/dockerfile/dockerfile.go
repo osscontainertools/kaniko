@@ -255,7 +255,7 @@ func extractValFromQuotes(val string) (string, error) {
 }
 
 // targetStage returns the indexes of the target stages kaniko is trying to build
-func targetStages(stages []instructions.Stage, targets []string, orLast bool) ([]int, error) {
+func targetStages(stages []instructions.Stage, targets []string) ([]int, error) {
 	if len(targets) == 0 {
 		return []int{len(stages) - 1}, nil
 	}
@@ -269,10 +269,7 @@ func targetStages(stages []instructions.Stage, targets []string, orLast bool) ([
 				break
 			}
 		}
-		switch {
-		case !found && orLast:
-			result = append(result, len(stages)-1)
-		case !found:
+		if !found {
 			return nil, fmt.Errorf("%q is not a valid target build stage", target)
 		}
 	}
@@ -373,7 +370,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	if !config.FF.AddChecksum && opts.RequireAddChecksum {
 		return nil, nil, errors.New("--require-add-checksum cannot be used with FF_KANIKO_ADD_CHECKSUM=false, checksums would not be verified")
 	}
-	targetStages, err := targetStages(stages, opts.Target, opts.TargetOrLast)
+	targetStages, err := targetStages(stages, opts.Target)
 	if err != nil {
 		return nil, nil, fmt.Errorf("error finding target stage: %w", err)
 	}

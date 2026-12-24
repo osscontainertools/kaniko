@@ -1,9 +1,9 @@
 {
   "target": {
-    "release": {
-      "target": "release",
+    "app": {
+      "target": "app",
       "destination": [
-        "registry.example.com/release:latest"
+        "registry.example.com/app:latest"
       ]
     }
   }

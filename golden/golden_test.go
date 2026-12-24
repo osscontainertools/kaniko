@@ -210,6 +210,7 @@ var update bool
 
 // sync with the Preview profile in docs/feature-flags.md
 var previewEnv = map[string]string{
+	"FF_KANIKO_BAKE_DEFAULT_LAST_STAGE":      "1",
 	"FF_KANIKO_CACHE_COPY_FROM":              "1",
 	"FF_KANIKO_CACHE_IMAGE_INDEX":            "1",
 	"FF_KANIKO_COPY_KEEP_DEST_OWNER":         "1",

@@ -8,10 +8,11 @@ var Tests = types.GoldenTests{
 	Tests: []types.GoldenTest{
 		{
 			Args: []string{"app"},
+			Env:  map[string]string{"FF_KANIKO_BAKE_DEFAULT_LAST_STAGE": "0"},
 			Plan: "named_stage",
 		},
 		{
-			Args: []string{"release"},
+			Args: []string{"app"},
 			Plan: "last_stage",
 		},
 	},
@@ -22,13 +23,16 @@ var WarmerTests = types.GoldenTests{
 	Tests: []types.GoldenTest{
 		{
 			Args: []string{"app"},
-			Env:  map[string]string{"FF_KANIKO_WARMER_EXECUTOR_PARITY": "1"},
+			Env: map[string]string{
+				"FF_KANIKO_BAKE_DEFAULT_LAST_STAGE": "0",
+				"FF_KANIKO_WARMER_EXECUTOR_PARITY":  "1",
+			},
 			Plan: "warm_named_stage",
 		},
 		{
-			Args: []string{"release"},
+			Args: []string{"app"},
 			Env:  map[string]string{"FF_KANIKO_WARMER_EXECUTOR_PARITY": "1"},
-			Plan: "warm_last_stage",
+			Plan: "warm_all_stages",
 		},
 	},
 }
