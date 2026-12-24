@@ -118,6 +118,7 @@ type FeatureFlags struct {
 	ShallowSubmodules              bool
 	SharedBaseCache                bool
 	SharedLayerCache               bool
+	SkipCachedSources              bool
 	SkipCachedStages               bool
 	SkipRelabelRecompress          bool
 	SkipUnreadLayerCache           bool
@@ -266,6 +267,7 @@ func InitFeatureFlags() {
 		ShallowSubmodules:              featureFlag("FF_KANIKO_SHALLOW_SUBMODULES", false),
 		SharedBaseCache:                featureFlag("FF_KANIKO_SHARED_BASE_CACHE", true),
 		SharedLayerCache:               featureFlag("FF_KANIKO_SHARED_LAYER_CACHE", false),
+		SkipCachedSources:              featureFlag("FF_KANIKO_SKIP_CACHED_SOURCES", false),
 		SkipCachedStages:               featureFlag("FF_KANIKO_SKIP_CACHED_STAGES", true),
 		SkipRelabelRecompress:          featureFlag("FF_KANIKO_SKIP_RELABEL_RECOMPRESS", true),
 		SkipUnreadLayerCache:           featureFlag("FF_KANIKO_SKIP_UNREAD_LAYER_CACHE", false),

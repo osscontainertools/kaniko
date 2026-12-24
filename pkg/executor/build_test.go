@@ -372,7 +372,7 @@ COPY --from=second /bar /bat
 			if err != nil {
 				t.Errorf("Failed to parse stages to Kaniko Stages: %s", err)
 			}
-			got, _, _, _, err := CalculateDependencies(kanikoStages, opts, util.FileContext{})
+			got, _, _, _, err := CalculateDependencies(kanikoStages, opts, util.FileContext{}, nil)
 			if err != nil {
 				t.Errorf("got error: %s,", err)
 			}
@@ -658,6 +658,42 @@ func Test_stageBuilder_optimize(t *testing.T) {
 			}
 		})
 	}
+}
+
+func Test_stageBuilder_optimize_mountHitSurvivesSquash(t *testing.T) {
+	old := config.FF.RunCrossStageBindMount
+	t.Cleanup(func() { config.FF.RunCrossStageBindMount = old })
+	config.FF.RunCrossStageBindMount = true
+
+	parsed, err := dockerfile.ParseCommands([]string{
+		"RUN echo a > /a",
+		"RUN --mount=type=bind,from=registry.example.com/tools:1,target=/tools /tools/check",
+	})
+	testutil.CheckNoError(t, err)
+	opts := &config.KanikoOptions{Cache: true, CacheRunLayers: true, CacheCopyLayers: true}
+	digests := map[string]string{"registry.example.com/tools:1": "sha256:abc"}
+	remote := &fakeLayerCache{img: empty.Image}
+	lc := newMemoizedLayerCache(remote)
+	optimize := func(key *CompositeCache, cmds []instructions.Command, hasContext bool) (string, []bool) {
+		sb := &stageBuilder{
+			args:  dockerfile.NewBuildArgs([]string{}),
+			cmds:  getCommands(util.FileContext{}, cmds, true, true),
+			lines: make([]int, len(cmds)),
+		}
+		finalKey, ci, _, err := sb.optimize(key, v1.Config{}, sb.args, opts, util.FileContext{}, lc, map[int]string{}, digests, hasContext)
+		testutil.CheckNoError(t, err)
+		return finalKey, ci.cacheHits
+	}
+
+	baseKey, hits := optimize(NewCompositeCache("base"), parsed[:1], false)
+	testutil.CheckDeepEqual(t, []bool{false}, hits)
+	remote.retrieve = true
+	_, hits = optimize(ResumeCompositeCache(baseKey), parsed[1:], false)
+	testutil.CheckDeepEqual(t, []bool{true}, hits)
+
+	remote.retrieve = false
+	_, hits = optimize(NewCompositeCache("base"), parsed, true)
+	testutil.CheckDeepEqual(t, []bool{false, true}, hits)
 }
 
 type stageContext struct {

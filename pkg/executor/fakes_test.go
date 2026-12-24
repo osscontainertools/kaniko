@@ -26,8 +26,10 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/osscontainertools/kaniko/pkg/commands"
+	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
 	"github.com/osscontainertools/kaniko/pkg/snapshot"
+	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
 var _ commands.Cached = MockCachedDockerCommand{}
@@ -201,19 +203,23 @@ type fakeLayerCache struct {
 
 func (f *fakeLayerCache) RetrieveLayer(key string) (v1.Image, error) {
 	f.receivedKeys = append(f.receivedKeys, key)
+	img := f.img
+	if img != nil && config.FF.ParallelGunzip {
+		img = util.WithGzipReader(img, util.NewParallelGzipReader)
+	}
 
 	if len(f.keySequence) > 0 {
 		if f.keySequence[0] == key {
 			f.keySequence = f.keySequence[1:]
-			return f.img, nil
+			return img, nil
 		}
-		return f.img, errors.New("could not find layer")
+		return img, errors.New("could not find layer")
 	}
 
 	if !f.retrieve {
 		return nil, errors.New("could not find layer")
 	}
-	return f.img, nil
+	return img, nil
 }
 
 type fakeLayer struct {
