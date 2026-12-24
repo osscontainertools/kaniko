@@ -1,0 +1,2 @@
+FROM scratch
+USER 1234:5678

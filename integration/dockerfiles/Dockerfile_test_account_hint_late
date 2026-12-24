@@ -1,0 +1,8 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS accounts
+RUN mkdir /accounts \
+    && printf 'app:x:1234:1234::/:\n' > /accounts/passwd \
+    && printf 'team:x:1234:\n' > /accounts/group
+FROM scratch
+USER app:team
+COPY --from=accounts /accounts/ /etc/

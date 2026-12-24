@@ -113,6 +113,7 @@ type stageBuilder struct {
 	layerActions    map[int]layerAction
 	push            bool
 	saveStage       bool
+	accountHints    bool
 }
 
 type layerAction int
@@ -1090,6 +1091,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			reread := false
 			switch {
 			case !config.FF.SkipUnreadLayerCache:
+				reread = true
+			case s.accountHints:
 				reread = true
 			case s.saveStage && !s.final:
 				reread = true
@@ -2451,9 +2454,13 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 		// Apply optimizations to the instructions.
 		precomputedKey := stageFinalCacheKeys[stage.Index]
-		finalCacheKey, buildCi, _, err := sb.optimize(compositeKey, sb.cf.Config, sb.args.Clone(), opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, true)
+		finalCacheKey, buildCi, plannedConfig, err := sb.optimize(compositeKey, sb.cf.Config, sb.args.Clone(), opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, true)
 		if err != nil {
 			return nil, fmt.Errorf("failed to optimize instructions: %w", err)
+		}
+		if config.FF.LayerHints && stage.Push {
+			user, group := namedAccounts(plannedConfig.User)
+			sb.accountHints = user != "" || group != ""
 		}
 		if opts.Cache && precomputedKey != "" {
 			assert.Assert("executor.build.cache-lookahead", precomputedKey == finalCacheKey, "precomputed finalCacheKey %q != built finalCacheKey %q for stage %d", precomputedKey, finalCacheKey, stage.Index)
@@ -2527,6 +2534,15 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		logrus.Debugf("Mapping stage idx %v to cachekey %v", stage.Index, finalCacheKey)
 
 		if stage.Push {
+			if config.FF.LayerHints {
+				user, group := namedAccounts(sb.cf.Config.User)
+				if user != "" || group != "" {
+					err := reportAccountHints(sourceImage, user, group)
+					if err != nil {
+						logrus.Warnf("Unable to check image user and group: %v", err)
+					}
+				}
+			}
 			created := time.Now()
 			sourceImage, err = mutate.CreatedAt(sourceImage, v1.Time{Time: created})
 			if err != nil {
