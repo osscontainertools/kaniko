@@ -1,0 +1,10 @@
+FROM debian:13.7 AS glibc
+FROM alpine:3.23
+RUN rm /lib/ld-musl-*.so.1
+COPY --from=alpine:3.23 /bin/busybox /app/musl
+COPY --from=alpine:3.23 /lib/ld-musl-*.so.1 /lib/
+COPY --from=glibc /bin/echo /app/missing
+COPY --from=glibc /bin/echo /app/removed
+COPY --from=glibc /bin/echo /app/nonexecutable
+RUN rm /app/removed && chmod 644 /app/nonexecutable \
+    && printf '\177ELF' > /app/truncated && chmod +x /app/truncated

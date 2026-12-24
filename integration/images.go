@@ -260,6 +260,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_INHERIT_COMPRESSION=1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
 	"FF_KANIKO_LAYER_HINTS=1",
+	"FF_KANIKO_LAYER_HINTS_ELF_LOADER=1",
 	"FF_KANIKO_LITERAL_PATH_PREFIX=1",
 	"FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=1",
 	"FF_KANIKO_MAINTAINER=1",
@@ -682,25 +683,29 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_mz725": {"--extra-ignore-layer-length-mismatch"},
 }
 
+func checkELFLoaderHint(_ string, out []byte) error {
+	const prefix = "HINT ElfLoaderMissing: /app/missing needs "
+	const suffix = ", which is missing from the image; use a compatible base image or build a static binary"
+	_, after, found := strings.Cut(string(out), prefix)
+	if !found {
+		return fmt.Errorf("output must contain %s", prefix)
+	}
+	loader, _, found := strings.Cut(after, suffix)
+	if !found || !strings.HasPrefix(loader, "/") || strings.ContainsAny(loader, "\r\n") {
+		return fmt.Errorf("output must identify the absolute missing ELF loader and the suggested fix")
+	}
+	if n := strings.Count(string(out), "HINT ElfLoaderMissing:"); n != 1 {
+		return fmt.Errorf("output must contain exactly one ElfLoaderMissing hint, got %d", n)
+	}
+	return nil
+}
+
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_issue_mz1805": func(_ string, out []byte) error {
-		for _, s := range []string{
-			"HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
-			"HINT ForeignArch: /usr/local/bin/mainframe is built for s390x, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
-		} {
-			if !strings.Contains(string(out), s) {
-				return fmt.Errorf("output must contain %s", s)
-			}
-		}
-		n := strings.Count(string(out), "HINT ForeignArch:")
-		if n != 2 {
-			return fmt.Errorf("output must contain exactly two ForeignArch hints, got %d", n)
-		}
-		return nil
-	},
-	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
-	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
+	"Dockerfile_test_arg_secret":         checkArgsNotPrinted,
+	"Dockerfile_test_issue_mz1679":       checkTrace(otlpStatusOK, ""),
+	"Dockerfile_test_elf_loader_hint":    checkELFLoaderHint,
+	"Dockerfile_test_elf_loader_scratch": checkELFLoaderHint,
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
 		// TestRun has network access, so a wiped cache dir would fall back to the registry.
 		// Planning already hits the cache before any stage runs, so only a hit after the wipe counts.

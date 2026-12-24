@@ -1,0 +1,4 @@
+FROM debian:13.7 AS glibc
+FROM scratch
+COPY --from=glibc /bin/echo /app/missing
+COPY --from=busybox:1.37.0-uclibc /bin/busybox /app/static
