@@ -184,6 +184,9 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
+	"Dockerfile_test_image_path_hints":       {"FF_KANIKO_LAYER_HINT_IMAGE_PATHS=1"},
+	"Dockerfile_test_image_path_hints_cache": {"FF_KANIKO_LAYER_HINT_IMAGE_PATHS=1"},
+
 	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
 	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
 	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
@@ -679,6 +682,36 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_image_path_hints": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT DanglingSymlink: /opt/venv/bin/python points to /missing/python3",
+			"HINT DanglingSymlink: /opt/venv/bin/alias points to python",
+			"HINT BrokenShebang: /opt/venv/bin/pip names interpreter /build/venv/bin/python",
+			"HINT BrokenShebang: /opt/venv/bin/tool names interpreter /opt/venv/bin/python",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		for _, s := range []string{"HINT DanglingSymlink:", "HINT BrokenShebang:"} {
+			n := strings.Count(string(out), s)
+			if n != 2 {
+				return fmt.Errorf("output must contain exactly two %s, got %d", s, n)
+			}
+		}
+		return nil
+	},
+	"Dockerfile_test_image_path_hints_cache": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT DanglingSymlink: /venv/bin/python points to /missing/python",
+			"HINT BrokenShebang: /venv/bin/tool names interpreter /old/venv/bin/python",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		return nil
+	},
 	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
 	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
@@ -848,6 +881,14 @@ var outputChecks = map[string]func(string, []byte) error{
 }
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_image_path_hints_cache": func(_ string, out []byte) error {
+		for _, s := range []string{"Found cached layer", "Skipping unpacking as no commands require it."} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		return nil
+	},
 	"Dockerfile_test_cache_shared_base": func(_ string, out []byte) error {
 		if !strings.Contains(string(out), "Eliminating stage") {
 			return fmt.Errorf("output must contain Eliminating stage")
@@ -1174,6 +1215,8 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 	d := DockerFileBuilder{}
 	d.DockerfilesToIgnore = map[string]struct{}{}
 	d.TestCacheDockerfiles = map[string]struct{}{
+		"Dockerfile_test_image_path_hints_cache": {},
+
 		"Dockerfile_test_cache":              {},
 		"Dockerfile_test_cache_install":      {},
 		"Dockerfile_test_cache_perm":         {},

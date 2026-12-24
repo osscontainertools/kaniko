@@ -38,6 +38,7 @@ FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_IGNORE_CACHE_DIR=true
 FF_KANIKO_INHERIT_COMPRESSION=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
+FF_KANIKO_LAYER_HINT_IMAGE_PATHS=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
@@ -444,6 +445,13 @@ Becomes default in `v1.30.0`.
 
 With `--cache`, kaniko writes the build's output files for every pushed cache layer, not only for the final image.
 Set this flag to `true` to write them for the final image only.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_LAYER_HINT_IMAGE_PATHS`
+
+By default, layer hints do not check whether paths in the final image resolve.
+Set this flag to `true` to report dangling symlinks and missing script interpreters in the final image.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

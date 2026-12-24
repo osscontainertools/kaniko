@@ -1,0 +1,26 @@
+FROM busybox:1.38.0 AS build
+RUN mkdir -p /build/venv/bin \
+    && ln -s /missing/python3 /build/venv/bin/python \
+    && printf '#!/build/venv/bin/python\n' > /build/venv/bin/pip \
+    && printf '#!/bin/sh\n' > /build/venv/bin/good \
+    && printf '#!/opt/venv/bin/python -u\n' > /build/venv/bin/tool \
+    && printf '#!/usr/bin/env python\n' > /build/venv/bin/env-script \
+    && printf '#!/bin/sh\n' > /build/venv/bin/removed \
+    && printf '#!/missing/not-executable\n' > /build/venv/bin/data \
+    && chmod +x /build/venv/bin/pip /build/venv/bin/good /build/venv/bin/tool /build/venv/bin/env-script /build/venv/bin/removed \
+    && ln -s python /build/venv/bin/alias \
+    && ln -s ../bin/good /build/venv/bin/relative \
+    && ln -s /missing/temporary /build/venv/bin/repaired \
+    && ln -s /proc/self/fd /build/venv/bin/runtime \
+    && ln -s /var/run/service.sock /build/venv/bin/socket
+
+FROM debian:13.7 AS assembled
+COPY --from=build /build/venv/ /opt/venv/
+RUN rm /opt/venv/bin/removed /opt/venv/bin/repaired \
+    && ln -s /bin/sh /opt/venv/bin/repaired \
+    && printf '#!/missing/removed\n' > /opt/venv/bin/removed \
+    && chmod +x /opt/venv/bin/removed
+RUN rm /opt/venv/bin/removed
+
+FROM assembled
+LABEL image-path-hints=test

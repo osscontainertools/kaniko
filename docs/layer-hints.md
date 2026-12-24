@@ -31,4 +31,13 @@ HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had 
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
 
-With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).
+With [`FF_KANIKO_LAYER_HINT_IMAGE_PATHS`](feature-flags.md#flag-ff_kaniko_layer_hint_image_paths), kaniko also checks the completed final image, including its base and cached layers:
+
+| Hint | Reported when |
+| --- | --- |
+| `DanglingSymlink` | a symlink points to a missing path, such as a copied virtual environment's `bin/python` pointing to an interpreter absent from the final image |
+| `BrokenShebang` | an executable script names a missing absolute interpreter in its `#!` line, such as a virtual environment script still pointing to its old location |
+
+These checks do not resolve commands passed to `/usr/bin/env` or paths under `/dev`, `/proc`, `/sys`, or `/run`, which can be supplied at runtime. The image extractor skips relative links that traverse above the image root, so those links are not checked and references to them may be reported as missing. Scanning the image reads its layers and can add build time. Like other hints, they can be disabled with `KANIKO_IGNORE_HINTS`, or all hints with `FF_KANIKO_LAYER_HINTS=false`.
+
+With telemetry on, each hint is a `kaniko.hint` event on the command or stage span, see [Telemetry attributes](telemetry.md).

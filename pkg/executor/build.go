@@ -1091,6 +1091,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			switch {
 			case !config.FF.SkipUnreadLayerCache:
 				reread = true
+			case s.final && config.FF.LayerHints && config.FF.LayerHintImagePaths:
+				reread = true
 			case s.saveStage && !s.final:
 				reread = true
 			case s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != ""):
@@ -2523,6 +2525,13 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			return nil, err
 		}
 
+		if stage.Final && config.FF.LayerHints && config.FF.LayerHintImagePaths {
+			err := hint.ReportImagePaths(sourceImage)
+			if err != nil {
+				logrus.Warnf("Checking final image paths for hints: %v", err)
+			}
+		}
+
 		stageFinalCacheKeys[stage.Index] = finalCacheKey
 		logrus.Debugf("Mapping stage idx %v to cachekey %v", stage.Index, finalCacheKey)
 
@@ -3016,6 +3025,9 @@ func sharedRemoteImages(stages []config.KanikoStage, plannedUnpack map[int]bool,
 			pushRereads = rereads
 		}
 		if (s.SaveStage && !s.Final) || pushRereads {
+			reads[s.BaseImageDigest]++
+		}
+		if s.Final && config.FF.LayerHints && config.FF.LayerHintImagePaths {
 			reads[s.BaseImageDigest]++
 		}
 	}

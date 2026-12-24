@@ -40,6 +40,8 @@ const (
 	EnvSecret               Rule = "EnvSecret"
 	EnvBuildOnly            Rule = "EnvBuildOnly"
 	ArgSecret               Rule = "ArgSecret"
+	DanglingSymlink         Rule = "DanglingSymlink"
+	BrokenShebang           Rule = "BrokenShebang"
 )
 
 var ignoredHints map[Rule]struct{}
