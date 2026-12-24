@@ -787,7 +787,8 @@ func applyContextSubPath(opts *config.KanikoOptions) error {
 		}
 	}
 	opts.SrcContext = filepath.Join(opts.SrcContext, opts.ContextSubPath)
-	if _, err := os.Stat(opts.SrcContext); os.IsNotExist(err) {
+	// Without the flag only a missing directory is reported, as before.
+	if _, err := os.Stat(opts.SrcContext); err != nil && (os.IsNotExist(err) || config.FF.LocalContextSubPath) {
 		return err
 	}
 	return nil
