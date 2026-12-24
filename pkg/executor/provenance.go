@@ -41,9 +41,13 @@ func provenanceStatement(image v1.Image, opts *config.KanikoOptions, stages []co
 		return provenance.Statement{}, err
 	}
 	pushPlatform := opts.CustomPlatform
+	target := opts.Target
 	for _, s := range stages {
 		if s.Push {
 			pushPlatform = s.Platform
+			if opts.TargetOrLast && !strings.EqualFold(s.Name, opts.Target[0]) {
+				target = nil
+			}
 		}
 	}
 	subject := []provenance.ResourceDescriptor{}
@@ -149,7 +153,7 @@ func provenanceStatement(image v1.Image, opts *config.KanikoOptions, stages []co
 				ExternalParameters: provenance.ExternalParameters{
 					Context:    src.URL,
 					Dockerfile: dockerfile,
-					Target:     opts.Target,
+					Target:     target,
 					Platform:   opts.CustomPlatform,
 				},
 				InternalParameters: provenance.InternalParameters{

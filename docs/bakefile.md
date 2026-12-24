@@ -26,7 +26,7 @@ target "tools" {
 
 `target "<name>"` declares one image. The name is what you pass on the command line and what `--set` refers to.
 
-`target` inside the block is the Dockerfile stage to build. It defaults to the target's own name, so both blocks above could omit it.
+`target` inside the block is the Dockerfile stage to build. Without it, the stage with the target's own name is built, or the last stage if there is none, so both blocks above could omit it.
 
 `destination` is a list of references to push the image to. These are the same values [`--destination`](cli.md#flag---destination) takes.
 
@@ -118,7 +118,7 @@ target "app" {
 }
 ```
 
-`matrix` builds one instance of the target for every combination of its lists. Each key is a variable in the instance. `name` gives each instance its own name, which `--set` and `--print` use. An instance name must not be the label of another block. An instance builds the stage named after the block unless it sets `target`.
+`matrix` builds one instance of the target for every combination of its lists. Each key is a variable in the instance. `name` gives each instance its own name, which `--set` and `--print` use. An instance name must not be the label of another block. An instance that does not set `target` builds the stage named after the block, or the last stage if there is none.
 
 Naming the block builds all its instances, naming an instance builds only that one:
 

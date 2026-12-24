@@ -1,0 +1,10 @@
+{
+  "target": {
+    "release": {
+      "target": "release",
+      "destination": [
+        "registry.example.com/release:latest"
+      ]
+    }
+  }
+}

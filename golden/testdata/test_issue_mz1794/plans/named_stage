@@ -1,0 +1,7 @@
+FROM busybox:1.36 AS app
+  FETCH busybox:1.36
+  UNPACK busybox:1.36
+RUN echo app
+PUSH [registry.example.com/app:latest]
+  UPLOAD sha256:034d6572bf287fa79604fee9be062f0683809ae3a3685bc7b0e17bd1c48c50e8
+  UPLOAD RUN echo app

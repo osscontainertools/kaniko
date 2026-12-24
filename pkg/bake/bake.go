@@ -49,6 +49,8 @@ type Target struct {
 	BuildArg       map[string]string `hcl:"build_arg,optional"`
 	// The label of the block, which differs from Name for a matrix instance.
 	Block string
+	// The block sets no target, so Target is its label and may not name a stage.
+	TargetDefaulted bool
 }
 
 type Variable struct {
@@ -68,6 +70,7 @@ type ResolvedTarget struct {
 	ContextSubPath string            `json:"context_sub_path,omitempty"`
 	Dockerfile     string            `json:"dockerfile,omitempty"`
 	Stage          string            `json:"target,omitempty"`
+	StageDefaulted bool              `json:"-"`
 	Destination    []string          `json:"destination,omitempty"`
 	CacheFrom      []string          `json:"cache_from,omitempty"`
 	CacheTo        []string          `json:"cache_to,omitempty"`
@@ -176,6 +179,7 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 			t.Block = label
 			if t.Target == "" {
 				t.Target = label
+				t.TargetDefaulted = true
 			}
 			if named {
 				diags = gohcl.DecodeExpression(name.Expr, instance, &t.Name)
@@ -581,6 +585,7 @@ func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
 			ContextSubPath: t.ContextSubPath,
 			Dockerfile:     t.Dockerfile,
 			Stage:          t.Target,
+			StageDefaulted: t.TargetDefaulted,
 			Destination:    t.Destination,
 			CacheFrom:      t.CacheFrom,
 			CacheTo:        t.CacheTo,
