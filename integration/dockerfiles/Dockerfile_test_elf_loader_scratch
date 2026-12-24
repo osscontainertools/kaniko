@@ -1,3 +1,6 @@
+# ElfLoaderMissing: a glibc binary in scratch needs its missing loader.
+# main@d3e8f2796 reports no missing ELF loader hint.
+# /app/missing is dynamically linked, while /app/static needs no loader.
 FROM debian:13.7 AS glibc
 FROM scratch
 COPY --from=glibc /bin/echo /app/missing

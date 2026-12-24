@@ -803,10 +803,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	// stop on the way out too: an unended span is never exported
 	defer func() { endCmd(retErr) }()
 	for index, command := range s.cmds {
-		endCmd(nil)
 		if command == nil {
 			continue
 		}
+		endCmd(nil)
 
 		copyCmd, isCopy := commands.CastAbstractCopyCommand(command)
 		if isCopy && copyCmd.From() != "" {

@@ -76,7 +76,12 @@ func elfInterpreter(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
+	defer func() {
+		err := f.Close()
+		if err != nil {
+			logrus.Debugf("Closing %s after checking for ELF loader hints: %v", path, err)
+		}
+	}()
 	var magic [4]byte
 	_, err = io.ReadFull(f, magic[:])
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
