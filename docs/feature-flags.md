@@ -140,9 +140,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_BAKE_DEFAULT_LAST_STAGE`
 
-A bakefile target that does not set `target` builds the stage named after the block, and fails if there is no such stage.
-Set this flag to `true` to build the last stage of the Dockerfile instead, as `executor` does without `--target`.
-Set `target` explicitly on targets that should keep building an earlier stage.
+A bakefile target without `target` builds the stage named after the block, and fails if there is none.
+Set this flag to `true` to build the last stage instead.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
