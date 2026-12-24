@@ -1,0 +1,5 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS base
+USER root:missinggroup
+FROM base
+LABEL account-hint=inherited
