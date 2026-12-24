@@ -53,6 +53,20 @@ var bakeOutputChecks = map[string]func(string, []byte) error{
 	"test_issue_mz1679": checkTrace(otlpStatusError, "missing.txt"),
 }
 
+var bakeAdditionalKanikoFlags = map[string][]string{
+	"test_bake_share_cache_mounts": {"--share-cache-mounts"},
+}
+
+var bakeExtraDockerRunFlags = map[string][]string{
+	"test_bake_mounted_caches": {"--mount=type=tmpfs,dst=/kaniko/caches"},
+}
+
+var bakeSkipDocker = map[string]bool{
+	"test_bake_clean_caches":       true,
+	"test_bake_share_cache_mounts": true,
+	"test_bake_mounted_caches":     true,
+}
+
 // TestBake is a smoke test for the bake subcommand. For each folder under
 // bakefiles/ it builds the bakefile's target with kaniko and the equivalent
 // docker bake HCL with buildx, then checks the two images match. The push
@@ -103,8 +117,10 @@ func TestBake(t *testing.T) {
 			for _, env := range bakeEnvs[name] {
 				kanikoFlags = append(kanikoFlags, "-e", env)
 			}
+			kanikoFlags = append(kanikoFlags, bakeExtraDockerRunFlags[name]...)
 			// Match buildx's OCI registry output; Kaniko otherwise inherits the base image format.
 			kanikoFlags = append(kanikoFlags, executorImage, "bake", path.Join("/ctx", bakefileDir, "kaniko-bake.hcl"), "-c", "/ctx", "--image-format=oci")
+			kanikoFlags = append(kanikoFlags, bakeAdditionalKanikoFlags[name]...)
 			dockerFlags := []string{"buildx", "bake", "-f", filepath.Join(bakefileDir, "docker-bake.hcl")}
 			var dockerTargets []string
 			for _, target := range targets {
@@ -140,7 +156,7 @@ func TestBake(t *testing.T) {
 					t.Fatalf("%v\n%s", err, string(out))
 				}
 			}
-			if expectErr {
+			if expectErr || bakeSkipDocker[name] {
 				return
 			}
 

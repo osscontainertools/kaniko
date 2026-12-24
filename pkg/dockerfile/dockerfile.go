@@ -49,7 +49,11 @@ func ParseStages(dockerfilePath string, predefinedArgs, buildArgs []string) ([]i
 	var d []uint8
 	match, _ := regexp.MatchString("^https?://", dockerfilePath)
 	if match {
-		resp, e := http.Get(dockerfilePath) //nolint:noctx
+		client := http.DefaultClient
+		if config.FF.BlockLocalFetch {
+			client = util.SafeHTTPClient()
+		}
+		resp, e := client.Get(dockerfilePath) //nolint:noctx
 		if e != nil {
 			return nil, nil, e
 		}

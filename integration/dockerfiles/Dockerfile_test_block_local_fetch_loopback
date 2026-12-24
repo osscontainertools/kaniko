@@ -1,0 +1,6 @@
+# mz1774: remote ADD fetches loopback addresses.
+# Affects v1.29.3 and earlier.
+# DownloadFileToDest uses http.DefaultClient without checking the resolved IP.
+# Remote ADD to 127.0.0.1 must be refused by default.
+FROM scratch
+ADD http://127.0.0.1:5000/v2/ /out

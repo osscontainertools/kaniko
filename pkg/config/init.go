@@ -85,13 +85,6 @@ var KanikoSwapDir = KanikoDir + "/swap/"
 // DockerConfigDir is a where registry credentials are stored
 var DockerConfigDir = KanikoDir + "/.docker/"
 
-// KanikoSecretsDir is a where user defined secrets are stored
-// KanikoSecretsBeforeDir is where secrets are staged before moveKanikoDir runs
-var (
-	KanikoSecretsBeforeDir = KanikoExeDir + "/secrets/"
-	KanikoSecretsDir       = KanikoDir + "/secrets/"
-)
-
 var TiniExec = KanikoDir + "/tini"
 
 var MountInfoPath string
@@ -130,8 +123,8 @@ func safeRemove(target string) error {
 	return os.RemoveAll(target)
 }
 
-// CleanupBuild removes what a single build leaves behind. Secrets and the unpacked build
-// context are resolved once per process and survive, which is why this is not all of Cleanup.
+// CleanupBuild removes what a single build leaves behind. The unpacked build
+// context is resolved once per process and survives, which is why this is not all of Cleanup.
 func CleanupBuild() error {
 	err := safeRemove(KanikoIntermediateStagesDir)
 	if err != nil {
@@ -142,6 +135,10 @@ func CleanupBuild() error {
 		return err
 	}
 	return safeRemove(KanikoLayersDir)
+}
+
+func CleanupCaches() error {
+	return safeRemove(KanikoCacheDir)
 }
 
 func CleanupBuildContext() error {
@@ -158,10 +155,6 @@ func Cleanup() error {
 		return err
 	}
 	err = safeRemove(BuildContextDir)
-	if err != nil {
-		return err
-	}
-	err = safeRemove(KanikoSecretsDir)
 	if err != nil {
 		return err
 	}

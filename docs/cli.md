@@ -392,6 +392,10 @@ Set this flag as `--secret id=MY_SECRET[,src=/file][,env=VAR][,type=file|env]` t
 > [!IMPORTANT]
 > The secret is **not stored securely** during the build and may be recoverable by other `RUN` steps even without explicitly mounting it. It should therefore not be considered confidential within the context of the build. The secret is never added to the image and never pushed.
 
+## Flag `--share-cache-mounts`
+
+Available on `executor bake`. By default, `/kaniko/caches` is cleaned between targets unless `/kaniko/caches` or any subdirectory beneath it is a mount point, which prevents cleanup of the entire `/kaniko/caches` tree between targets. Set `--share-cache-mounts` to keep `RUN --mount=type=cache` directories across targets in the same bake invocation.
+
 ## Flag `--single-snapshot`
 
 This flag takes a single snapshot of the filesystem at the end of the build, so

@@ -38,6 +38,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/assert"
 	"github.com/osscontainertools/kaniko/pkg/cache"
 	"github.com/osscontainertools/kaniko/pkg/config"
@@ -599,6 +600,9 @@ const cachePointerLabel = "kaniko.cache.pointer-target"
 // the content-addressed contentKey. On a subsequent build, resolving the pointer via
 // resolveCachePointer gives the contentKey so the cache chain can be continued correctly.
 func pushCachePointer(opts *config.KanikoOptions, inferredKey, contentKey string, parent trace.Span) error {
+	if digest.SHA256.Validate(contentKey) != nil {
+		return errors.New("refusing to push cache pointer with non-hashed key")
+	}
 	t := timing.StartChild(parent, "Pushing cache pointer")
 	defer t.End()
 	cf := &v1.ConfigFile{}
@@ -640,7 +644,10 @@ func resolveCachePointer(img v1.Image) (string, bool) {
 		return "", false
 	}
 	target, ok := cf.Config.Labels[cachePointerLabel]
-	return target, ok
+	if !ok || digest.SHA256.Validate(target) != nil {
+		return "", false
+	}
+	return target, true
 }
 
 // setDummyDestinations sets the dummy destinations required to generate new

@@ -870,6 +870,42 @@ func DetectFilesystemIgnoreList(path string) error {
 	return nil
 }
 
+// IsMounted reports whether target or any path below it is a mount point in config.MountInfoPath.
+func IsMounted(target string) (bool, error) {
+	f, err := FSys.Open(config.MountInfoPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("opening %s: %w", config.MountInfoPath, err)
+	}
+	defer f.Close()
+
+	cleanTarget := filepath.Clean(target)
+	resolvedTarget, err := filepath.EvalSymlinks(cleanTarget)
+	if err != nil {
+		resolvedTarget = cleanTarget
+	}
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		fields := strings.Split(scanner.Text(), " ")
+		if len(fields) < 5 {
+			continue
+		}
+		mp := filepath.Clean(unescapeMountinfoField(fields[4]))
+		if mp == cleanTarget || strings.HasPrefix(mp, cleanTarget+"/") ||
+			mp == resolvedTarget || strings.HasPrefix(mp, resolvedTarget+"/") {
+			return true, nil
+		}
+	}
+	err = scanner.Err()
+	if err != nil {
+		return false, fmt.Errorf("reading %s: %w", config.MountInfoPath, err)
+	}
+	return false, nil
+}
+
 // RelativeFiles returns a list of all files at the filepath relative to root
 func RelativeFiles(fp string, root string) ([]string, error) {
 	var files []string
@@ -1001,7 +1037,11 @@ func RemoveVolumePathFromIgnoreList(path string) {
 //     - destination will have permissions of 0600 by default if not specified with chmod
 //     - If remote file has HTTP Last-Modified header, we set the mtime of the file to that timestamp
 func DownloadFileToDest(rawurl, dest string, owner *Owner, chmod fs.FileMode, checksum digest.Digest, dirChmod ...fs.FileMode) error {
-	resp, err := http.Get(rawurl) //nolint:noctx
+	client := http.DefaultClient
+	if config.FF.BlockLocalFetch {
+		client = SafeHTTPClient()
+	}
+	resp, err := client.Get(rawurl) //nolint:noctx
 	if err != nil {
 		return err
 	}

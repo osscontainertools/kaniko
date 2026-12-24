@@ -506,7 +506,7 @@ func redirectCacheKey(inferredKey CompositeCache, layerCache cache.LayerCache) (
 	ptrImg, err := layerCache.RetrieveLayer(inferredCk)
 	if err != nil {
 		logrus.Debugf("Failed to retrieve pointer: %s", err)
-		logrus.Debugf("Key missing was: %s", inferredKey.Key())
+		logrus.Debugf("Key missing was: %s", inferredCk)
 		return nil, nil
 	}
 	rawKey, ok := resolveCachePointer(ptrImg)
@@ -581,7 +581,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 				continue // RUN is never MetadataOnly, safe to skip
 			}
 			seed.AddKey(mountKeys...)
-			if crossStageCopy && config.FF.InferCrossStageCacheKey && opts.CacheCopyLayers && opts.CacheRunLayers {
+			if crossStageCopy && config.FF.InferCrossStageCacheKey && config.FF.RollingCacheKey && opts.CacheCopyLayers && opts.CacheRunLayers {
 				inferredKey, err := populateCompositeKey(command, nil, seed.Clone(), args, cfg.Env, fileContext, stageFinalCacheKeys, externalImageDigests)
 				if err == nil {
 					inferredCK, err := inferredKey.Hash()
@@ -652,7 +652,6 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 				return "", ci, v1.Config{}, err
 			}
 
-			logrus.Debugf("Optimize: composite key for command %v %v", command.String(), compositeKey)
 			finalCacheKey, err = compositeKey.Hash()
 			if err != nil {
 				return "", ci, v1.Config{}, fmt.Errorf("failed to hash composite key: %w", err)
@@ -669,7 +668,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 				if err != nil {
 					logrus.Debugf("Failed to retrieve layer: %s", err)
 					logrus.Infof("No cached layer found for cmd %s", command.String())
-					logrus.Debugf("Key missing was: %s", layerKey.Key())
+					logrus.Debugf("Key missing was: %s", ck)
 					sawCacheMiss = true
 					// FF_KANIKO_CACHE_PROBE_AFTER_MISS: when set, a regular cache miss no
 					// longer disables lookups for the remaining layers in the stage. Cached
@@ -872,7 +871,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			// WorkingDir and User pick the destination and the ownership
 			seed = *NewCompositeCache(s.cf.Config.WorkingDir, s.cf.Config.User)
 		}
-		if opts.Cache && config.FF.InferCrossStageCacheKey && opts.CacheCopyLayers && opts.CacheRunLayers {
+		if opts.Cache && config.FF.InferCrossStageCacheKey && config.FF.RollingCacheKey && opts.CacheCopyLayers && opts.CacheRunLayers {
 			copyCmd, isCopy := commands.CastAbstractCopyCommand(command)
 			if isCopy && copyCmd.From() != "" {
 				inferredKey, err := populateCompositeKey(command, nil, seed.Clone(), s.args, s.cf.Config.Env, fileContext, stageFinalCacheKeys, externalImageDigests)
@@ -1091,7 +1090,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				}
 			}
 			if opts.Cache {
-				logrus.Debugf("Build: composite key for command %v %v", command.String(), compositeKey)
 				logrus.Debugf("Build: cache key for command %v %v", command.String(), ck)
 
 				// Push layer to cache (in parallel) now along with new config file
@@ -1116,14 +1114,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 					// subsequent optimize pass can find the content key and continue
 					// the cache chain without unpacking the source stage.
 					if inferredCacheKey != "" && inferredCacheKey != ck {
-						rawKey := layerKey.State()
-						h, err := ResumeCompositeCache(rawKey).Hash()
-						if err != nil {
-							return false, err
-						}
-						assert.Assert("executor.build.key-hash", h == ck, "rawCompositeKey hash %v does not match ck %v", h, ck)
 						cacheGroup.Go(func() error {
-							return pushPointer(opts, inferredCacheKey, rawKey, s.span)
+							return pushPointer(opts, inferredCacheKey, ck, s.span)
 						})
 					}
 				}
@@ -1896,7 +1888,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			snapshots := shouldTakeSnapshot(command.MetadataOnly(), jdx == len(s.Commands)-1, opts)
 			var key v1.Hash
 			var origin *name.Repository
-			if opts.Cache && opts.CacheCopyLayers && config.FF.InferCrossStageCacheKey && config.FF.CacheLookahead {
+			if opts.Cache && opts.CacheCopyLayers && config.FF.InferCrossStageCacheKey && config.FF.RollingCacheKey && config.FF.CacheLookahead {
 				if copyCmd, ok := c.(*instructions.CopyCommand); ok && copyCmd.From != "" {
 					ci := cacheInfo[s.Index]
 					if ck := ci.redirectKeys[jdx]; ck != "" {

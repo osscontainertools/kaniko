@@ -1,0 +1,16 @@
+FROM registry.example.com/base:latest AS builder
+  FETCH registry.example.com/base:latest
+  UNPACK registry.example.com/base:latest
+RUN echo build > /out
+  CACHE MISS: dfde4d2248efa44f456f2b198b6aeca60a791b433afb44fdf86a9f693d9b8fd9
+  UPLOAD example.com/cache:dfde4d2248efa44f456f2b198b6aeca60a791b433afb44fdf86a9f693d9b8fd9
+SAVE FILES [/out] /kaniko/deps/0
+CLEAN
+
+FROM registry.example.com/base:latest
+  FETCH registry.example.com/base:latest
+  UNPACK registry.example.com/base:latest
+COPY --from=builder /out /out
+PUSH [example.com/img:latest]
+  UPLOAD sha256:b83f361fc79e041804fea636a4cb2ff7c7ceb15c5d42c17b5ebbc04e646030ef
+  UPLOAD COPY --from=builder /out /out
