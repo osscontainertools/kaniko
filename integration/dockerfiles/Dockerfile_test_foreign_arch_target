@@ -1,0 +1,5 @@
+FROM --platform=linux/amd64 busybox:1.37.0 AS source
+FROM scratch AS output
+COPY --from=source /bin/busybox /output/tool
+FROM scratch AS auxiliary
+COPY --from=source /bin/busybox /auxiliary/tool

@@ -184,7 +184,8 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
-	"Dockerfile_test_foreign_arch_hint": {"FF_KANIKO_LAYER_HINT_FOREIGN_ARCH=1"},
+	"Dockerfile_test_foreign_arch_hint":   {"FF_KANIKO_LAYER_HINT_FOREIGN_ARCH=1"},
+	"Dockerfile_test_foreign_arch_target": {"FF_KANIKO_LAYER_HINT_FOREIGN_ARCH=1"},
 
 	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
 	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
@@ -358,6 +359,7 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_foreign_arch_hint":         {"--platform=linux/arm64"},
 	"Dockerfile_test_foreign_arch_hint_default": {"--platform=linux/arm64"},
+	"Dockerfile_test_foreign_arch_target":       {"--platform=linux/arm64", "--target=output"},
 
 	"Dockerfile_test_target":               {"--target=second"},
 	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
@@ -394,6 +396,7 @@ var executorImages = map[string]string{
 var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_foreign_arch_hint":          {"--custom-platform=linux/arm64"},
 	"Dockerfile_test_foreign_arch_hint_default":  {"--custom-platform=linux/arm64"},
+	"Dockerfile_test_foreign_arch_target":        {"--custom-platform=linux/arm64", "--target=output,auxiliary"},
 	"Dockerfile_test_issue_mz822":                {"--cache=true", "--cache-copy-layers=true"},
 	"Dockerfile_test_digest_retry":               {"--image-fs-extract-retry=2"},
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
@@ -599,6 +602,8 @@ var platformMap = map[string]v1.Platform{
 	"TestLayers/test_layer_Dockerfile_test_foreign_arch_hint":         {OS: "linux", Architecture: "arm64"},
 	"TestRun/test_Dockerfile_test_foreign_arch_hint_default":          {OS: "linux", Architecture: "arm64"},
 	"TestLayers/test_layer_Dockerfile_test_foreign_arch_hint_default": {OS: "linux", Architecture: "arm64"},
+	"TestRun/test_Dockerfile_test_foreign_arch_target":                {OS: "linux", Architecture: "arm64"},
+	"TestLayers/test_layer_Dockerfile_test_foreign_arch_target":       {OS: "linux", Architecture: "arm64"},
 
 	"TestRun/test_Dockerfile_test_cross_compile":                 {OS: "linux", Architecture: crossCompileArch},
 	"TestLayers/test_layer_Dockerfile_test_cross_compile":        {OS: "linux", Architecture: crossCompileArch},
@@ -691,6 +696,16 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_foreign_arch_target": func(_ string, out []byte) error {
+		s := "HINT ForeignArch: /output/tool is built for amd64, but the stage targets arm64, copied from stage source, use TARGETARCH or cross-compile for the target platform"
+		if !strings.Contains(string(out), s) {
+			return fmt.Errorf("output must contain %s", s)
+		}
+		if n := strings.Count(string(out), "HINT ForeignArch:"); n != 1 {
+			return fmt.Errorf("output must contain exactly one ForeignArch hint, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_foreign_arch_hint_default": func(_ string, out []byte) error {
 		if strings.Contains(string(out), "HINT ForeignArch:") {
 			return fmt.Errorf("ForeignArch must be disabled by default")
@@ -709,15 +724,8 @@ var outputChecks = map[string]func(string, []byte) error{
 				return fmt.Errorf("output must contain %s", s)
 			}
 		}
-		if runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64" {
-			foreign := "arm64"
-			if runtime.GOARCH == "arm64" {
-				foreign = "amd64"
-			}
-			s := fmt.Sprintf("HINT ForeignArch: /files/%s is built for %s, but the stage targets %s", foreign, foreign, runtime.GOARCH)
-			if !strings.Contains(string(out), s) {
-				return fmt.Errorf("output must contain %s", s)
-			}
+		if strings.Contains(string(out), "HINT ForeignArch: /files/") {
+			return fmt.Errorf("output must not report ForeignArch hints in the build stage")
 		}
 		if n := strings.Count(string(out), "HINT ForeignArch: /app/"); n != 5 {
 			return fmt.Errorf("output must contain exactly five ForeignArch hints under /app, got %d", n)

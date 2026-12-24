@@ -450,7 +450,7 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_LAYER_HINT_FOREIGN_ARCH`
 
 By default, kaniko does not inspect executable architectures for layer hints.
-Set this flag and `FF_KANIKO_LAYER_HINTS` to `true` to report executables built for a different CPU architecture than the stage.
+Set this flag and `FF_KANIKO_LAYER_HINTS` to `true` to report executables built for a different CPU architecture than the selected output stage.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
