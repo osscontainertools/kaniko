@@ -28,7 +28,11 @@ HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had 
 | `EnvSecret` | `ENV` sets a value that contains a random-looking token in a known format, such as `ghp_`, `glpat-` or `npm_` tokens, the password in a `scheme://user:password@host` URL, or a PEM private key, so the token is stored in the image config |
 | `EnvBuildOnly` | `ENV` sets a variable that only affects the build, such as `DEBIAN_FRONTEND`, `PIP_NO_CACHE_DIR` or `NPM_CONFIG_LOGLEVEL`, or a proxy variable such as `HTTP_PROXY`, which is a predefined ARG, so it is stored in the image config and set in every container run from the image |
 | `ArgSecret` | `ARG` resolves, from its default or a `--build-arg`, to a value that contains such a token. docker stores ARG values in the image history, and so does kaniko for a literal default when `--single-snapshot` makes the ARG the snapshotted command |
+| `UserUnknown` | the final image config names a user not present in the image's `/etc/passwd` |
+| `GroupUnknown` | the final image config names a group not present in the image's `/etc/group` |
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
 
-With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).
+The user and group checks run on the image being output, after all its commands have run. Numeric IDs do not require entries. These checks only inspect the image's account files; external identity services or runtime mounts may provide names that are absent from them. Checking named accounts can require reading image layers, including for metadata-only builds.
+
+With telemetry on, each hint is a `kaniko.hint` event on the command or stage span, see [Telemetry attributes](telemetry.md).

@@ -184,17 +184,19 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
-	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
-	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
-	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
-	"Dockerfile_test_issue_mz1336": {"SECRET=blubb"},
-	"Dockerfile_test_issue_mz1548": {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
-	"Dockerfile_test_issue_mz1679": {tracing.EndpointEnv + "=file:///dev/stdout"},
-	"Dockerfile_test_issue_mz334":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
-	"Dockerfile_test_issue_mz960":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
-	"Dockerfile_test_issue_mz473":  {"KANIKO_DIR=/kaniko2"},
-	"Dockerfile_test_issue_mz661":  {"KANIKO_DIR=/kaniko2"},
-	"Dockerfile_test_issue_mz1065": {"KANIKO_DIR=/tmpdir/kaniko2"},
+	"Dockerfile_test_account_hint_ignored":  {"KANIKO_IGNORE_HINTS=UserUnknown"},
+	"Dockerfile_test_account_hint_disabled": {"FF_KANIKO_LAYER_HINTS=0"},
+	"Dockerfile_test_arg_secret":            {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
+	"Dockerfile_test_issue_519":             {"DOCKER_BUILDKIT=0"},
+	"Dockerfile_test_issue_cg188":           {"SECRET=blubb"},
+	"Dockerfile_test_issue_mz1336":          {"SECRET=blubb"},
+	"Dockerfile_test_issue_mz1548":          {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
+	"Dockerfile_test_issue_mz1679":          {tracing.EndpointEnv + "=file:///dev/stdout"},
+	"Dockerfile_test_issue_mz334":           {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
+	"Dockerfile_test_issue_mz960":           {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
+	"Dockerfile_test_issue_mz473":           {"KANIKO_DIR=/kaniko2"},
+	"Dockerfile_test_issue_mz661":           {"KANIKO_DIR=/kaniko2"},
+	"Dockerfile_test_issue_mz1065":          {"KANIKO_DIR=/tmpdir/kaniko2"},
 	// mz970: layout layers carry no reference, so a stored base cannot be mounted
 	"Dockerfile_test_issue_mz1007":   {"FF_KANIKO_SHARED_BASE_CACHE=0"},
 	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
@@ -677,10 +679,30 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_mz725": {"--extra-ignore-layer-length-mismatch"},
 }
 
+const (
+	missingUserHint  = `HINT UserUnknown: user "missinguser" is not in the final /etc/passwd`
+	missingGroupHint = `HINT GroupUnknown: group "missinggroup" is not in the final /etc/group`
+)
+
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
-	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
+	"Dockerfile_test_arg_secret":                   checkArgsNotPrinted,
+	"Dockerfile_test_issue_mz1679":                 checkTrace(otlpStatusOK, ""),
+	"Dockerfile_test_account_hint_missing":         checkAccountHints(missingUserHint, missingGroupHint),
+	"Dockerfile_test_account_hint_inherited":       checkAccountHints(missingGroupHint),
+	"Dockerfile_test_account_hint_late":            checkAccountHints(),
+	"Dockerfile_test_account_hint_symlink":         checkAccountHints(),
+	"Dockerfile_test_account_hint_symlink_missing": checkAccountHints(missingUserHint, missingGroupHint),
+	"Dockerfile_test_account_hint_hardlink":        checkAccountHints(),
+	"Dockerfile_test_account_hint_numeric":         checkAccountHints(),
+	"Dockerfile_test_account_hint_mixed":           checkAccountHints(missingGroupHint),
+	"Dockerfile_test_account_hint_removed": checkAccountHints(
+		`HINT UserUnknown: user "root" is not in the final /etc/passwd`,
+		`HINT GroupUnknown: group "root" is not in the final /etc/group`,
+	),
+	"Dockerfile_test_account_hint_cache":    checkAccountHints(missingUserHint, missingGroupHint),
+	"Dockerfile_test_account_hint_ignored":  checkAccountHints(missingGroupHint),
+	"Dockerfile_test_account_hint_disabled": checkAccountHints(),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
 		// TestRun has network access, so a wiped cache dir would fall back to the registry.
 		// Planning already hits the cache before any stage runs, so only a hit after the wipe counts.
@@ -847,7 +869,29 @@ var outputChecks = map[string]func(string, []byte) error{
 	},
 }
 
+func checkAccountHints(expected ...string) func(string, []byte) error {
+	return func(_ string, out []byte) error {
+		output := string(out)
+		for _, message := range expected {
+			if !strings.Contains(output, message) {
+				return fmt.Errorf("output must contain %s", message)
+			}
+		}
+		count := strings.Count(output, "HINT UserUnknown:") + strings.Count(output, "HINT GroupUnknown:")
+		if count != len(expected) {
+			return fmt.Errorf("expected %d account hints, got %d", len(expected), count)
+		}
+		return nil
+	}
+}
+
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_account_hint_cache": func(_ string, out []byte) error {
+		if !strings.Contains(string(out), "Found cached layer") {
+			return fmt.Errorf("output must contain a cache hit")
+		}
+		return nil
+	},
 	"Dockerfile_test_cache_shared_base": func(_ string, out []byte) error {
 		if !strings.Contains(string(out), "Eliminating stage") {
 			return fmt.Errorf("output must contain Eliminating stage")
@@ -987,6 +1031,7 @@ const debian137Digest = "15a71cc87173e191d5046f9c4288db4e8954b67f92e48d958708782
 // expectedWarnings maps a Dockerfile name to a warning substring that must appear in its output.
 // Dockerfiles listed here are required to emit that warning; all others must emit no warnings.
 var expectedWarnings = map[string]string{
+	"Dockerfile_test_account_hint_disabled": "feature flags explicitly disabled, please create an issue for your use-case: FF_KANIKO_LAYER_HINTS",
 	"Dockerfile_test_issue_mz1227_mismatch": "not at the pipeline's commit",
 	// mz640: COPY to /kaniko (ignored path) must warn rather than silently skip.
 	"Dockerfile_test_issue_mz560": "Skipping copy targeting kaniko directory",
@@ -1174,6 +1219,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 	d := DockerFileBuilder{}
 	d.DockerfilesToIgnore = map[string]struct{}{}
 	d.TestCacheDockerfiles = map[string]struct{}{
+		"Dockerfile_test_account_hint_cache": {},
 		"Dockerfile_test_cache":              {},
 		"Dockerfile_test_cache_install":      {},
 		"Dockerfile_test_cache_perm":         {},

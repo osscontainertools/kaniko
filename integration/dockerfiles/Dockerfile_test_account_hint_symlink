@@ -1,0 +1,10 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+RUN mkdir -p /accounts /deep/accounts /deep/nested/another \
+    && printf 'app:x:1234:1234::/:\n' > /deep/accounts/passwd \
+    && printf 'team:x:1234:\n' > /accounts/group \
+    && rm /etc/passwd /etc/group \
+    && ln -s /deep/nested/another /redirect \
+    && ln -s ../redirect/../../accounts/passwd /etc/passwd \
+    && ln -s ../../accounts/group /etc/group
+USER app:team

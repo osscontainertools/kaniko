@@ -1,0 +1,9 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+RUN mkdir /accounts \
+    && printf 'root:x:0:0::/root:/bin/sh\n' > /accounts/passwd \
+    && printf 'root:x:0:\n' > /accounts/group \
+    && rm /etc/passwd /etc/group \
+    && ln -s ../../accounts/passwd /etc/passwd \
+    && ln -s ../../accounts/group /etc/group
+USER missinguser:missinggroup

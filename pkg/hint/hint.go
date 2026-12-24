@@ -40,6 +40,8 @@ const (
 	EnvSecret               Rule = "EnvSecret"
 	EnvBuildOnly            Rule = "EnvBuildOnly"
 	ArgSecret               Rule = "ArgSecret"
+	UserUnknown             Rule = "UserUnknown"
+	GroupUnknown            Rule = "GroupUnknown"
 )
 
 var ignoredHints map[Rule]struct{}
@@ -58,8 +60,15 @@ func init() {
 	}
 }
 
-func Report(rule Rule, format string, args ...any) {
+func Enabled(rule Rule) bool {
 	if _, ignored := ignoredHints[rule]; ignored {
+		return false
+	}
+	return true
+}
+
+func Report(rule Rule, format string, args ...any) {
+	if !Enabled(rule) {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)

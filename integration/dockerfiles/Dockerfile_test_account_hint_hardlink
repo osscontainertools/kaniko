@@ -1,0 +1,8 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+RUN mkdir /accounts \
+    && printf 'root:x:0:0::/root:/bin/sh\napp:x:1234:1234::/:\n' > /accounts/passwd \
+    && rm /etc/passwd \
+    && ln /accounts/passwd /etc/passwd
+RUN rm /accounts/passwd
+USER app
