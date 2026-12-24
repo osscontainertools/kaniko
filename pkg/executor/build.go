@@ -975,10 +975,27 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				if err != nil {
 					return false, err
 				}
+				if config.FF.ParallelGunzip {
+					img = util.WithGzipReader(img, util.NewParallelGzipReader)
+				}
 				memo.images[ci.cacheKeys[index]] = img
-				layer = stored
+				layers, err := img.Layers()
+				if err != nil {
+					return false, err
+				}
+				layer = layers[0]
 			}
 			if layer != nil && (!config.FF.ImageStages || unpacked) {
+				// a loaded layer may come from a snapshot, which is read from its uncompressed tar
+				if config.FF.ParallelGunzip && s.layerActions[index] != layerLoad {
+					inner := layer
+					ml, ok := layer.(*ggcrremote.MountableLayer)
+					if ok {
+						inner = ml.Layer
+					}
+					_, ok = inner.(*util.GzipReaderLayer)
+					assert.Assert("executor.build.parallel-gunzip", ok, "cached layer of %q lost its gzip reader", command.String())
+				}
 				logrus.Infof("Extracting cached layer to filesystem")
 				t := timing.StartCounted("Extracting cached layer")
 				extracted, whitedOut, err := util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
