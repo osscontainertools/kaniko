@@ -38,6 +38,7 @@ FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_IGNORE_CACHE_DIR=true
 FF_KANIKO_INHERIT_COMPRESSION=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
+FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
@@ -447,18 +448,18 @@ Set this flag to `true` to write them for the final image only.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
-## Flag `FF_KANIKO_LAYER_HINT_FOREIGN_ARCH`
-
-By default, kaniko does not inspect executable architectures for layer hints.
-Set this flag and `FF_KANIKO_LAYER_HINTS` to `true` to report executables built for a different CPU architecture than the selected output stage.
-Defaults to `false`.
-Becomes default in `v1.30.0`.
-
 ## Flag `FF_KANIKO_LAYER_HINTS`
 
 Set this flag to `true` to log [layer hints](../README.md#layer-hints).
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH`
+
+By default, kaniko does not inspect executable architectures for layer hints.
+Set this flag and `FF_KANIKO_LAYER_HINTS` to `true` to report executables built for a different CPU architecture than the selected output stage.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_LITERAL_PATH_PREFIX`
 

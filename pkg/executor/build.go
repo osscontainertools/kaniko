@@ -1068,7 +1068,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from, s.args.ReplacementEnvs(s.cf.Config.Env), s.cf.Config.WorkingDir)
-			if config.FF.LayerHints && config.FF.LayerHintForeignArch && s.push && s.platformOS == "linux" {
+			if config.FF.LayerHints && config.FF.LayerHintsForeignArch && s.push && s.platformOS == "linux" {
 				snapshot.ReportForeignArch(added, source, from, s.platformArch)
 			}
 			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage || source == snapshot.SourceRemoteAdd) {

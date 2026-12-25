@@ -33,6 +33,6 @@ HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets 
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
 
-`ForeignArch` requires [`FF_KANIKO_LAYER_HINT_FOREIGN_ARCH`](feature-flags.md#flag-ff_kaniko_layer_hint_foreign_arch). It inspects executable regular files added to newly snapshotted layers of the selected output stage, not intermediate stages, base images or cached layers. A hint may be reported for a file removed in a later layer. It identifies ELF architectures from the first 20 bytes, but does not distinguish CPU variants or inspect scripts and other executable formats.
+`ForeignArch` requires [`FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH`](feature-flags.md#flag-ff_kaniko_layer_hints_foreign_arch). It inspects executable regular files added to newly snapshotted layers of the selected output stage, not intermediate stages, base images or cached layers. A hint may be reported for a file removed in a later layer. It identifies ELF architectures from the first 20 bytes, but does not distinguish CPU variants or inspect scripts and other executable formats.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).
