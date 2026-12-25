@@ -184,6 +184,14 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
+	"Dockerfile_test_fail_hint_snapshot":  {"KANIKO_FAIL_ON_HINTS=SnapshotSensitiveFile,EnvSecret,ArgSecret"},
+	"Dockerfile_test_fail_hint_env":       {"KANIKO_FAIL_ON_HINTS= SnapshotSensitiveFile, EnvSecret "},
+	"Dockerfile_test_fail_hint_arg":       {"KANIKO_FAIL_ON_HINTS=ArgSecret"},
+	"Dockerfile_test_fail_hint_ignored":   {"KANIKO_FAIL_ON_HINTS=EnvBuildOnly", "KANIKO_IGNORE_HINTS=EnvBuildOnly"},
+	"Dockerfile_test_fail_hint_invalid":   {"KANIKO_FAIL_ON_HINTS=EnvSecrett"},
+	"Dockerfile_test_fail_hint_disabled":  {"KANIKO_FAIL_ON_HINTS=EnvSecret", "FF_KANIKO_LAYER_HINTS=0"},
+	"Dockerfile_test_fail_hint_unmatched": {"KANIKO_FAIL_ON_HINTS=ArgSecret"},
+
 	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
 	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
 	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
@@ -499,6 +507,13 @@ var additionalKanikoFlagsMap = map[string][]string{
 }
 
 var expectErr = map[string]int{
+	"Dockerfile_test_fail_hint_snapshot": 1,
+	"Dockerfile_test_fail_hint_env":      1,
+	"Dockerfile_test_fail_hint_arg":      1,
+	"Dockerfile_test_fail_hint_ignored":  1,
+	"Dockerfile_test_fail_hint_invalid":  1,
+	"Dockerfile_test_fail_hint_disabled": 1,
+
 	"Dockerfile_test_issue_cg326_1":  1,
 	"Dockerfile_test_issue_mz1140":   1,
 	"Dockerfile_test_issue_mz1564_1": 1,
@@ -540,6 +555,12 @@ var expectErr = map[string]int{
 }
 
 var expectErrOutput = map[string]string{
+	"Dockerfile_test_fail_hint_snapshot":               "build failed on hint SnapshotSensitiveFile",
+	"Dockerfile_test_fail_hint_env":                    "build failed on hint EnvSecret",
+	"Dockerfile_test_fail_hint_arg":                    "build failed on hint ArgSecret",
+	"Dockerfile_test_fail_hint_ignored":                "build failed on hint EnvBuildOnly",
+	"Dockerfile_test_fail_hint_invalid":                "KANIKO_FAIL_ON_HINTS: unknown hint \"EnvSecrett\"",
+	"Dockerfile_test_fail_hint_disabled":               "KANIKO_FAIL_ON_HINTS requires FF_KANIKO_LAYER_HINTS=true",
 	"Dockerfile_test_issue_mz1539":                     "could not parse reference",
 	"Dockerfile_test_issue_mz1713_artifact":            "is not an image config",
 	"Dockerfile_test_issue_cg326_1":                    "is not allowed: references parent directory",
@@ -679,6 +700,12 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_fail_hint_unmatched": func(_ string, out []byte) error {
+		if !strings.Contains(string(out), "HINT EnvBuildOnly:") {
+			return fmt.Errorf("unselected hint was not reported")
+		}
+		return nil
+	},
 	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
 	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
