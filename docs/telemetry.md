@@ -198,7 +198,7 @@ Behind a proxy, connections and bytes count against the proxy host, requests aga
 | `kaniko.run.io.inblock`, `kaniko.run.io.oublock` | blocks the `RUN` read from and wrote to disk |
 | `kaniko.run.exit_code` | exit code of the `RUN` process |
 
-Each [layer hint](layer-hints.md) is a `kaniko.hint` event on the command span, with `kaniko.hint.rule` and `kaniko.hint.message`.
+Each [layer hint](layer-hints.md) is a `kaniko.hint` event on the command span, or on the `Stage` span for `ForeignArch`, with `kaniko.hint.rule` and `kaniko.hint.message`.
 
 ## Phases
 

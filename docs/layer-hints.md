@@ -8,7 +8,7 @@
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
-| `ForeignArch` | executable ELF files built for a different CPU architecture than the selected Linux output stage, such as a host binary or an `amd64` download in an `arm64` image |
+| `ForeignArch` | programs built for a different CPU architecture than the image, such as a host binary or an `amd64` download in an `arm64` image |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
@@ -21,7 +21,7 @@ HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
 HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
-HINT ForeignArch: 279 files under /rootfs are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
+HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
 ```
 
 | Hint | Reported when |
@@ -34,6 +34,6 @@ HINT ForeignArch: 279 files under /rootfs are built for amd64, but the stage tar
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
 
-`ForeignArch` requires [`FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH`](feature-flags.md#flag-ff_kaniko_layer_hints_foreign_arch). It inspects the executable regular files that kaniko writes to a new layer of the selected output stage. With `--single-snapshot` that can include files restored from cached layers. A hint may be reported for a file removed in a later layer. It identifies ELF architectures from the first 20 bytes, but does not distinguish CPU variants or inspect scripts and other executable formats.
+`ForeignArch` checks the files added directly to a `PATH` directory and the program that `ENTRYPOINT` or `CMD` starts, once the pushed stage is complete. Foreign binaries elsewhere are not reported, because sysroots and packages with binaries for several platforms contain them on purpose. For the same reason it skips `qemu-*`, files with their own architecture in the name, such as `tool-linux-amd64`, and 32-bit programs on their 64-bit counterpart. If the whole stage comes from the cache and its files are never unpacked, nothing is checked.
 
-With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).
+With telemetry on, each hint is a `kaniko.hint` event on the command span, or on the stage span for `ForeignArch`, see [Telemetry attributes](telemetry.md).

@@ -79,7 +79,6 @@ type FeatureFlags struct {
 	InheritCompression             bool
 	IsolateCachePush               bool
 	LayerHints                     bool
-	LayerHintsForeignArch          bool
 	LiteralPathPrefix              bool
 	LocalUnpackRequiresTar         bool
 	Maintainer                     bool
@@ -229,7 +228,6 @@ func InitFeatureFlags() {
 		InheritCompression:             featureFlag("FF_KANIKO_INHERIT_COMPRESSION", false),
 		IsolateCachePush:               featureFlag("FF_KANIKO_ISOLATE_CACHE_PUSH", false),
 		LayerHints:                     featureFlag("FF_KANIKO_LAYER_HINTS", true),
-		LayerHintsForeignArch:          featureFlag("FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH", false),
 		LiteralPathPrefix:              featureFlag("FF_KANIKO_LITERAL_PATH_PREFIX", false),
 		LocalUnpackRequiresTar:         featureFlag("FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR", false),
 		Maintainer:                     featureFlag("FF_KANIKO_MAINTAINER", false),

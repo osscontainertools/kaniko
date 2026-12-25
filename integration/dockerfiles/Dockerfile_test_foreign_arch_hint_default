@@ -1,3 +1,0 @@
-FROM --platform=linux/amd64 busybox:1.37.0 AS source
-FROM scratch
-COPY --from=source /bin/busybox /app/busybox

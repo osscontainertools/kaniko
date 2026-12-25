@@ -28,73 +28,125 @@ import (
 	"strings"
 
 	"github.com/containerd/platforms"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	specs "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
 
-func ReportForeignArch(files []string, source HintSource, from, target string) {
+var compat32 = map[string]string{"amd64": "386", "arm64": "arm", "mips64": "mips", "mips64le": "mipsle"}
+
+var archAliases = map[string][]string{"386": {"i686"}, "amd64": {"x86_64", "x86-64", "x64"}, "arm64": {"aarch64"}}
+
+func ReportForeignArch(layers [][]string, cfg v1.Config, target string) {
 	target = platforms.Normalize(specs.Platform{Architecture: target}).Architecture
-	origin := ""
-	switch source {
-	case SourceStage:
-		origin = "copied from stage " + from + ", "
-	case SourceImage:
-		origin = "copied from image " + from + ", "
-	case SourceRemoteAdd:
-		origin = "added from a remote URL, "
+	path := ""
+	for _, env := range cfg.Env {
+		value, ok := strings.CutPrefix(env, "PATH=")
+		if ok {
+			path = value
+		}
 	}
+	dirs := []string{}
+	for _, dir := range filepath.SplitList(path) {
+		if filepath.IsAbs(dir) {
+			dirs = append(dirs, filepath.Clean(dir))
+		}
+	}
+	command := cfg.Entrypoint
+	if len(command) == 0 {
+		command = cfg.Cmd
+	}
+	program := ""
+	if len(command) > 0 && command[0] != "" {
+		switch {
+		case filepath.IsAbs(command[0]):
+			program = command[0]
+		case strings.Contains(command[0], "/"):
+			program = filepath.Join("/", cfg.WorkingDir, command[0])
+		default:
+			for _, dir := range dirs {
+				candidate := filepath.Join(dir, command[0])
+				fi, err := os.Stat(candidate)
+				if err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
+					program = candidate
+					break
+				}
+			}
+		}
+	}
+	candidates := []string{}
+	if program != "" {
+		candidates = append(candidates, program)
+	}
+	for _, layer := range layers {
+		for _, file := range layer {
+			if slices.Contains(dirs, filepath.Dir(file)) {
+				candidates = append(candidates, file)
+			}
+		}
+	}
+	seen := map[string]bool{}
 	byArch := map[string][]string{}
-	for _, file := range files {
-		fi, err := os.Lstat(file)
+	for _, file := range candidates {
+		if strings.HasPrefix(filepath.Base(file), "qemu-") {
+			continue
+		}
+		resolved, err := filepath.EvalSymlinks(file)
+		if err != nil || seen[resolved] {
+			continue
+		}
+		fi, err := os.Lstat(resolved)
 		if err != nil {
-			logrus.Debugf("Checking %s for foreign architecture: %v", file, err)
+			logrus.Debugf("Checking %s for foreign architecture: %v", resolved, err)
 			continue
 		}
 		if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 || fi.Size() < 20 {
 			continue
 		}
-		err = util.CheckSource(file, util.FileContext{})
+		err = util.CheckSource(resolved, util.FileContext{})
 		if err != nil {
-			logrus.Debugf("Checking %s for foreign architecture: %v", file, err)
+			logrus.Debugf("Checking %s for foreign architecture: %v", resolved, err)
 			continue
 		}
-		f, err := util.FSys.Open(file)
+		f, err := util.FSys.Open(resolved)
 		if err != nil {
-			logrus.Debugf("Opening %s for foreign architecture: %v", file, err)
+			logrus.Debugf("Opening %s for foreign architecture: %v", resolved, err)
 			continue
 		}
 		var header [20]byte
 		_, readErr := io.ReadFull(f, header[:])
 		closeErr := f.Close()
 		if closeErr != nil {
-			logrus.Debugf("Closing %s after checking foreign architecture: %v", file, closeErr)
+			logrus.Debugf("Closing %s after checking foreign architecture: %v", resolved, closeErr)
 		}
 		if readErr != nil {
 			if !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
-				logrus.Debugf("Reading %s for foreign architecture: %v", file, readErr)
+				logrus.Debugf("Reading %s for foreign architecture: %v", resolved, readErr)
 			}
 			continue
 		}
 		arch := elfArch(header)
-		if arch != "" && arch != target {
-			byArch[arch] = append(byArch[arch], file)
+		if arch == "" || arch == target || compat32[target] == arch {
+			continue
 		}
+		// a name like tool-linux-amd64 marks a deliberate choice of architecture
+		name := filepath.Base(file)
+		named := strings.Contains(name, arch) || slices.ContainsFunc(archAliases[arch], func(alias string) bool { return strings.Contains(name, alias) })
+		if file != program && named {
+			continue
+		}
+		seen[resolved] = true
+		byArch[arch] = append(byArch[arch], file)
 	}
 	for _, arch := range slices.Sorted(maps.Keys(byArch)) {
 		foreign := byArch[arch]
 		if len(foreign) == 1 {
-			hint.Report(hint.ForeignArch, "%s is built for %s, but the stage targets %s, %suse the %s build or cross-compile for %s", foreign[0], arch, target, origin, target, target)
+			hint.Report(hint.ForeignArch, "%s is built for %s, but the stage targets %s, use the %s build or cross-compile for %s", foreign[0], arch, target, target, target)
 			continue
 		}
-		common := filepath.Dir(foreign[0])
-		for _, file := range foreign[1:] {
-			for common != "/" && !strings.HasPrefix(file, common+"/") {
-				common = filepath.Dir(common)
-			}
-		}
-		hint.Report(hint.ForeignArch, "%d files under %s are built for %s, but the stage targets %s, %suse the %s build or cross-compile for %s", len(foreign), common, arch, target, origin, target, target)
+		hint.Report(hint.ForeignArch, "%s and %d more are built for %s, but the stage targets %s, use the %s build or cross-compile for %s", foreign[0], len(foreign)-1, arch, target, target, target)
 	}
 }
 

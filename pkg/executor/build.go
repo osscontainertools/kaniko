@@ -806,6 +806,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	endCmd := func(error) {}
 	// stop on the way out too: an unended span is never exported
 	defer func() { endCmd(retErr) }()
+	var addedLayers [][]string
 	for index, command := range s.cmds {
 		endCmd(nil)
 		if command == nil {
@@ -1068,9 +1069,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from, s.args.ReplacementEnvs(s.cf.Config.Env), s.cf.Config.WorkingDir)
-			if config.FF.LayerHints && config.FF.LayerHintsForeignArch && s.push && s.platformOS == "linux" {
-				snapshot.ReportForeignArch(added, source, from, s.platformArch)
-			}
+			addedLayers = append(addedLayers, added)
 			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage || source == snapshot.SourceRemoteAdd) {
 				snapshot.ReportUnchanged(snapshotter.Unchanged(added), source, from)
 			}
@@ -1180,6 +1179,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 	}
 	endCmd(nil)
+	if config.FF.LayerHints && s.push && s.platformOS == "linux" && unpacked {
+		snapshot.ReportForeignArch(addedLayers, s.cf.Config, s.platformArch)
+	}
 
 	if !config.FF.DeferCachePush {
 		err := cacheGroup.Wait()
