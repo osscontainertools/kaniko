@@ -2681,6 +2681,9 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 					return err
 				}
 			}
+			if config.FF.StripLayerAnnotations {
+				sourceImage = image_util.WithoutLayerAnnotations(sourceImage)
+			}
 			pushImage := sourceImage
 			var pushIndex v1.ImageIndex
 			annotations := map[string]string{}
