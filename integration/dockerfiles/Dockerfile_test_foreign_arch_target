@@ -1,3 +1,4 @@
+# mz1805: only the pushed stage reports a foreign binary, the auxiliary target is built but not pushed
 FROM --platform=linux/amd64 busybox:1.37.0 AS source
 FROM scratch AS output
 COPY --from=source /bin/busybox /output/tool

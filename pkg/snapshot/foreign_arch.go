@@ -36,11 +36,6 @@ import (
 
 func ReportForeignArch(files []string, source HintSource, from, target string) {
 	target = platforms.Normalize(specs.Platform{Architecture: target}).Architecture
-	switch target {
-	case "386", "amd64", "arm", "arm64", "loong64", "mips", "mipsle", "mips64", "mips64le", "ppc64", "ppc64le", "riscv64", "s390x":
-	default:
-		return
-	}
 	origin := ""
 	switch source {
 	case SourceStage:
@@ -90,7 +85,7 @@ func ReportForeignArch(files []string, source HintSource, from, target string) {
 	for _, arch := range slices.Sorted(maps.Keys(byArch)) {
 		foreign := byArch[arch]
 		if len(foreign) == 1 {
-			hint.Report(hint.ForeignArch, "%s is built for %s, but the stage targets %s, %suse TARGETARCH or cross-compile for the target platform", foreign[0], arch, target, origin)
+			hint.Report(hint.ForeignArch, "%s is built for %s, but the stage targets %s, %suse the %s build or cross-compile for %s", foreign[0], arch, target, origin, target, target)
 			continue
 		}
 		common := filepath.Dir(foreign[0])
@@ -99,7 +94,7 @@ func ReportForeignArch(files []string, source HintSource, from, target string) {
 				common = filepath.Dir(common)
 			}
 		}
-		hint.Report(hint.ForeignArch, "%d files under %s are built for %s, but the stage targets %s, %suse TARGETARCH or cross-compile for the target platform", len(foreign), common, arch, target, origin)
+		hint.Report(hint.ForeignArch, "%d files under %s are built for %s, but the stage targets %s, %suse the %s build or cross-compile for %s", len(foreign), common, arch, target, origin, target, target)
 	}
 }
 

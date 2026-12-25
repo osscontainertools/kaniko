@@ -20,8 +20,8 @@ HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret 
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
-HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use TARGETARCH or cross-compile for the target platform
-HINT ForeignArch: 279 files under /rootfs are built for amd64, but the stage targets arm64, use TARGETARCH or cross-compile for the target platform
+HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
+HINT ForeignArch: 279 files under /rootfs are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
 ```
 
 | Hint | Reported when |
@@ -34,6 +34,6 @@ HINT ForeignArch: 279 files under /rootfs are built for amd64, but the stage tar
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
 
-`ForeignArch` requires [`FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH`](feature-flags.md#flag-ff_kaniko_layer_hints_foreign_arch). It inspects executable regular files added to newly snapshotted layers of the selected output stage, not intermediate stages, base images or cached layers. A hint may be reported for a file removed in a later layer. It identifies ELF architectures from the first 20 bytes, but does not distinguish CPU variants or inspect scripts and other executable formats.
+`ForeignArch` requires [`FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH`](feature-flags.md#flag-ff_kaniko_layer_hints_foreign_arch). It inspects the executable regular files that kaniko writes to a new layer of the selected output stage. With `--single-snapshot` that can include files restored from cached layers. A hint may be reported for a file removed in a later layer. It identifies ELF architectures from the first 20 bytes, but does not distinguish CPU variants or inspect scripts and other executable formats.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).

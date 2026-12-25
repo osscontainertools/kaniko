@@ -184,8 +184,7 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
-	"Dockerfile_test_foreign_arch_hint":   {"FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH=1"},
-	"Dockerfile_test_foreign_arch_target": {"FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH=1"},
+	"Dockerfile_test_foreign_arch_hint_default": {"FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH=0"},
 
 	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
 	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
@@ -262,6 +261,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_INHERIT_COMPRESSION=1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
 	"FF_KANIKO_LAYER_HINTS=1",
+	"FF_KANIKO_LAYER_HINTS_FOREIGN_ARCH=1",
 	"FF_KANIKO_LITERAL_PATH_PREFIX=1",
 	"FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=1",
 	"FF_KANIKO_MAINTAINER=1",
@@ -697,28 +697,29 @@ var diffArgsMap = map[string][]string{
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
 	"Dockerfile_test_foreign_arch_target": func(_ string, out []byte) error {
-		s := "HINT ForeignArch: /output/tool is built for amd64, but the stage targets arm64, copied from stage source, use TARGETARCH or cross-compile for the target platform"
+		s := "HINT ForeignArch: /output/tool is built for amd64, but the stage targets arm64, copied from stage source, use the arm64 build or cross-compile for arm64"
 		if !strings.Contains(string(out), s) {
 			return fmt.Errorf("output must contain %s", s)
 		}
-		if n := strings.Count(string(out), "HINT ForeignArch:"); n != 1 {
+		n := strings.Count(string(out), "HINT ForeignArch:")
+		if n != 1 {
 			return fmt.Errorf("output must contain exactly one ForeignArch hint, got %d", n)
 		}
 		return nil
 	},
 	"Dockerfile_test_foreign_arch_hint_default": func(_ string, out []byte) error {
 		if strings.Contains(string(out), "HINT ForeignArch:") {
-			return fmt.Errorf("ForeignArch must be disabled by default")
+			return fmt.Errorf("ForeignArch must not be reported when its flag is off")
 		}
 		return nil
 	},
 	"Dockerfile_test_foreign_arch_hint": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT ForeignArch: 2 files under /app are built for amd64, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
-			"HINT ForeignArch: /app/s390x is built for s390x, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
-			"HINT ForeignArch: /app/mipsle is built for mipsle, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
-			"HINT ForeignArch: /app/mips64le is built for mips64le, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
-			"HINT ForeignArch: /app/real-amd64 is built for amd64, but the stage targets arm64, copied from stage amd64, use TARGETARCH or cross-compile for the target platform",
+			"HINT ForeignArch: 2 files under /app are built for amd64, but the stage targets arm64, copied from stage fixtures, use the arm64 build or cross-compile for arm64",
+			"HINT ForeignArch: /app/s390x is built for s390x, but the stage targets arm64, copied from stage fixtures, use the arm64 build or cross-compile for arm64",
+			"HINT ForeignArch: /app/mipsle is built for mipsle, but the stage targets arm64, copied from stage fixtures, use the arm64 build or cross-compile for arm64",
+			"HINT ForeignArch: /app/mips64le is built for mips64le, but the stage targets arm64, copied from stage fixtures, use the arm64 build or cross-compile for arm64",
+			"HINT ForeignArch: /app/real-amd64 is built for amd64, but the stage targets arm64, copied from stage amd64, use the arm64 build or cross-compile for arm64",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
