@@ -1,0 +1,26 @@
+FROM debian:13.7 AS build
+RUN echo intermediate > /tmp/intermediate
+
+FROM debian:13.7
+RUN mkdir -p /opt/conda/pkgs /root/.nuget/packages /root/.ivy2/cache \
+        /root/.cache/coursier /root/.ccache /root/.cache/bazel \
+        /app/node_modules/.cache /var/cache/zypp /var/cache/pacman/pkg \
+        /custom/tagged /custom/invalid /custom/link /custom/not-a-cache \
+    && for d in /opt/conda/pkgs /root/.nuget/packages /root/.ivy2/cache \
+        /root/.cache/coursier /root/.ccache /root/.cache/bazel \
+        /app/node_modules/.cache /var/cache/zypp /var/cache/pacman/pkg; do \
+        echo cache > "$d/index"; \
+    done \
+    && printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > /root/.ccache/CACHEDIR.TAG \
+    && printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > /custom/tagged/CACHEDIR.TAG \
+    && echo cache > /custom/tagged/index \
+    && echo invalid > /custom/invalid/CACHEDIR.TAG \
+    && echo cache > /custom/invalid/index \
+    && ln -s /custom/tagged/CACHEDIR.TAG /custom/link/CACHEDIR.TAG \
+    && echo cache > /custom/link/index \
+    && echo cache > /custom/not-a-cache/index \
+    && echo removed > /tmp/removed
+RUN rm /tmp/removed \
+    && echo cache > /custom/tagged/later \
+    && printf tmp > /tmp/final \
+    && printf temp > /var/tmp/final

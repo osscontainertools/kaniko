@@ -38,6 +38,7 @@ FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_IGNORE_CACHE_DIR=true
 FF_KANIKO_INHERIT_COMPRESSION=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
+FF_KANIKO_LAYER_HINTS_CACHE_TMP=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
@@ -452,6 +453,13 @@ Becomes default in `v1.30.0`.
 Set this flag to `true` to log [layer hints](../README.md#layer-hints).
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_LAYER_HINTS_CACHE_TMP`
+
+Layer hints do not detect generic cache tags, some package caches, or temporary files remaining in the final image.
+Set this flag to `true` to report them when `FF_KANIKO_LAYER_HINTS` is enabled. Checking the final image reads its layers and can take extra time.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_LITERAL_PATH_PREFIX`
 

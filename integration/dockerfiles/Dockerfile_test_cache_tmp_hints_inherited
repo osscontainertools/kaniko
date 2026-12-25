@@ -1,0 +1,4 @@
+FROM debian:13.7 AS build
+RUN echo inherited > /tmp/inherited
+FROM build
+ENV HINT_TEST=1

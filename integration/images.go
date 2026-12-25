@@ -184,17 +184,21 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
-	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
-	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
-	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
-	"Dockerfile_test_issue_mz1336": {"SECRET=blubb"},
-	"Dockerfile_test_issue_mz1548": {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
-	"Dockerfile_test_issue_mz1679": {tracing.EndpointEnv + "=file:///dev/stdout"},
-	"Dockerfile_test_issue_mz334":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
-	"Dockerfile_test_issue_mz960":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
-	"Dockerfile_test_issue_mz473":  {"KANIKO_DIR=/kaniko2"},
-	"Dockerfile_test_issue_mz661":  {"KANIKO_DIR=/kaniko2"},
-	"Dockerfile_test_issue_mz1065": {"KANIKO_DIR=/tmpdir/kaniko2"},
+	"Dockerfile_test_cache_tmp_hints":           {"FF_KANIKO_LAYER_HINTS_CACHE_TMP=1"},
+	"Dockerfile_test_cache_tmp_hints_cached":    {"FF_KANIKO_LAYER_HINTS_CACHE_TMP=1"},
+	"Dockerfile_test_cache_tmp_hints_inherited": {"FF_KANIKO_LAYER_HINTS_CACHE_TMP=1"},
+	"Dockerfile_test_cache_tmp_hints_disabled":  {"FF_KANIKO_LAYER_HINTS_CACHE_TMP=0"},
+	"Dockerfile_test_arg_secret":                {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
+	"Dockerfile_test_issue_519":                 {"DOCKER_BUILDKIT=0"},
+	"Dockerfile_test_issue_cg188":               {"SECRET=blubb"},
+	"Dockerfile_test_issue_mz1336":              {"SECRET=blubb"},
+	"Dockerfile_test_issue_mz1548":              {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
+	"Dockerfile_test_issue_mz1679":              {tracing.EndpointEnv + "=file:///dev/stdout"},
+	"Dockerfile_test_issue_mz334":               {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
+	"Dockerfile_test_issue_mz960":               {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
+	"Dockerfile_test_issue_mz473":               {"KANIKO_DIR=/kaniko2"},
+	"Dockerfile_test_issue_mz661":               {"KANIKO_DIR=/kaniko2"},
+	"Dockerfile_test_issue_mz1065":              {"KANIKO_DIR=/tmpdir/kaniko2"},
 	// mz970: layout layers carry no reference, so a stored base cannot be mounted
 	"Dockerfile_test_issue_mz1007":   {"FF_KANIKO_SHARED_BASE_CACHE=0"},
 	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
@@ -679,6 +683,63 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_cache_tmp_hints": func(_ string, out []byte) error {
+		for _, dir := range []string{
+			"/opt/conda/pkgs", "/root/.nuget/packages", "/root/.ivy2/cache",
+			"/root/.cache/coursier", "/root/.cache/bazel",
+			"/app/node_modules/.cache", "/var/cache/zypp", "/var/cache/pacman/pkg",
+		} {
+			s := "HINT SnapshotCacheDir: 6B in 1 files under " + dir + ","
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		for _, s := range []string{
+			"HINT SnapshotCacheDir: 50B in 2 files under /root/.ccache,",
+			"HINT SnapshotCacheDir: 50B in 2 files under /custom/tagged,",
+			"HINT SnapshotCacheDir: 6B in 1 files under /custom/tagged,",
+			"HINT FinalStageTempDir: 3B in 1 entries under /tmp remain in the final image",
+			"HINT FinalStageTempDir: 4B in 1 entries under /var/tmp remain in the final image",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+			if n := strings.Count(string(out), "under /root/.ccache,"); n != 1 {
+				return fmt.Errorf("output must contain one hint for /root/.ccache, got %d", n)
+			}
+		}
+		for _, s := range []string{"under /custom/invalid,", "under /custom/link,", "under /custom/not-a-cache,"} {
+			if strings.Contains(string(out), s) {
+				return fmt.Errorf("output must not contain %s", s)
+			}
+		}
+		if n := strings.Count(string(out), "HINT FinalStageTempDir:"); n != 2 {
+			return fmt.Errorf("output must contain exactly two FinalStageTempDir hints, got %d", n)
+		}
+		return nil
+	},
+	"Dockerfile_test_cache_tmp_hints_inherited": func(_ string, out []byte) error {
+		s := "HINT FinalStageTempDir: 10B in 1 entries under /tmp remain in the final image"
+		if !strings.Contains(string(out), s) {
+			return fmt.Errorf("output must contain %s", s)
+		}
+		return nil
+	},
+	"Dockerfile_test_cache_tmp_hints_cached": func(_ string, out []byte) error {
+		s := "HINT FinalStageTempDir: 4B in 1 entries under /tmp remain in the final image"
+		if !strings.Contains(string(out), s) {
+			return fmt.Errorf("output must contain %s", s)
+		}
+		return nil
+	},
+	"Dockerfile_test_cache_tmp_hints_disabled": func(_ string, out []byte) error {
+		for _, s := range []string{"HINT FinalStageTempDir:", "under /opt/conda/pkgs,", "under /custom/tagged,"} {
+			if strings.Contains(string(out), s) {
+				return fmt.Errorf("output must not contain %s", s)
+			}
+		}
+		return nil
+	},
 	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
 	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
@@ -848,6 +909,12 @@ var outputChecks = map[string]func(string, []byte) error{
 }
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_cache_tmp_hints_cached": func(_ string, out []byte) error {
+		if !strings.Contains(string(out), "Found cached layer") {
+			return fmt.Errorf("output must contain Found cached layer")
+		}
+		return nil
+	},
 	"Dockerfile_test_cache_shared_base": func(_ string, out []byte) error {
 		if !strings.Contains(string(out), "Eliminating stage") {
 			return fmt.Errorf("output must contain Eliminating stage")
@@ -1174,31 +1241,32 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 	d := DockerFileBuilder{}
 	d.DockerfilesToIgnore = map[string]struct{}{}
 	d.TestCacheDockerfiles = map[string]struct{}{
-		"Dockerfile_test_cache":              {},
-		"Dockerfile_test_cache_install":      {},
-		"Dockerfile_test_cache_perm":         {},
-		"Dockerfile_test_cache_copy":         {},
-		"Dockerfile_test_cache_shared_base":  {},
-		"Dockerfile_test_issue_3429":         {},
-		"Dockerfile_test_issue_workdir":      {},
-		"Dockerfile_test_issue_add":          {},
-		"Dockerfile_test_issue_empty":        {},
-		"Dockerfile_test_issue_mz637":        {},
-		"Dockerfile_test_issue_mz334":        {},
-		"Dockerfile_test_issue_mz655":        {},
-		"Dockerfile_test_issue_mz774":        {},
-		"Dockerfile_test_issue_mz775":        {},
-		"Dockerfile_test_issue_mz782":        {},
-		"Dockerfile_test_issue_mz873":        {},
-		"Dockerfile_test_issue_mz876_add":    {},
-		"Dockerfile_test_issue_mz876_del":    {},
-		"Dockerfile_test_issue_mz876_link":   {},
-		"Dockerfile_test_issue_mz879":        {},
-		"Dockerfile_test_issue_mz896":        {},
-		"Dockerfile_test_issue_mz960":        {},
-		"Dockerfile_test_issue_mz1133_cache": {},
-		"Dockerfile_test_issue_mz1647_cache": {},
-		"Dockerfile_test_issue_mz1201":       {},
+		"Dockerfile_test_cache":                  {},
+		"Dockerfile_test_cache_tmp_hints_cached": {},
+		"Dockerfile_test_cache_install":          {},
+		"Dockerfile_test_cache_perm":             {},
+		"Dockerfile_test_cache_copy":             {},
+		"Dockerfile_test_cache_shared_base":      {},
+		"Dockerfile_test_issue_3429":             {},
+		"Dockerfile_test_issue_workdir":          {},
+		"Dockerfile_test_issue_add":              {},
+		"Dockerfile_test_issue_empty":            {},
+		"Dockerfile_test_issue_mz637":            {},
+		"Dockerfile_test_issue_mz334":            {},
+		"Dockerfile_test_issue_mz655":            {},
+		"Dockerfile_test_issue_mz774":            {},
+		"Dockerfile_test_issue_mz775":            {},
+		"Dockerfile_test_issue_mz782":            {},
+		"Dockerfile_test_issue_mz873":            {},
+		"Dockerfile_test_issue_mz876_add":        {},
+		"Dockerfile_test_issue_mz876_del":        {},
+		"Dockerfile_test_issue_mz876_link":       {},
+		"Dockerfile_test_issue_mz879":            {},
+		"Dockerfile_test_issue_mz896":            {},
+		"Dockerfile_test_issue_mz960":            {},
+		"Dockerfile_test_issue_mz1133_cache":     {},
+		"Dockerfile_test_issue_mz1647_cache":     {},
+		"Dockerfile_test_issue_mz1201":           {},
 	}
 	d.TestOCICacheDockerfiles = map[string]struct{}{
 		"Dockerfile_test_cache_oci":         {},
