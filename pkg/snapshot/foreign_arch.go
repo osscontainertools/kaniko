@@ -117,35 +117,37 @@ func elfArch(h [20]byte) string {
 	if typ != elf.ET_EXEC && typ != elf.ET_DYN {
 		return ""
 	}
-	machine := elf.Machine(order.Uint16(h[18:20]))
-	switch {
-	case machine == elf.EM_386 && class == elf.ELFCLASS32 && data == elf.ELFDATA2LSB:
+	switch elf.Machine(order.Uint16(h[18:20])) {
+	case elf.EM_386:
 		return "386"
-	case machine == elf.EM_X86_64 && class == elf.ELFCLASS64 && data == elf.ELFDATA2LSB:
+	case elf.EM_X86_64:
 		return "amd64"
-	case machine == elf.EM_ARM && class == elf.ELFCLASS32 && data == elf.ELFDATA2LSB:
+	case elf.EM_ARM:
 		return "arm"
-	case machine == elf.EM_AARCH64 && class == elf.ELFCLASS64 && data == elf.ELFDATA2LSB:
+	case elf.EM_AARCH64:
 		return "arm64"
-	case machine == elf.EM_LOONGARCH && class == elf.ELFCLASS64 && data == elf.ELFDATA2LSB:
+	case elf.EM_LOONGARCH:
 		return "loong64"
-	case machine == elf.EM_MIPS && class == elf.ELFCLASS32 && data == elf.ELFDATA2MSB:
-		return "mips"
-	case machine == elf.EM_MIPS && class == elf.ELFCLASS32 && data == elf.ELFDATA2LSB:
-		return "mipsle"
-	case machine == elf.EM_MIPS && class == elf.ELFCLASS64 && data == elf.ELFDATA2MSB:
-		return "mips64"
-	case machine == elf.EM_MIPS && class == elf.ELFCLASS64 && data == elf.ELFDATA2LSB:
-		return "mips64le"
-	case machine == elf.EM_PPC64 && class == elf.ELFCLASS64 && data == elf.ELFDATA2MSB:
-		return "ppc64"
-	case machine == elf.EM_PPC64 && class == elf.ELFCLASS64 && data == elf.ELFDATA2LSB:
-		return "ppc64le"
-	case machine == elf.EM_RISCV && class == elf.ELFCLASS64 && data == elf.ELFDATA2LSB:
-		return "riscv64"
-	case machine == elf.EM_S390 && class == elf.ELFCLASS64 && data == elf.ELFDATA2MSB:
+	case elf.EM_S390:
 		return "s390x"
-	default:
-		return ""
+	case elf.EM_MIPS:
+		arch := "mips"
+		if class == elf.ELFCLASS64 {
+			arch = "mips64"
+		}
+		if data == elf.ELFDATA2LSB {
+			arch += "le"
+		}
+		return arch
+	case elf.EM_PPC64:
+		if data == elf.ELFDATA2LSB {
+			return "ppc64le"
+		}
+		return "ppc64"
+	case elf.EM_RISCV:
+		if class == elf.ELFCLASS64 {
+			return "riscv64"
+		}
 	}
+	return ""
 }
