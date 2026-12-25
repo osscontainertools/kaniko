@@ -807,6 +807,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		if command == nil {
 			continue
 		}
+		hint.ClearFailure()
 
 		copyCmd, isCopy := commands.CastAbstractCopyCommand(command)
 		if isCopy && copyCmd.From() != "" {
@@ -967,6 +968,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		if err != nil {
 			return false, fmt.Errorf("failed to execute command: %w", err)
 		}
+		err = hint.Failure()
+		if err != nil {
+			return false, err
+		}
 		if maintainerCmd, ok := command.(*commands.MaintainerCommand); ok {
 			s.cf.Author = maintainerCmd.Maintainer()
 		}
@@ -1092,6 +1097,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				snapshot.ReportRemovedLater(snapshotter.RemovedLater(), origins)
 				origins[tarPath] = snapshot.LayerOrigin{Source: source, From: from, Line: s.lines[index]}
 			}
+			err = hint.Failure()
+			if err != nil {
+				return false, err
+			}
 			snapshotted := len(added) + len(whiteouts)
 
 			if !unpacked {
@@ -1199,6 +1208,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		if platform.OS == "linux" {
 			snapshot.ReportProgramHints(s.cf.Config, platform.Architecture)
 			snapshot.ReportBrokenPaths(copied)
+		}
+		err = hint.Failure()
+		if err != nil {
+			return false, err
 		}
 	}
 
@@ -2091,6 +2104,10 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 
 // DoBuild executes building the Dockerfile
 func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
+	err := hint.ValidateFailures(config.FF.LayerHints)
+	if err != nil {
+		return nil, err
+	}
 	started := time.Now()
 	stageFinalCacheKeys := make(map[int]string)
 
@@ -2098,7 +2115,6 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	defer endPlanning()
 
 	var predefinedArgs []string
-	var err error
 	if config.FF.FromPredefinedArgs {
 		predefinedArgs, err = dockerfile.PredefinedArgs(opts.CustomPlatform)
 		if err != nil {
@@ -2596,6 +2612,10 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if stage.Push {
 			if config.FF.LayerHints && needsRootFS {
 				reportAccountHints(config.RootDir, sb.cf.Config.User)
+				err = hint.Failure()
+				if err != nil {
+					return nil, err
+				}
 			}
 			created := time.Now()
 			sourceImage, err = mutate.CreatedAt(sourceImage, v1.Time{Time: created})

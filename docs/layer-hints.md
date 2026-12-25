@@ -55,3 +55,15 @@ Foreign binaries that are there on purpose, such as `qemu-*`, `tool-linux-amd64`
 `ForeignArch`, `ElfLoaderMissing`, `EntrypointNotRunnable`, `DanglingSymlink` and `BrokenShebang` need the stage's filesystem, so they are not reported when the whole stage comes from the cache without being unpacked.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, or on the stage span for `ForeignArch`, `ElfLoaderMissing`, `EntrypointNotRunnable`, `DanglingSymlink`, `BrokenShebang`, `UserUnknown` and `GroupUnknown`, see [Telemetry attributes](telemetry.md).
+
+## Failing a build on hints
+
+Set `KANIKO_FAIL_ON_HINTS` to a comma-separated list of hint names to fail the build when any of them is reported. Names are case-sensitive, and whitespace around them is ignored. For example:
+
+```sh
+KANIKO_FAIL_ON_HINTS=SnapshotSensitiveFile,EnvSecret,ArgSecret
+```
+
+Unknown names fail the build. A name in both `KANIKO_FAIL_ON_HINTS` and `KANIKO_IGNORE_HINTS` is reported and fails the build. Hint reporting must be enabled (`FF_KANIKO_LAYER_HINTS=true`, the default).
+
+Only hints produced during the build are enforced. Cached layers and skipped stages are not inspected; use `--cache=false` when enforcing hints on newly built layers. Base images are not inspected for snapshot hints. Hints are heuristics, not a complete scan of the image. Some hints require particular snapshot modes or feature flags, as noted above. A dry run does not execute commands or enforce hints. A failure prevents publishing the current image, but cannot undo images or cache layers already pushed earlier in the build.
