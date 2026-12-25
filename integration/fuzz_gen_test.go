@@ -1506,6 +1506,8 @@ func generate(s *source, bases []string) genResult {
 		"FF_KANIKO_SKIP_UNREAD_LAYER_CACHE",           // --compressed-caching keeps only layers something reads again
 		"FF_KANIKO_SNAPSHOT_FILE_STATE",               // compare file metadata directly instead of hashing its text
 		"FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS",        // a changed symlink no longer drags its unchanged target into the layer
+		"FF_KANIKO_REPRODUCIBLE_STREAM",               // --reproducible rewrites layers through files instead of memory
+		"FF_KANIKO_SKIP_CACHED_SOURCES",               // no download of a COPY --from source that only cached steps read
 	} {
 		switch s.intn(4) {
 		case 0:
