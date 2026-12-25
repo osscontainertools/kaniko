@@ -21,7 +21,11 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"maps"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/containerd/platforms"
 	specs "github.com/opencontainers/image-spec/specs-go/v1"
@@ -46,6 +50,7 @@ func ReportForeignArch(files []string, source HintSource, from, target string) {
 	case SourceRemoteAdd:
 		origin = "added from a remote URL, "
 	}
+	byArch := map[string][]string{}
 	for _, file := range files {
 		fi, err := os.Lstat(file)
 		if err != nil {
@@ -79,8 +84,22 @@ func ReportForeignArch(files []string, source HintSource, from, target string) {
 		}
 		arch := elfArch(header)
 		if arch != "" && arch != target {
-			hint.Report(hint.ForeignArch, "%s is built for %s, but the stage targets %s, %suse TARGETARCH or cross-compile for the target platform", file, arch, target, origin)
+			byArch[arch] = append(byArch[arch], file)
 		}
+	}
+	for _, arch := range slices.Sorted(maps.Keys(byArch)) {
+		foreign := byArch[arch]
+		if len(foreign) == 1 {
+			hint.Report(hint.ForeignArch, "%s is built for %s, but the stage targets %s, %suse TARGETARCH or cross-compile for the target platform", foreign[0], arch, target, origin)
+			continue
+		}
+		common := filepath.Dir(foreign[0])
+		for _, file := range foreign[1:] {
+			for common != "/" && !strings.HasPrefix(file, common+"/") {
+				common = filepath.Dir(common)
+			}
+		}
+		hint.Report(hint.ForeignArch, "%d files under %s are built for %s, but the stage targets %s, %suse TARGETARCH or cross-compile for the target platform", len(foreign), common, arch, target, origin)
 	}
 }
 

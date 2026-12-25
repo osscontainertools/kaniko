@@ -714,7 +714,7 @@ var outputChecks = map[string]func(string, []byte) error{
 	},
 	"Dockerfile_test_foreign_arch_hint": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT ForeignArch: /app/amd64 is built for amd64, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
+			"HINT ForeignArch: 2 files under /app are built for amd64, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
 			"HINT ForeignArch: /app/s390x is built for s390x, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
 			"HINT ForeignArch: /app/mipsle is built for mipsle, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
 			"HINT ForeignArch: /app/mips64le is built for mips64le, but the stage targets arm64, copied from stage fixtures, use TARGETARCH or cross-compile for the target platform",
@@ -724,11 +724,9 @@ var outputChecks = map[string]func(string, []byte) error{
 				return fmt.Errorf("output must contain %s", s)
 			}
 		}
-		if strings.Contains(string(out), "HINT ForeignArch: /files/") {
-			return fmt.Errorf("output must not report ForeignArch hints in the build stage")
-		}
-		if n := strings.Count(string(out), "HINT ForeignArch: /app/"); n != 5 {
-			return fmt.Errorf("output must contain exactly five ForeignArch hints under /app, got %d", n)
+		n := strings.Count(string(out), "HINT ForeignArch:")
+		if n != 5 {
+			return fmt.Errorf("output must contain exactly five ForeignArch hints, all from the final stage, got %d", n)
 		}
 		return nil
 	},

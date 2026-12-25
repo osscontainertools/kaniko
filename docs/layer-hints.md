@@ -21,6 +21,7 @@ HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
 HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use TARGETARCH or cross-compile for the target platform
+HINT ForeignArch: 279 files under /rootfs are built for amd64, but the stage targets arm64, use TARGETARCH or cross-compile for the target platform
 ```
 
 | Hint | Reported when |
