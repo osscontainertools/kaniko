@@ -35,6 +35,7 @@ const (
 	SnapshotUnchanged       Rule = "SnapshotUnchanged"
 	SnapshotRemovedLater    Rule = "SnapshotRemovedLater"
 	SnapshotMetadataRewrite Rule = "SnapshotMetadataRewrite"
+	SnapshotNonReproducible Rule = "SnapshotNonReproducible"
 	ForeignArch             Rule = "ForeignArch"
 	ElfLoaderMissing        Rule = "ElfLoaderMissing"
 	EntrypointNotRunnable   Rule = "EntrypointNotRunnable"
