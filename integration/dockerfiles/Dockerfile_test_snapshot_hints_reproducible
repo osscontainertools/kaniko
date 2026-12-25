@@ -1,0 +1,18 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS leftovers
+RUN printf 'cmd\n' > /root/.bash_history
+
+FROM ${IMAGE_REPO}busybox
+RUN mkdir -p /home/user /var/log/apt /tmp/var/log/apt \
+    && printf 'cmd\n' > /root/.bash_history \
+    && printf 'import os\n' > /root/.python_history \
+    && printf 'example.com\n' > /root/.wget-hsts \
+    && printf 'install\n' > /var/log/dpkg.log \
+    && printf 'history\n' > /var/log/apt/history.log \
+    && printf 'term\n' > /var/log/apt/term.log \
+    && : > /home/user/.bash_history \
+    && ln -s /dev/null /tmp/.wget-hsts \
+    && printf 'ignored\n' > /tmp/var/log/dpkg.log \
+    && printf 'ignored\n' > /tmp/var/log/apt/history.log
+RUN printf 'eipp\n' > /var/log/apt/eipp.log.xz
+COPY --from=leftovers /root/.bash_history /home/copied/.bash_history
