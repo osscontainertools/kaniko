@@ -1089,6 +1089,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			var appended, snapshot v1.Layer
 			reread := false
 			switch {
+			case config.FF.LayerHints && config.FF.LayerHintsCacheTmp && s.final:
+				reread = true
 			case !config.FF.SkipUnreadLayerCache:
 				reread = true
 			case s.saveStage && !s.final:
@@ -1169,6 +1171,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 	}
 	endCmd(nil)
+
+	if config.FF.LayerHints && config.FF.LayerHintsCacheTmp && s.final {
+		snapshot.ReportFinalTempDirs(s.image)
+	}
 
 	if !config.FF.DeferCachePush {
 		err := cacheGroup.Wait()

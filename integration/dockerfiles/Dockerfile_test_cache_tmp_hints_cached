@@ -1,0 +1,3 @@
+FROM debian:13.7
+RUN printf kept > /tmp/kept && printf removed > /tmp/removed
+RUN rm /tmp/removed

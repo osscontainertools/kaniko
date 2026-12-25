@@ -1,0 +1,6 @@
+FROM debian:13.7
+RUN mkdir -p /opt/conda/pkgs /custom/tagged \
+    && echo cache > /opt/conda/pkgs/index \
+    && printf 'Signature: 8a477f597d28d172789f06886806bc55\n' > /custom/tagged/CACHEDIR.TAG \
+    && echo cache > /custom/tagged/index \
+    && echo temp > /tmp/remaining
