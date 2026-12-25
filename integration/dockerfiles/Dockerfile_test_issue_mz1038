@@ -1,0 +1,5 @@
+# mz1038: the built image keeps the annotations of the base image's layers.
+# Breaks on v1.29.4. The layers of this pinned base carry ci.umo.uncompressed_blob_size.
+# Built with --reproducible, which appends the base layers again.
+FROM ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+RUN echo hi > /marker

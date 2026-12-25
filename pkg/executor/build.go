@@ -2602,6 +2602,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 					return nil, err
 				}
 			}
+			if config.FF.StripLayerAnnotations {
+				sourceImage = image_util.WithoutLayerAnnotations(sourceImage)
+			}
 			pushImage = sourceImage
 			annotations := map[string]string{}
 			if opts.PredefinedAnnotations {

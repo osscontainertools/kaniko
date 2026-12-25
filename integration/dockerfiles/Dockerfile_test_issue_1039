@@ -5,8 +5,6 @@ FROM debian
 # unresolved paths against resolved ones and emitted whiteouts for untouched
 # entries, including .wh.dev, so the image failed to extract when used as a base.
 # Two RUNs because the mismatch only surfaces once a prior layer exists to compare
-# against; debian rather than ubuntu because ubuntu's layers carry annotations
-# kaniko propagates and docker strips (#1038), which would fail this for an
-# unrelated reason.
+# against.
 RUN echo one > /a
 RUN echo two > /b
