@@ -106,6 +106,30 @@ var (
 		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
+	reproducibleAdvice = advice{
+		SourceUnknown:   "exclude it in .dockerignore for COPY or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
+	reproduciblePluralAdvice = advice{
+		SourceUnknown:   "exclude them in .dockerignore for COPY or remove them in the same RUN",
+		SourceContext:   "exclude them in .dockerignore",
+		SourceStage:     "remove them in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "remove them in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
+	wgetHstsAdvice = advice{
+		SourceUnknown:   "use wget --no-hsts or remove it in the same RUN",
+		SourceContext:   "exclude it in .dockerignore",
+		SourceStage:     "remove it in that stage or copy a narrower path",
+		SourceImage:     "copy a narrower path",
+		SourceRun:       "use wget --no-hsts or remove it in the same RUN",
+		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
 )
 
 // anchored rules match from the filesystem root, the others under any directory.
@@ -232,19 +256,24 @@ type ruleUsage struct {
 	files int
 }
 
+func hintOrigin(source HintSource, from string) string {
+	switch source {
+	case SourceStage:
+		return "copied from stage " + from + ", "
+	case SourceImage:
+		return "copied from image " + from + ", "
+	case SourceRemoteAdd:
+		return "added from a remote URL, "
+	default:
+		return ""
+	}
+}
+
 func ReportHints(files []string, source HintSource, from string, env []string, workdir string) {
 	if !config.FF.LayerHints {
 		return
 	}
-	origin := ""
-	switch source {
-	case SourceStage:
-		origin = "copied from stage " + from + ", "
-	case SourceImage:
-		origin = "copied from image " + from + ", "
-	case SourceRemoteAdd:
-		origin = "added from a remote URL, "
-	}
+	origin := hintOrigin(source, from)
 	rules := append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...)
 	usage := make([]ruleUsage, len(rules))
 	for _, file := range files {
@@ -487,6 +516,81 @@ func ReportMetadataRewrite(rewritten map[string]Rewritten, origins map[string]La
 			} else if count > 1 {
 				hint.Report(hint.SnapshotMetadataRewrite, "%s in %d files under %s %s had their metadata (mode/owner) rewritten, %s", units.HumanSize(float64(size)), count, common, originText(o), fmt.Sprintf(fix, "them"))
 			}
+		}
+	}
+}
+
+type fileRule struct {
+	path     string
+	anchored bool
+	advice   advice
+}
+
+var reproducibleFiles = []fileRule{
+	{"/.bash_history", false, reproducibleAdvice},
+	{"/.python_history", false, reproducibleAdvice},
+	{"/.wget-hsts", false, wgetHstsAdvice},
+	{"/var/log/dpkg.log", true, reproducibleAdvice},
+}
+
+var reproducibleDirs = []string{
+	"/var/log/apt/",
+}
+
+func matchFile(file string, r *fileRule) bool {
+	if r.anchored {
+		return file == r.path
+	}
+	return strings.HasSuffix(file, r.path)
+}
+
+func ReportNonReproducible(files []string, source HintSource, from string) {
+	origin := hintOrigin(source, from)
+	type dirCount struct {
+		count int
+		first string
+	}
+	dirs := make([]dirCount, len(reproducibleDirs))
+	for _, file := range files {
+		matched := false
+		for i := range reproducibleDirs {
+			if strings.HasPrefix(file, reproducibleDirs[i]) {
+				matched = true
+				fi, err := os.Lstat(file)
+				if err != nil {
+					logrus.Debugf("Checking %s for hints: %v", file, err)
+				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
+					d := &dirs[i]
+					if d.count == 0 {
+						d.first = file
+					}
+					d.count++
+				}
+				break
+			}
+		}
+		if matched {
+			continue
+		}
+		for i := range reproducibleFiles {
+			r := &reproducibleFiles[i]
+			if matchFile(file, r) {
+				fi, err := os.Lstat(file)
+				if err != nil {
+					logrus.Debugf("Checking %s for hints: %v", file, err)
+				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
+					hint.Report(hint.SnapshotNonReproducible, "%s, %s%s", file, origin, r.advice[source])
+				}
+				break
+			}
+		}
+	}
+	for i, d := range dirs {
+		if d.count == 1 {
+			hint.Report(hint.SnapshotNonReproducible, "%s, %s%s", d.first, origin, reproducibleAdvice[source])
+		} else if d.count > 1 {
+			dir := strings.TrimSuffix(reproducibleDirs[i], "/")
+			hint.Report(hint.SnapshotNonReproducible, "%d files under %s, %s%s", d.count, dir, origin, reproduciblePluralAdvice[source])
 		}
 	}
 }
