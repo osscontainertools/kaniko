@@ -680,6 +680,14 @@ KANIKO_IGNORE_HINTS=SnapshotCacheDir
 
 Multiple names can be passed as a comma-separated list.
 
+To fail the build when a hint is reported, list its name in `KANIKO_FAIL_ON_HINTS`:
+
+```sh
+KANIKO_FAIL_ON_HINTS=SnapshotSensitiveFile,EnvSecret,ArgSecret
+```
+
+See [layer hints](docs/layer-hints.md) for enforcement details and limitations.
+
 ### Telemetry
 
 Kaniko can export an OpenTelemetry trace of each build so you can track build times, cache hits and misses, and which Dockerfile instructions keep busting the cache. With the [GitLab components](#running-kaniko-in-gitlab-ci) and the [GitHub action](#running-kaniko-in-github-actions), set `telemetry: firn` or `telemetry: custom` with the endpoint, and they request the job's ID token themselves. On GitHub, the job needs the permission `id-token: write`.
