@@ -148,13 +148,14 @@ func mintIDToken(requestURL, requestToken string) (string, error) {
 
 // Arguments to build Dockerfiles with, used for both docker and kaniko builds
 var argsMap = map[string][]string{
-	"Dockerfile_test_run":        {"file=/file"},
-	"Dockerfile_test_run_new":    {"file=/file"},
-	"Dockerfile_test_run_redo":   {"file=/file"},
-	"Dockerfile_test_workdir":    {"workdir=/arg/workdir"},
-	"Dockerfile_test_add":        {"file=context/foo"},
-	"Dockerfile_test_arg_secret": {"SSH_PRIVATE_KEY", "SSH_PUBLIC_KEY=Pµbl1cK€Y"},
-	"Dockerfile_test_onbuild":    {"file=/tmp/onbuild"},
+	"Dockerfile_test_run":             {"file=/file"},
+	"Dockerfile_test_run_new":         {"file=/file"},
+	"Dockerfile_test_run_redo":        {"file=/file"},
+	"Dockerfile_test_workdir":         {"workdir=/arg/workdir"},
+	"Dockerfile_test_add":             {"file=context/foo"},
+	"Dockerfile_test_arg_secret":      {"SSH_PRIVATE_KEY", "SSH_PUBLIC_KEY=Pµbl1cK€Y"},
+	"Dockerfile_test_run_secret_hint": {"PASSWORD=01234567" + "89ABCDEF"},
+	"Dockerfile_test_onbuild":         {"file=/tmp/onbuild"},
 	"Dockerfile_test_scratch": {
 		"image=scratch",
 		"hello=hello-value",
@@ -780,6 +781,23 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_run_secret_hint": func(_ string, out []byte) error {
+		const message = "HINT RunSecret: RUN contains a token that can be stored in the image history, use RUN --mount=type=secret"
+		count := 0
+		for line := range strings.SplitSeq(string(out), "\n") {
+			_, hintText, found := strings.Cut(line, "HINT RunSecret:")
+			if found {
+				count++
+				if strings.TrimSpace(hintText) != strings.TrimPrefix(message, "HINT RunSecret: ") {
+					return fmt.Errorf("unexpected RunSecret hint: %s", line)
+				}
+			}
+		}
+		if count != 2 {
+			return fmt.Errorf("output must contain exactly two RunSecret hints, got %d", count)
+		}
+		return nil
+	},
 	"Dockerfile_test_env_build_only_hint": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT EnvBuildOnly: DEBIAN_FRONTEND only affects the build and is stored in the image config, use ARG DEBIAN_FRONTEND",
@@ -848,6 +866,12 @@ var outputChecks = map[string]func(string, []byte) error{
 }
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_run_secret_hint": func(_ string, out []byte) error {
+		if n := strings.Count(string(out), "Found cached layer"); n < 4 {
+			return fmt.Errorf("expected four cached RUN layers, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_cache_shared_base": func(_ string, out []byte) error {
 		if !strings.Contains(string(out), "Eliminating stage") {
 			return fmt.Errorf("output must contain Eliminating stage")
@@ -1179,6 +1203,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_cache_perm":         {},
 		"Dockerfile_test_cache_copy":         {},
 		"Dockerfile_test_cache_shared_base":  {},
+		"Dockerfile_test_run_secret_hint":    {},
 		"Dockerfile_test_issue_3429":         {},
 		"Dockerfile_test_issue_workdir":      {},
 		"Dockerfile_test_issue_add":          {},

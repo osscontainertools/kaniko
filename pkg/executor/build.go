@@ -851,6 +851,15 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 		logrus.Info(command.String())
 
+		if config.FF.LayerHints {
+			switch command.(type) {
+			case *commands.RunCommand, *commands.RunMarkerCommand, *commands.CachingRunCommand:
+				if hint.ContainsToken(command.String()) {
+					hint.Report(hint.RunSecret, "RUN contains a token that can be stored in the image history, use RUN --mount=type=secret")
+				}
+			}
+		}
+
 		if timing.TracingEnabled() {
 			commandText := command.String()
 			if config.EnvBool(tracing.OmitDockerfileEnv) {

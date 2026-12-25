@@ -36,6 +36,7 @@ const (
 	SnapshotRemovedLater    Rule = "SnapshotRemovedLater"
 	SnapshotMetadataRewrite Rule = "SnapshotMetadataRewrite"
 	RunApkCacheMount        Rule = "RunApkCacheMount"
+	RunSecret               Rule = "RunSecret"
 	WorkdirIgnored          Rule = "WorkdirIgnored"
 	EnvSecret               Rule = "EnvSecret"
 	EnvBuildOnly            Rule = "EnvBuildOnly"
