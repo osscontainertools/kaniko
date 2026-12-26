@@ -111,10 +111,16 @@ type stageBuilder struct {
 	stageNames      map[int]string
 	plannedUnpack   *bool
 	layerActions    map[int]layerAction
+	pkgUpdates      [hint.PkgManagerCount]pkgUpdateOrigin
 	push            bool
 	saveStage       bool
 	// zero unless the stage's layers are hinted for --reproducible
 	reproducibleSince time.Time
+}
+
+type pkgUpdateOrigin struct {
+	cmd  string
+	line int
 }
 
 type layerAction int
@@ -860,6 +866,19 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			case *commands.RunCommand, *commands.RunMarkerCommand, *commands.CachingRunCommand:
 				if hint.ContainsToken(command.String()) {
 					hint.Report(hint.RunSecret, "RUN contains a token that can be stored in the image history, use RUN --mount=type=secret")
+				}
+			}
+		}
+
+		if config.FF.LayerHints {
+			actions := commands.RunPkgUsage(command, s.cf.Config.Shell)
+			for mgr, act := range actions {
+				prev := s.pkgUpdates[mgr]
+				if act.InstallBeforeUpdate != "" && prev.cmd != "" {
+					hint.ReportSeparatePkgUpdate(hint.PkgManager(mgr), act.InstallBeforeUpdate, prev.cmd, prev.line)
+				}
+				if act.Update != "" {
+					s.pkgUpdates[mgr] = pkgUpdateOrigin{cmd: act.Update, line: s.lines[index]}
 				}
 			}
 		}
@@ -2435,6 +2454,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			inImage[stage.BaseImageIndex] = true
 		}
 	}
+	stagePkgUpdates := make([][hint.PkgManagerCount]pkgUpdateOrigin, lastStage.Index+1)
 	for _, stage := range kanikoStages {
 		remoteBase[stage.Index] = stage
 		if stage.BaseImageStoredLocally {
@@ -2491,6 +2511,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			sb.plannedUnpack = &planned
 		}
 		sb.layerActions = layerActions[stage.Index]
+		if stage.BaseImageStoredLocally {
+			sb.pkgUpdates = stagePkgUpdates[stage.BaseImageIndex]
+		}
 		logrus.Infof("Building stage '%v' [idx: '%v', base-idx: '%v']",
 			stage.BaseName, stage.Index, stage.BaseImageIndex)
 
@@ -2557,6 +2580,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
+		stagePkgUpdates[stage.Index] = sb.pkgUpdates
 
 		reviewConfig(stage, &sb.cf.Config)
 
