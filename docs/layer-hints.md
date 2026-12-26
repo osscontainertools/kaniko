@@ -8,6 +8,7 @@
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
+| `SnapshotBaseRewrite` | base-image files whose content a `RUN` rewrote, such as `apt-get upgrade`, so they are stored twice |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
@@ -19,6 +20,7 @@ HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret 
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
+HINT SnapshotBaseRewrite: 42MB in 318 files from the base image were rewritten, update the base image
 ```
 
 | Hint | Reported when |
@@ -29,6 +31,6 @@ HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had 
 | `EnvBuildOnly` | `ENV` sets a variable that only affects the build, such as `DEBIAN_FRONTEND`, `PIP_NO_CACHE_DIR` or `NPM_CONFIG_LOGLEVEL`, or a proxy variable such as `HTTP_PROXY`, which is a predefined ARG, so it is stored in the image config and set in every container run from the image |
 | `ArgSecret` | `ARG` resolves, from its default or a `--build-arg`, to a value that contains such a token. docker stores ARG values in the image history, and so does kaniko for a literal default when `--single-snapshot` makes the ARG the snapshotted command |
 
-`SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
+`SnapshotMetadataRewrite` and `SnapshotBaseRewrite` need the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). `SnapshotMetadataRewrite` skips files from the base image, because a `RUN` is the only way to change them. `SnapshotBaseRewrite` covers content changes to base-image files once at least 10 files totaling 5MB are rewritten.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).

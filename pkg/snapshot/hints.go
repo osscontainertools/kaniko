@@ -491,6 +491,40 @@ func ReportMetadataRewrite(rewritten map[string]Rewritten, origins map[string]La
 	}
 }
 
+const (
+	minBaseRewriteFiles = 10
+	minBaseRewriteBytes = 5 * units.MB
+)
+
+func ReportBaseRewrite(files []string) {
+	var size int64
+	count := 0
+	common := ""
+	for _, file := range files {
+		fi, err := os.Lstat(file)
+		if err != nil {
+			logrus.Debugf("Checking %s for hints: %v", file, err)
+		} else if fi.Mode().IsRegular() {
+			size += fi.Size()
+			count++
+			if count == 1 {
+				common = filepath.Dir(file)
+			} else {
+				for common != "/" && !strings.HasPrefix(file, common+"/") {
+					common = filepath.Dir(common)
+				}
+			}
+		}
+	}
+	if count >= minBaseRewriteFiles && size >= minBaseRewriteBytes {
+		if common == "/" {
+			hint.Report(hint.SnapshotBaseRewrite, "%s in %d files from the base image were rewritten, update the base image", units.HumanSize(float64(size)), count)
+		} else {
+			hint.Report(hint.SnapshotBaseRewrite, "%s in %d files under %s from the base image were rewritten, update the base image", units.HumanSize(float64(size)), count, common)
+		}
+	}
+}
+
 func matchDir(file string, r *pathRule) string {
 	if r.anchored {
 		if strings.HasPrefix(file, r.dir) {
