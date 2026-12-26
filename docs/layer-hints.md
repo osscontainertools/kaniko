@@ -34,7 +34,7 @@ HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targ
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
 
-`ForeignArch` checks the programs on `PATH` and the ones `ENTRYPOINT` and `CMD` start, including those from the base image.
+`ForeignArch` checks the programs on `PATH` and the ones `ENTRYPOINT`, `CMD` and `HEALTHCHECK` start, including those from the base image.
 Binaries that are there on purpose, such as `qemu-*`, `tool-linux-amd64` or files in a sysroot, are not reported.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, or on the stage span for `ForeignArch`, see [Telemetry attributes](telemetry.md).

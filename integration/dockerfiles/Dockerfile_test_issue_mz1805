@@ -19,6 +19,7 @@ COPY --from=fixtures /files/s390x /usr/local/bin/mainframe
 FROM base AS output
 COPY --from=amd64 /bin/busybox /app/server
 COPY --from=amd64 /bin/busybox /app/helper
+COPY --from=amd64 /bin/busybox /app/probe
 COPY --from=fixtures /files/amd64 /usr/local/bin/tool
 COPY --from=fixtures /files/amd64 /app/prebuilds/linux-x64/addon.node
 COPY --from=fixtures /files/amd64 /usr/aarch64-sysroot/lib/libc.so
@@ -31,6 +32,7 @@ COPY --from=fixtures /files/amd64 /usr/local/bin/replaced
 COPY --from=fixtures /files/arm64 /usr/local/bin/replaced
 ENTRYPOINT ["/app/server"]
 CMD ["/app/helper"]
+HEALTHCHECK CMD ["/app/probe"]
 
 FROM base AS auxiliary
 COPY --from=amd64 /bin/busybox /usr/local/bin/auxiliary

@@ -66,8 +66,12 @@ func ReportForeignArch(cfg v1.Config, target string) {
 			dirs = append(dirs, resolved)
 		}
 	}
+	var healthcheck []string
+	if cfg.Healthcheck != nil && len(cfg.Healthcheck.Test) > 0 && cfg.Healthcheck.Test[0] == "CMD" {
+		healthcheck = cfg.Healthcheck.Test[1:]
+	}
 	programs := []string{}
-	for _, command := range [][]string{cfg.Entrypoint, cfg.Cmd} {
+	for _, command := range [][]string{cfg.Entrypoint, cfg.Cmd, healthcheck} {
 		if len(command) == 0 || command[0] == "" {
 			continue
 		}

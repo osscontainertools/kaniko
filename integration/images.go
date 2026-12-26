@@ -200,6 +200,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
 	"Dockerfile_test_stopsignal":     {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_healthcheck":    {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
+	"Dockerfile_test_issue_mz1805":   {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_issue_mz1133_1": {"FF_KANIKO_COPY_AS_ROOT=0"},
 	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
 	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
@@ -355,7 +356,7 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 // Arguments to build Dockerfiles with when building with docker
 var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_target":               {"--target=second"},
-	"Dockerfile_test_issue_mz1805":         {"--platform=linux/arm64", "--target=output"},
+	"Dockerfile_test_issue_mz1805":         {"--platform=linux/arm64", "--target=output", "--output=type=image,oci-mediatypes=false"},
 	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
 	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=context/foo"},
@@ -685,7 +686,7 @@ var diffArgsMap = map[string][]string{
 var outputChecks = map[string]func(string, []byte) error{
 	"Dockerfile_test_issue_mz1805": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT ForeignArch: /app/server and 2 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
+			"HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
 			"HINT ForeignArch: /usr/local/bin/mainframe is built for s390x, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
 		} {
 			if !strings.Contains(string(out), s) {
