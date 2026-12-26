@@ -178,6 +178,8 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 type Output struct {
 	Image v1.Image
 	Index v1.ImageIndex
+	// Job is the position of the image's options in the BuildImages call
+	Job int
 }
 
 func getDigest(image v1.Image) ([]byte, error) {

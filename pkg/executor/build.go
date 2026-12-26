@@ -98,6 +98,7 @@ type snapShotter interface {
 // stageBuilder contains all fields necessary to build one stage of a Dockerfile
 type stageBuilder struct {
 	index           int
+	job             int
 	final           bool
 	image           v1.Image
 	mixedBase       bool
@@ -265,6 +266,7 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 	}
 	s := &stageBuilder{
 		index:           stage.Index,
+		job:             stage.Job,
 		final:           stage.Final,
 		image:           sourceImage,
 		mixedBase:       image_util.MixesMediaTypes(man),
@@ -989,14 +991,14 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				return false, fmt.Errorf("%s: %w", command.String(), err)
 			}
 			if s.layerActions[index] == layerLoad && layer != nil {
-				_, err := os.Stat(filepath.Join(config.KanikoLayersDir, ci.cacheKeys[index]))
+				_, err := os.Stat(storedLayerPath(s.job, ci.cacheKeys[index]))
 				if err != nil {
 					return false, fmt.Errorf("loading stored layer of %q: %w", command.String(), err)
 				}
 			}
 			memo, ok := layerCache.(*memoizedLayerCache)
 			if s.layerActions[index] == layerStore && layer != nil && ok {
-				stored, err := storeCachedLayer(layer, filepath.Join(config.KanikoLayersDir, ci.cacheKeys[index]))
+				stored, err := storeCachedLayer(layer, storedLayerPath(s.job, ci.cacheKeys[index]))
 				if err != nil {
 					return false, fmt.Errorf("storing layer: %w", err)
 				}
@@ -1156,7 +1158,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				if command.ShouldCacheOutput() && len(opts.CacheTo) > 0 {
 					memo, ok := layerCache.(*memoizedLayerCache)
 					if s.layerActions[index] == layerStore && ok {
-						stored := filepath.Join(config.KanikoLayersDir, ck)
+						stored := storedLayerPath(s.job, ck)
 						err := os.Link(tarPath, stored)
 						if err != nil {
 							return false, fmt.Errorf("storing layer: %w", err)
@@ -1868,13 +1870,14 @@ type pushedLayer struct {
 	origin *name.Repository
 }
 
-func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCacheInfo, opts *config.KanikoOptions, fileContext util.FileContext, crossStageDependencies map[int][]string, mountDependencies map[int][]string, layerCache *memoizedLayerCache, externalImageDigests map[string]string, sharedRemote map[string]bool, layerActions map[int]map[int]layerAction) (retErr error) {
+func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCacheInfo, jobs []*config.KanikoOptions, fileContexts []util.FileContext, crossStageDependencies map[int][]string, mountDependencies map[int][]string, layerCaches []*memoizedLayerCache, externalImageDigests map[string]string, sharedRemote map[string]bool, layerActions map[int]map[int]layerAction) (retErr error) {
 	printf := func(format string, args ...any) {
 		if retErr == nil {
 			_, retErr = fmt.Fprintf(w, format, args...)
 		}
 	}
 
+	opts := jobs[0]
 	if opts.PreserveContext {
 		printf("SAVE CONTEXT\n")
 	}
@@ -1893,7 +1896,8 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			printf("STREAM %s %s%s\n", ref, config.KanikoInterStageDepsDir, ref)
 		}
 	}
-	for _, s := range stages {
+	for i, s := range stages {
+		opts, fileContext, layerCache := jobs[s.Job], fileContexts[s.Job], layerCaches[s.Job]
 		resetFlag := ""
 		if len(s.Reset) > 0 {
 			resetFlag = "--reset=" + strings.Join(s.Reset, ",") + " "
@@ -1996,7 +2000,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			if opts.Cache && config.FF.CacheLookahead {
 				ci := cacheInfo[s.Index]
 				if ck := ci.cacheKeys[jdx]; ck != "" {
-					stored := filepath.Join(config.KanikoLayersDir, ck)
+					stored := storedLayerPath(s.Job, ck)
 					if ci.cacheHits[jdx] {
 						if action == layerLoad {
 							printf("  LOAD %s\n", stored)
@@ -2089,7 +2093,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 		if len(filesToSave) > 0 {
 			printf("SAVE FILES %v %s%d\n", filesToSave, config.KanikoInterStageDepsDir, s.Index)
 		}
-		if !config.FF.ImageStages || s.Unpack || (s.Index == 0 && opts.InitialFSUnpacked) {
+		if !config.FF.ImageStages || s.Unpack || (s.Index == 0 && opts.InitialFSUnpacked) || endsEarlierJob(stages, i) {
 			printf("CLEAN\n")
 		}
 		printf("\n")
@@ -2101,7 +2105,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 // DoBuild is kept for code that imports kaniko.
 func DoBuild(opts *config.KanikoOptions) (*Output, error) {
 	outputs := make(chan *Output, 1)
-	err := BuildImages(opts, outputs)
+	err := BuildImages([]*config.KanikoOptions{opts}, outputs)
 	if err != nil {
 		return nil, err
 	}
@@ -2109,29 +2113,16 @@ func DoBuild(opts *config.KanikoOptions) (*Output, error) {
 	return <-outputs, nil
 }
 
-func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr error) {
+// jobs share one build context and either all or none use the cache, see sharesBuild
+func BuildImages(jobs []*config.KanikoOptions, outputs chan<- *Output) (retErr error) {
+	opts := jobs[0]
 	started := time.Now()
 	stageFinalCacheKeys := make(map[int]string)
 
 	_, endPlanning := timing.Scope("Planning")
 	defer endPlanning()
 
-	var predefinedArgs []string
-	var err error
-	if config.FF.FromPredefinedArgs {
-		predefinedArgs, err = dockerfile.PredefinedArgs(opts.CustomPlatform)
-		if err != nil {
-			return err
-		}
-	}
-	t := timing.Start("Parsing Dockerfile")
-	stages, metaArgs, err := dockerfile.ParseStages(opts.DockerfilePath, predefinedArgs, opts.BuildArgs)
-	t.End()
-	if err != nil {
-		return err
-	}
-
-	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs)
+	kanikoStages, externalImages, err := planJobs(jobs)
 	if err != nil {
 		return err
 	}
@@ -2140,12 +2131,15 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 		stageNames[s.Index] = s.Name
 	}
 
-	fileContext, err := util.NewFileContextFromDockerfile(opts.DockerfilePath, opts.SrcContext)
-	if err != nil {
-		return err
+	fileContexts := make([]util.FileContext, len(jobs))
+	for i, job := range jobs {
+		fileContexts[i], err = util.NewFileContextFromDockerfile(job.DockerfilePath, job.SrcContext)
+		if err != nil {
+			return err
+		}
 	}
 
-	crossStageDependencies, mountDependencies, copySources, _, err := CalculateDependencies(kanikoStages, opts, fileContext, nil)
+	crossStageDependencies, mountDependencies, copySources, err := calculateJobDependencies(kanikoStages, jobs, fileContexts, nil)
 	if err != nil {
 		return err
 	}
@@ -2154,26 +2148,40 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 	assert.Assert("executor.build.stages-nonempty", len(kanikoStages) > 0, "no stages to build")
 
 	// Some stages may refer to other random images, not previous stages
-	externalImageDigests, extraStageImages, err := resolveExtraStageDigests(kanikoStages, externalImages, opts)
-	if err != nil {
-		return err
+	externalImageDigests := map[string]string{}
+	extraStageImages := map[string]v1.Image{}
+	jobImageDigests := make([]map[string]string, len(jobs))
+	baseArgs := make([]*dockerfile.BuildArgs, len(jobs))
+	for i, job := range jobs {
+		own := stagesOfJob(kanikoStages, i)
+		digests, images, err := resolveExtraStageDigests(own, externalImages[i], job)
+		if err != nil {
+			return err
+		}
+		jobImageDigests[i] = digests
+		maps.Copy(externalImageDigests, digests)
+		maps.Copy(extraStageImages, images)
+		baseArgs[i] = dockerfile.NewBuildArgs(job.BuildArgs)
+		err = baseArgs[i].InitPredefinedArgs(job.CustomPlatform, own[len(own)-1].Name)
+		if err != nil {
+			return err
+		}
 	}
 	lastStage := kanikoStages[len(kanikoStages)-1]
 	assert.Assert("executor.build.last-stage-final", lastStage.Final, "last stage (index %d, name %q) must be the final stage", lastStage.Index, lastStage.Name)
-	baseArgs := dockerfile.NewBuildArgs(opts.BuildArgs)
-	err = baseArgs.InitPredefinedArgs(opts.CustomPlatform, lastStage.Name)
-	if err != nil {
-		return err
-	}
 
 	stageArgs := make([]*dockerfile.BuildArgs, lastStage.Index+1)
 	cacheInfo := make([]*stageCacheInfo, lastStage.Index+1)
 	stageBuilders := make([]*stageBuilder, lastStage.Index+1)
-	layerCache := newMemoizedLayerCache(NewLayerCache(opts))
+	layerCaches := make([]*memoizedLayerCache, len(jobs))
+	for i, job := range jobs {
+		layerCaches[i] = newMemoizedLayerCache(NewLayerCache(job))
+	}
 	if opts.Cache && config.FF.CacheLookahead {
 		images := make([]v1.Image, lastStage.Index+1)
 		stageConfigs := make([]v1.Config, lastStage.Index+1)
 		for _, stage := range kanikoStages {
+			opts, fileContext, layerCache := jobs[stage.Job], fileContexts[stage.Job], layerCaches[stage.Job]
 			var baseImage v1.Image
 			if stage.BaseImageStoredLocally {
 				baseImage = images[stage.BaseImageIndex]
@@ -2199,7 +2207,7 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 					return fmt.Errorf("precompute: %w", err)
 				}
 			}
-			args := baseArgs
+			args := baseArgs[stage.Job]
 			if stage.BaseImageStoredLocally {
 				args = resetArgs(stage, stageArgs[stage.BaseImageIndex], stageConfigs[stage.BaseImageIndex].Env)
 			}
@@ -2255,7 +2263,7 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 		copyDependencies := make(map[int]int)
 		readImageDigests := make(map[string]string)
 		for i, s := range kanikoStages {
-			isTarget := slices.ContainsFunc(opts.Target, func(t string) bool { return strings.EqualFold(t, s.Name) })
+			isTarget := slices.ContainsFunc(jobs[s.Job].Target, func(t string) bool { return strings.EqualFold(t, s.Name) })
 			if s.Push || s.Final || isTarget {
 				buildTargets[s.Index] = true
 			}
@@ -2316,9 +2324,9 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 			}
 		}
 		var onlyUsedStages []config.KanikoStage
-		for _, s := range kanikoStages {
+		for i, s := range kanikoStages {
 			if buildTargets[s.Index] || stagesDependencies[s.Index] > 0 || copyDependencies[s.Index] > 0 {
-				s.SaveStage = stagesDependencies[s.Index] > 0
+				s.SaveStage = stagesDependencies[s.Index] > 0 && !endsEarlierJob(kanikoStages, i)
 				onlyUsedStages = append(onlyUsedStages, s)
 			}
 		}
@@ -2326,7 +2334,7 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 
 		if config.FF.SkipCachedSources {
 			fetchedImageDigests = readImageDigests
-			crossStageDependencies, mountDependencies, _, _, err = CalculateDependencies(kanikoStages, opts, fileContext, cacheInfo)
+			crossStageDependencies, mountDependencies, _, err = calculateJobDependencies(kanikoStages, jobs, fileContexts, cacheInfo)
 			if err != nil {
 				return err
 			}
@@ -2335,15 +2343,23 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 
 	var layerActions map[int]map[int]layerAction
 	if opts.Cache && config.FF.CacheLookahead && config.FF.SharedLayerCache {
-		layerActions, err = sharedLayers(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, opts, fileContext)
-		if err != nil {
-			return err
+		layerActions = map[int]map[int]layerAction{}
+		for i, job := range jobs {
+			actions, err := sharedLayers(stagesOfJob(kanikoStages, i), cacheInfo, crossStageDependencies, mountDependencies, job, fileContexts[i])
+			if err != nil {
+				return err
+			}
+			maps.Copy(layerActions, actions)
 		}
 	}
 
-	unpacks, err := needsUnpack(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, layerActions, opts, fileContext)
-	if err != nil {
-		return err
+	unpacks := map[int]bool{}
+	for i, job := range jobs {
+		jobUnpacks, err := needsUnpack(stagesOfJob(kanikoStages, i), cacheInfo, crossStageDependencies, mountDependencies, layerActions, job, fileContexts[i])
+		if err != nil {
+			return err
+		}
+		maps.Copy(unpacks, jobUnpacks)
 	}
 	for i := range kanikoStages {
 		kanikoStages[i].Unpack = unpacks[kanikoStages[i].Index]
@@ -2351,7 +2367,7 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 
 	var sharedRemote map[string]bool
 	if config.FF.SharedBaseCache {
-		sharedRemote, err = sharedRemoteImages(kanikoStages, fetchedImageDigests, opts)
+		sharedRemote, err = sharedRemoteImages(kanikoStages, fetchedImageDigests, jobs)
 		if err != nil {
 			return err
 		}
@@ -2361,7 +2377,7 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 	printPlan := opts.Dryrun || config.EnvBool("KANIKO_PRINT_PLAN")
 	if printPlan || tracePlan {
 		var plan bytes.Buffer
-		err := RenderStages(&plan, kanikoStages, cacheInfo, opts, fileContext, crossStageDependencies, mountDependencies, layerCache, fetchedImageDigests, sharedRemote, layerActions)
+		err := RenderStages(&plan, kanikoStages, cacheInfo, jobs, fileContexts, crossStageDependencies, mountDependencies, layerCaches, fetchedImageDigests, sharedRemote, layerActions)
 		redacted := hint.RedactTokens(plan.String())
 		if printPlan {
 			if _, werr := io.WriteString(Out, redacted); err == nil {
@@ -2461,10 +2477,28 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 			inImage[stage.BaseImageIndex] = true
 		}
 	}
-	for _, stage := range kanikoStages {
+	for i, stage := range kanikoStages {
+		opts, fileContext, layerCache := jobs[stage.Job], fileContexts[stage.Job], layerCaches[stage.Job]
 		remoteBase[stage.Index] = stage
 		if stage.BaseImageStoredLocally {
 			remoteBase[stage.Index] = remoteBase[stage.BaseImageIndex]
+		}
+		// a job builds as if nothing had run before it
+		if i > 0 && endsEarlierJob(kanikoStages, i-1) {
+			WaitCachePushes()
+			err = util.ResetVolumes()
+			if err != nil {
+				return fmt.Errorf("failed to initialize ignore list: %w", err)
+			}
+			err = util.DeleteFilesystem()
+			if err != nil {
+				return fmt.Errorf("deleting file system before stage %d: %w", stage.Index, err)
+			}
+			snapshotter, err = makeSnapshotter(opts)
+			if err != nil {
+				return err
+			}
+			started = time.Now()
 		}
 		endStage()
 		stageSpan, closeStage := timing.Scope("Stage")
@@ -2496,7 +2530,7 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 		}
 		remoteBaseImage[stage.Index] = baseImage
 
-		args := baseArgs
+		args := baseArgs[stage.Job]
 		if stage.BaseImageStoredLocally {
 			remoteBaseImage[stage.Index] = remoteBaseImage[stage.BaseImageIndex]
 			baseConfig, err := baseImage.ConfigFile()
@@ -2723,7 +2757,7 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 				pushImage = mutate.Annotations(sourceImage, annotations).(v1.Image)
 			}
 			if opts.Provenance && read {
-				statement, err := provenanceStatement(pushImage, opts, kanikoStages, externalImageDigests, started, created)
+				statement, err := provenanceStatement(pushImage, opts, stagesOfJob(kanikoStages, stage.Job), jobImageDigests[stage.Job], started, created)
 				if err != nil {
 					return fmt.Errorf("creating provenance: %w", err)
 				}
@@ -2744,7 +2778,7 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 					return fmt.Errorf("creating index: %w", err)
 				}
 			}
-			outputs <- &Output{Image: pushImage, Index: pushIndex}
+			outputs <- &Output{Image: pushImage, Index: pushIndex, Job: stage.Job}
 		}
 		if stage.Final {
 			return nil
@@ -3093,7 +3127,8 @@ func loadSharedBase(digest string) (v1.Image, error) {
 
 // sharedRemoteImages returns the digests of remote images that are read more than once,
 // by several unpacking stages, by a COPY --from, or by a re-read on push or save.
-func sharedRemoteImages(stages []config.KanikoStage, externalImageDigests map[string]string, opts *config.KanikoOptions) (map[string]bool, error) {
+func sharedRemoteImages(stages []config.KanikoStage, externalImageDigests map[string]string, jobs []*config.KanikoOptions) (map[string]bool, error) {
+	opts := jobs[0]
 	shared := map[string]bool{}
 	reads := map[string]int{}
 	retried := config.FF.VerifyLayerDigest && opts.ImageFSExtractRetry > 0
@@ -3111,7 +3146,7 @@ func sharedRemoteImages(stages []config.KanikoStage, externalImageDigests map[st
 		}
 		pushRereads := false
 		if s.Push {
-			rereads, err := pushStageRereadsBase(s, opts)
+			rereads, err := pushStageRereadsBase(s, jobs[s.Job])
 			if err != nil {
 				return nil, err
 			}

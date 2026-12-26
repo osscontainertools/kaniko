@@ -1,0 +1,38 @@
+FROM alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS base
+  FETCH alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  UNPACK alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+ARG VARIANT
+RUN install ${VARIANT}
+SAVE FILES [/bin] /kaniko/deps/0
+CLEAN
+
+FROM alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS app
+  FETCH alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  UNPACK alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+VOLUME /data
+COPY --from=0 /bin /copied
+RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
+PUSH [registry.example.com/app:latest]
+  UPLOAD sha256:55afa1ecc21d2bb5e5045f32dafee56272ffd89860bac26f6c32123439af26a4
+  UPLOAD COPY --from=0 /bin /copied
+  UPLOAD RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
+CLEAN
+
+FROM alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS base
+  FETCH alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  UNPACK alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+ARG VARIANT
+RUN install ${VARIANT}
+SAVE FILES [/bin] /kaniko/deps/2
+CLEAN
+
+FROM alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS app
+  FETCH alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  UNPACK alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+VOLUME /data
+COPY --from=0 /bin /copied
+RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
+PUSH [registry.example.com/app:debug]
+  UPLOAD sha256:55afa1ecc21d2bb5e5045f32dafee56272ffd89860bac26f6c32123439af26a4
+  UPLOAD COPY --from=0 /bin /copied
+  UPLOAD RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
