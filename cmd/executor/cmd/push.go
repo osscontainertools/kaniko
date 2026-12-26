@@ -61,10 +61,11 @@ docker-save format tarball (regular file) or at an OCI image layout (directory).
 			return fmt.Errorf("path %s not readable: %w", path, err)
 		}
 
-		err = executor.CheckPushPermissions(pushOpts)
+		http1Registries, err := executor.CheckPushPermissions(pushOpts)
 		if err != nil {
 			return fmt.Errorf("checking push permissions: %w", err)
 		}
+		pushOpts.HTTP1Registries = append(pushOpts.HTTP1Registries, http1Registries...)
 
 		out, err := executor.LoadImage(path)
 		if err != nil {

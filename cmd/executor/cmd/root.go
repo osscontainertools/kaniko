@@ -329,7 +329,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		checkPush := func() error {
 			for _, topts := range pushing {
 				check := timing.Start("Checking push permissions")
-				err := executor.CheckPushPermissions(topts)
+				http1Registries, err := executor.CheckPushPermissions(topts)
 				check.End()
 				if err != nil {
 					logrus.Warnf("make sure you entered the correct tag name, that you are authenticated correctly, and try again.")
@@ -347,13 +347,15 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 					}
 					return fmt.Errorf("error checking push permissions: %w", err)
 				}
+				opts.HTTP1Registries = append(opts.HTTP1Registries, http1Registries...)
 			}
 			return nil
 		}
 		// without scoped certificates MakeTransport, which the build calls too, appends to a pool the checks read,
-		// and --pre-cleanup can delete a certificate file before a check has loaded it
+		// and --pre-cleanup can delete a certificate file before a check has loaded it.
+		// A probe of the upload window fills in opts.HTTP1Registries, which the build reads.
 		checks.Go(checkPush)
-		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates || opts.PreCleanup {
+		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates || opts.PreCleanup || config.FF.ProbeUploadWindow {
 			err := checks.Wait()
 			if err != nil {
 				return err
