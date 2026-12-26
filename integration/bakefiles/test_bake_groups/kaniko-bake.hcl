@@ -6,7 +6,9 @@ group "release" {
   targets = ["app", "tools"]
 }
 
-target "app" {}
+target "app" {
+  target = "app"
+}
 
 target "tools" {}
 

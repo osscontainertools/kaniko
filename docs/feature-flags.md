@@ -12,6 +12,7 @@ FF_KANIKO_ADD_FOLLOW_SYMLINK=true
 FF_KANIKO_ADD_RESOLVE_ONCE=true
 FF_KANIKO_ALIGN_HISTORY=true
 FF_KANIKO_ARG_LITERAL_NAME=true
+FF_KANIKO_BAKE_DEFAULT_LAST_STAGE=true
 FF_KANIKO_CACHE_ADD_SOURCES=true
 FF_KANIKO_CACHE_COPY_FROM=true
 FF_KANIKO_CACHE_IMAGE_INDEX=true
@@ -134,6 +135,13 @@ Becomes default in `v1.30.0`.
 
 An `ARG` whose name contains a variable, ie. `ARG ${NAME}=value`, expands the variable in the name and declares the resulting name instead.
 Set this flag to `true` to keep the `ARG` name as written.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_BAKE_DEFAULT_LAST_STAGE`
+
+A bakefile target without `target` builds the stage named after the block, and fails if there is none.
+Set this flag to `true` to build the last stage instead.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

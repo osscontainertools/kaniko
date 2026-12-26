@@ -7,10 +7,12 @@ group "release" {
 }
 
 target "app" {
+  target      = "app"
   destination = ["registry.example.com/app:latest"]
 }
 
 target "tools" {
+  target      = "tools"
   destination = ["registry.example.com/tools:latest"]
 }
 

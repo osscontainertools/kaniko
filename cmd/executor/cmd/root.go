@@ -407,7 +407,11 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			}
 			topts.SrcContext, topts.DockerfilePath, topts.ContextSource, topts.CI = in.srcContext, in.dockerfile, in.source, in.ci
 		}
-		if target.ID != "" {
+		switch {
+		case target.ID == "":
+		case target.Stage == "":
+			logrus.Infof("Building target %q", target.ID)
+		default:
 			logrus.Infof("Building target %q [stage: %q]", target.ID, target.Stage)
 		}
 		_, endBuild := timing.Scope("Total Build Time")

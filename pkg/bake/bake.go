@@ -35,6 +35,8 @@ import (
 	"github.com/zclconf/go-cty/cty/convert"
 	"github.com/zclconf/go-cty/cty/function"
 	"github.com/zclconf/go-cty/cty/function/stdlib"
+
+	"github.com/osscontainertools/kaniko/pkg/config"
 )
 
 type Target struct {
@@ -174,7 +176,7 @@ func Parse(path string, vars map[string]string) (*Bakefile, error) {
 			}
 			t.Name = label
 			t.Block = label
-			if t.Target == "" {
+			if t.Target == "" && !config.FF.BakeDefaultLastStage {
 				t.Target = label
 			}
 			if named {

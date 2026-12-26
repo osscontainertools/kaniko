@@ -1,0 +1,7 @@
+FROM debian:13
+  FETCH debian:13
+  UNPACK debian:13
+RUN echo last
+PUSH [registry.example.com/app:latest]
+  UPLOAD sha256:b0a8c25fcc4a1bd6fb20746ceefa341604da76e8a8044eb166aa1ed4933a72c4
+  UPLOAD RUN echo last
