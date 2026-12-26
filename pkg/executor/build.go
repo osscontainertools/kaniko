@@ -1255,10 +1255,15 @@ func hintSource(command commands.DockerCommand, opts *config.KanikoOptions, stag
 }
 
 func layersRead(saveStage, final, push bool, opts *config.KanikoOptions) bool {
-	// sync with the outputs written by DoPush
-	imageWritten := !opts.NoPush || opts.TarPath != "" || opts.OCILayoutPath != "" || opts.IndexFile != "" ||
-		opts.DigestFile != "" || opts.ImageNameDigestFile != "" || opts.ImageNameTagDigestFile != ""
-	return (saveStage && !final) || len(opts.CacheTo) > 0 || (push && imageWritten)
+	switch {
+	case saveStage && !final, len(opts.CacheTo) > 0:
+		return true
+	case push:
+		// sync with the outputs written by DoPush
+		return !opts.NoPush || opts.TarPath != "" || opts.OCILayoutPath != "" || opts.IndexFile != "" ||
+			opts.DigestFile != "" || opts.ImageNameDigestFile != "" || opts.ImageNameTagDigestFile != ""
+	}
+	return false
 }
 
 func shouldTakeSnapshot(isMetadataCmd bool, isLastCommand bool, opts *config.KanikoOptions) bool {
