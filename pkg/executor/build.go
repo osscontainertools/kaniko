@@ -2075,9 +2075,63 @@ func BuildImages(jobs []*config.KanikoOptions, outputs chan<- *Output) (retErr e
 	_, endPlanning := timing.Scope("Planning")
 	defer endPlanning()
 
-	kanikoStages, externalImages, err := planJobs(jobs)
-	if err != nil {
-		return err
+	var predefinedArgs []string
+	var err error
+	if config.FF.FromPredefinedArgs {
+		predefinedArgs, err = dockerfile.PredefinedArgs(opts.CustomPlatform)
+		if err != nil {
+			return err
+		}
+	}
+
+	var kanikoStages []config.KanikoStage
+	externalImages := make([][]string, len(jobs))
+	pushed := map[string]bool{}
+	offset := 0
+	for i, job := range jobs {
+		t := timing.Start("Parsing Dockerfile")
+		stages, metaArgs, err := dockerfile.ParseStages(job.DockerfilePath, predefinedArgs, job.BuildArgs)
+		t.End()
+		if err != nil {
+			return err
+		}
+		own, external, err := dockerfile.MakeKanikoStages(job, stages, metaArgs)
+		if err != nil {
+			return err
+		}
+
+		// all pushes happen after the last job is built
+		reads := slices.Clone(external)
+		for _, s := range own {
+			if !s.BaseImageStoredLocally && s.BaseName != constants.NoBaseImage {
+				reads = append(reads, s.BaseName)
+			}
+		}
+		for _, image := range reads {
+			ref, err := name.ParseReference(image, name.WeakValidation)
+			if err == nil && pushed[ref.Name()] {
+				return fmt.Errorf("%s is pushed by an earlier target, which FF_KANIKO_BAKE_SINGLE_PASS does not support", image)
+			}
+		}
+		if !job.NoPush {
+			for _, destination := range job.Destinations {
+				ref, err := name.ParseReference(destination, name.WeakValidation)
+				if err != nil {
+					return err
+				}
+				pushed[ref.Name()] = true
+			}
+		}
+
+		externalImages[i] = external
+		kanikoStages = append(kanikoStages, offsetStages(own, i, offset)...)
+		offset = kanikoStages[len(kanikoStages)-1].Index + 1
+		if i < len(jobs)-1 {
+			last := &kanikoStages[len(kanikoStages)-1]
+			last.Final = false
+			// nothing depends on the last stage of a job
+			last.SaveStage = false
+		}
 	}
 	stageNames := map[int]string{}
 	for _, s := range kanikoStages {
