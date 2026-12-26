@@ -1,0 +1,21 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS builder
+RUN mkdir -p /built/node_modules /built/.venv /built/venv /built/target \
+    && echo ok > /built/node_modules/index.js \
+    && echo ok > /built/.venv/pyvenv.cfg \
+    && echo ok > /built/venv/pyvenv.cfg \
+    && echo ok > /built/target/app
+
+FROM ${IMAGE_REPO}busybox
+COPY context/foo /app/node_modules/pkg/target/index.js
+COPY context/foo /app/.venv/pyvenv.cfg
+COPY context/foo /app/venv/pyvenv.cfg
+COPY context/foo /app/target/app
+COPY context/foo /nomarker/.venv/file
+COPY context/foo /nomarker/venv/file
+RUN mkdir -p /inrun/node_modules /inrun/.venv /inrun/venv /inrun/target \
+    && echo ok > /inrun/node_modules/index.js \
+    && echo ok > /inrun/.venv/pyvenv.cfg \
+    && echo ok > /inrun/venv/pyvenv.cfg \
+    && echo ok > /inrun/target/app
+COPY --from=builder /built /fromstage

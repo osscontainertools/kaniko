@@ -31,6 +31,7 @@ type Rule string
 const (
 	SnapshotCacheDir        Rule = "SnapshotCacheDir"
 	SnapshotVCSDir          Rule = "SnapshotVCSDir"
+	SnapshotHostDeps        Rule = "SnapshotHostDeps"
 	SnapshotSensitiveFile   Rule = "SnapshotSensitiveFile"
 	SnapshotUnchanged       Rule = "SnapshotUnchanged"
 	SnapshotRemovedLater    Rule = "SnapshotRemovedLater"

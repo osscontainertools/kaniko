@@ -762,6 +762,23 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_snapshot_host_deps": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT SnapshotHostDeps: 4B in 1 files under /app/node_modules, exclude it in .dockerignore and install dependencies in a RUN",
+			"HINT SnapshotHostDeps: 4B in 1 files under /app/.venv, exclude it in .dockerignore and install dependencies in a RUN",
+			"HINT SnapshotHostDeps: 4B in 1 files under /app/venv, exclude it in .dockerignore and install dependencies in a RUN",
+			"HINT SnapshotHostDeps: 4B in 1 files under /app/target, exclude it in .dockerignore and build it in a RUN",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT SnapshotHostDeps:")
+		if n != 4 {
+			return fmt.Errorf("output must contain exactly four SnapshotHostDeps hints, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_env_secret_hint": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT EnvSecret: GH_TOKEN holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_TOKEN",
