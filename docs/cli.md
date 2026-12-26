@@ -179,6 +179,19 @@ Force building outside of a container
 Branch to clone if build context is a git repository (default
 branch=,single-branch=false,depth=0,recurse-submodules=false,insecure-skip-tls=false)
 
+## Flag `--http-version`
+
+The HTTP version for registry connections, set on the executor or the warmer.
+
+- `2` uses HTTP/2.
+- `1.1` uses HTTP/1.1.
+- `auto` uses HTTP/2, and HTTP/1.1 for a push destination that is very slow over HTTP/2.
+  Pulls from the same registry then use HTTP/1.1 too.
+  With `--skip-push-permission-check` kaniko does not detect these registries.
+
+A server that only speaks HTTP/1.1 gets HTTP/1.1 with any value.
+Defaults to `2`, or to what [`FF_KANIKO_DISABLE_HTTP2`](feature-flags.md#flag-ff_kaniko_disable_http2) or [`FF_KANIKO_PROBE_UPLOAD_WINDOW`](feature-flags.md#flag-ff_kaniko_probe_upload_window) select.
+
 ## Flag `--image-name-with-digest-file`
 
 Specify a file to save the image name w/ digest of the built image to.

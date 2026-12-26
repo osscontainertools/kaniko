@@ -47,6 +47,7 @@ FF_KANIKO_NEW_RUN_DELETES=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PROBE_CREDENTIALS=true
+FF_KANIKO_PROBE_UPLOAD_WINDOW=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
@@ -322,7 +323,7 @@ Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_DISABLE_HTTP2`
 
-We noticed that there is a significant performance gap when using http/2.0 together with gitlab registry. Set this flag to `true` to enforce http/1.1 protocol, the same behaviour as if setting `GODEBUG="http2client=0"`.
+We noticed that there is a significant performance gap when using http/2.0 together with gitlab registry. Set this flag to `true` to make [`--http-version`](cli.md#flag---http-version) default to `1.1`.
 Defaults to `false`.
 Currently no plans to activate.
 
@@ -579,6 +580,13 @@ Will be deprecated in `v1.30.0`.
 
 kaniko uses the first credential source that has an entry for a repository, even when the registry rejects it. A `DOCKER_AUTH_CONFIG` that can only pull then fails the push, and a Google metadata-server token without registry access fails the pull of a public `gcr.io` image.
 Set this flag to `true` to use the first credential source the registry accepts for each repository, or no credential for a pull.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PROBE_UPLOAD_WINDOW`
+
+Pushes over HTTP/2 are very slow to some registries, such as the registry bundled with GitLab.
+Set this flag to `true` to make [`--http-version`](cli.md#flag---http-version) default to `auto`, which detects these registries and uses HTTP/1.1 for them.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

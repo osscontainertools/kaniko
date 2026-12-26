@@ -54,6 +54,35 @@ func TestKanikoGitOptions(t *testing.T) {
 	})
 }
 
+func TestResolveHTTPVersion(t *testing.T) {
+	tests := []struct {
+		description string
+		version     HTTPVersion
+		disable     bool
+		probe       bool
+		expected    HTTPVersion
+	}{
+		{description: "default", expected: HTTPVersion2},
+		{description: "probe flag", probe: true, expected: HTTPVersionAuto},
+		{description: "disable flag wins over probe flag", disable: true, probe: true, expected: HTTPVersion11},
+		{description: "explicit 2 wins over disable flag", version: HTTPVersion2, disable: true, expected: HTTPVersion2},
+		{description: "explicit auto wins over disable flag", version: HTTPVersionAuto, disable: true, expected: HTTPVersionAuto},
+		{description: "explicit 1.1 wins over probe flag", version: HTTPVersion11, probe: true, expected: HTTPVersion11},
+	}
+
+	for _, test := range tests {
+		t.Run(test.description, func(t *testing.T) {
+			original := FF
+			defer func() { FF = original }()
+			FF.DisableHTTP2 = test.disable
+			FF.ProbeUploadWindow = test.probe
+
+			opts := RegistryOptions{HTTPVersion: test.version}
+			testutil.CheckDeepEqual(t, test.expected, opts.ResolveHTTPVersion())
+		})
+	}
+}
+
 func TestKanikoSecretOptions(t *testing.T) {
 	t.Run("regular file", func(t *testing.T) {
 		s := SecretOptions{}

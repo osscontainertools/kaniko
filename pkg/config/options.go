@@ -50,6 +50,21 @@ type RegistryOptions struct {
 	PushRetry                    int
 	ImageDownloadRetry           int
 	CredentialHelpers            multiArg
+	HTTP1Registries              multiArg
+	HTTPVersion                  HTTPVersion
+}
+
+func (o *RegistryOptions) ResolveHTTPVersion() HTTPVersion {
+	switch {
+	case o.HTTPVersion != "":
+		return o.HTTPVersion
+	case FF.DisableHTTP2:
+		return HTTPVersion11
+	case FF.ProbeUploadWindow:
+		return HTTPVersionAuto
+	default:
+		return HTTPVersion2
+	}
 }
 
 // KanikoOptions are options that are set by command line arguments
@@ -224,6 +239,32 @@ func (f *ImageFormat) Set(v string) error {
 
 func (f *ImageFormat) Type() string {
 	return "imageformat"
+}
+
+type HTTPVersion string
+
+const (
+	HTTPVersionAuto HTTPVersion = "auto"
+	HTTPVersion11   HTTPVersion = "1.1"
+	HTTPVersion2    HTTPVersion = "2"
+)
+
+func (h *HTTPVersion) String() string {
+	return string(*h)
+}
+
+func (h *HTTPVersion) Set(v string) error {
+	switch v {
+	case "auto", "1.1", "2":
+		*h = HTTPVersion(v)
+		return nil
+	default:
+		return errors.New(`must be one of "auto", "1.1" or "2"`)
+	}
+}
+
+func (h *HTTPVersion) Type() string {
+	return "httpversion"
 }
 
 // WarmerOptions are options that are set by command line arguments to the cache warmer.
