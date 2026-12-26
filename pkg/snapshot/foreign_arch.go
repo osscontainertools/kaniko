@@ -54,7 +54,6 @@ func ReportForeignArch(cfg v1.Config, target string) {
 		if !filepath.IsAbs(dir) || util.CheckIgnoreList(dir) {
 			continue
 		}
-		// WalkDir does not follow a symlinked root, and /bin often is one
 		resolved, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
@@ -62,7 +61,7 @@ func ReportForeignArch(cfg v1.Config, target string) {
 			}
 			continue
 		}
-		if !slices.Contains(dirs, resolved) {
+		if !util.CheckIgnoreList(resolved) && !slices.Contains(dirs, resolved) {
 			dirs = append(dirs, resolved)
 		}
 	}
@@ -84,7 +83,13 @@ func ReportForeignArch(cfg v1.Config, target string) {
 			for _, dir := range dirs {
 				candidate := filepath.Join(dir, command[0])
 				fi, err := os.Stat(candidate)
-				if err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
+				if err != nil {
+					if !errors.Is(err, fs.ErrNotExist) {
+						logrus.Debugf("Looking up %s for foreign architecture: %v", candidate, err)
+					}
+					continue
+				}
+				if fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
 					programs = append(programs, candidate)
 					break
 				}
@@ -94,7 +99,7 @@ func ReportForeignArch(cfg v1.Config, target string) {
 	seen := map[string]bool{}
 	byArch := map[string][]string{}
 	for _, root := range slices.Concat(programs, dirs) {
-		err := filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+		err := fs.WalkDir(util.FSys, root, func(file string, d fs.DirEntry, err error) error {
 			if err != nil {
 				if !errors.Is(err, fs.ErrNotExist) {
 					logrus.Debugf("Walking %s for foreign architecture: %v", file, err)
@@ -111,7 +116,13 @@ func ReportForeignArch(cfg v1.Config, target string) {
 				return nil
 			}
 			resolved, err := filepath.EvalSymlinks(file)
-			if err != nil || seen[resolved] || util.CheckIgnoreList(resolved) {
+			if err != nil {
+				if !errors.Is(err, fs.ErrNotExist) {
+					logrus.Debugf("Resolving %s for foreign architecture: %v", file, err)
+				}
+				return nil
+			}
+			if seen[resolved] || util.CheckIgnoreList(resolved) {
 				return nil
 			}
 			fi, err := os.Lstat(resolved)
