@@ -39,6 +39,7 @@ FF_KANIKO_IGNORE_CACHE_DIR=true
 FF_KANIKO_INHERIT_COMPRESSION=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
+FF_KANIKO_LOCAL_CONTEXT_SUB_PATH=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
 FF_KANIKO_NATIVE_INIT=true
@@ -458,6 +459,13 @@ Will be deprecated in `v1.30.0`.
 A build context at `/`, or at a path with glob characters such as `/ctx[1]`, ignores the `.dockerignore` when `COPY` copies a directory.
 A `VOLUME` with glob characters, such as `/data[1]`, leaves files under `/data1` out of the image.
 Set this flag to `true` to match these paths literally, in `.dockerignore`, `VOLUME` and `--ignore-path`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_LOCAL_CONTEXT_SUB_PATH`
+
+`--context-sub-path` is ignored when `--context` is a local directory, so `COPY` and `ADD` sources are resolved against the context root instead of the sub path.
+Set this flag to `true` to apply `--context-sub-path` to a local directory context as well.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

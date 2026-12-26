@@ -80,6 +80,7 @@ type FeatureFlags struct {
 	IsolateCachePush               bool
 	LayerHints                     bool
 	LiteralPathPrefix              bool
+	LocalContextSubPath            bool
 	LocalUnpackRequiresTar         bool
 	Maintainer                     bool
 	NativeCopy                     bool
@@ -229,6 +230,7 @@ func InitFeatureFlags() {
 		IsolateCachePush:               featureFlag("FF_KANIKO_ISOLATE_CACHE_PUSH", false),
 		LayerHints:                     featureFlag("FF_KANIKO_LAYER_HINTS", true),
 		LiteralPathPrefix:              featureFlag("FF_KANIKO_LITERAL_PATH_PREFIX", false),
+		LocalContextSubPath:            featureFlag("FF_KANIKO_LOCAL_CONTEXT_SUB_PATH", false),
 		LocalUnpackRequiresTar:         featureFlag("FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR", false),
 		Maintainer:                     featureFlag("FF_KANIKO_MAINTAINER", false),
 		NativeCopy:                     featureFlag("FF_KANIKO_NATIVE_COPY", true),
