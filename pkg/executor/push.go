@@ -198,7 +198,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) (http1Registries []string,
 		return nil, err
 	}
 
-	if config.FF.ProbeUploadWindow && !opts.SkipPushPermissionCheck {
+	if opts.ResolveHTTPVersion() == config.HTTPVersionAuto && !opts.SkipPushPermissionCheck {
 		var pushed []string
 		if !opts.NoPush {
 			pushed = slices.Clone(opts.Destinations)

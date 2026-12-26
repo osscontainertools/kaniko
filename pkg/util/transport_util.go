@@ -187,7 +187,7 @@ func makeTransport(opts config.RegistryOptions, registryName string) (*http.Tran
 		tr.TLSClientConfig.Certificates = []tls.Certificate{cert}
 	}
 
-	if config.FF.DisableHTTP2 || opts.HTTP1Registries.Contains(registryName) {
+	if opts.ResolveHTTPVersion() == config.HTTPVersion11 || opts.HTTP1Registries.Contains(registryName) {
 		tr.ForceAttemptHTTP2 = false
 		if tr.TLSClientConfig == nil {
 			tr.TLSClientConfig = &tls.Config{}
