@@ -278,8 +278,9 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 	if opts.Cache {
 		addCacheDir = opts.CacheDir
 	}
+	useNewRun := opts.RunV2 && layersRead(stage.SaveStage, stage.Final, stage.Push, opts)
 	for _, cmd := range stage.Commands {
-		command, err := commands.GetCommand(cmd, fileContext, opts.Secrets, opts.RunV2, opts.CacheCopyLayers, opts.CacheRunLayers, addCacheDir)
+		command, err := commands.GetCommand(cmd, fileContext, opts.Secrets, useNewRun, opts.CacheCopyLayers, opts.CacheRunLayers, addCacheDir)
 		if err != nil {
 			return nil, err
 		}
@@ -769,7 +770,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		logrus.Info("Skipping unpacking as no commands require it.")
 	}
 
-	skipSnapshots := config.FF.SkipUnreadSnapshots && !layersRead(s.saveStage, s.final, s.push, opts)
+	skipSnapshots := !layersRead(s.saveStage, s.final, s.push, opts)
 	initSnapshotTaken := false
 	origins := map[string]snapshot.LayerOrigin{}
 	if opts.SingleSnapshot && !skipSnapshots {
@@ -1256,7 +1257,7 @@ func hintSource(command commands.DockerCommand, opts *config.KanikoOptions, stag
 
 func layersRead(saveStage, final, push bool, opts *config.KanikoOptions) bool {
 	switch {
-	case saveStage && !final, len(opts.CacheTo) > 0:
+	case !config.FF.SkipUnreadSnapshots, saveStage && !final, len(opts.CacheTo) > 0:
 		return true
 	case push:
 		// sync with the outputs written by DoPush
@@ -1925,7 +1926,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			}
 		}
 		stageMediaTypes[s.Index] = mediaType
-		if config.FF.SkipUnreadSnapshots && !layersRead(s.SaveStage, s.Final, s.Push, opts) {
+		if !layersRead(s.SaveStage, s.Final, s.Push, opts) {
 			printf("  SKIP SNAPSHOTS\n")
 		}
 		stageOpts := inheritCompression(opts, mediaType, stageHasZstd[s.Index])
@@ -2563,7 +2564,8 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			if err != nil {
 				return nil, err
 			}
-			if opts.Reproducible {
+			read := layersRead(stage.SaveStage, stage.Final, stage.Push, opts)
+			if opts.Reproducible && read {
 				reproducibleTimer := timing.Start("Making image reproducible")
 				outMediaType := types.DockerManifestSchema2
 				if config.FF.ReproduciblePreserveFormat {
@@ -2650,7 +2652,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			if len(annotations) > 0 {
 				pushImage = mutate.Annotations(sourceImage, annotations).(v1.Image)
 			}
-			if opts.Provenance {
+			if opts.Provenance && read {
 				statement, err := provenanceStatement(pushImage, opts, kanikoStages, externalImageDigests, started, created)
 				if err != nil {
 					return nil, fmt.Errorf("creating provenance: %w", err)
@@ -3162,7 +3164,7 @@ func pushStageRereadsBase(stage config.KanikoStage, opts *config.KanikoOptions) 
 		return true, nil
 	}
 	// --reproducible reads the base layers even when it preserves them, unless the base rewrite is skipped
-	if opts.Reproducible {
+	if opts.Reproducible && layersRead(stage.SaveStage, stage.Final, stage.Push, opts) {
 		skipBaseRewrite := false
 		// sync with the skipBaseRewrite decision in DoBuild
 		if config.FF.AlignHistory && config.FF.ReproduciblePreserveBaseLayers && config.FF.ReproducibleSkipBaseRewrite {
