@@ -28,7 +28,7 @@ COPY --from=fixtures /files/amd64 /usr/local/bin/tool-linux-amd64
 COPY --from=fixtures /files/amd64 /usr/local/bin/tool-x86_64
 COPY --from=fixtures /files/arm32 /files/object /files/truncated /files/not-executable /usr/local/bin/
 COPY --from=arm64 /bin/busybox /usr/local/bin/busybox
-COPY --from=fixtures /files/amd64 /usr/local/bin/replaced
+COPY --from=amd64 /bin/busybox /usr/local/bin/replaced
 COPY --from=fixtures /files/arm64 /usr/local/bin/replaced
 ENTRYPOINT ["/app/server"]
 CMD ["/app/helper"]
