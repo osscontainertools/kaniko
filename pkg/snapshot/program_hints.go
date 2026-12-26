@@ -56,27 +56,22 @@ func ReportProgramHints(cfg v1.Config, target string) {
 		}
 	}
 	dirs := []string{}
-	allSearched := true
 	for _, dir := range filepath.SplitList(path) {
 		if !filepath.IsAbs(dir) || util.CheckIgnoreList(dir) {
-			allSearched = false
 			continue
 		}
 		resolved, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
-				allSearched = false
 				logrus.Debugf("Resolving %s for program hints: %v", dir, err)
 			}
 			continue
 		}
-		if util.CheckIgnoreList(resolved) {
-			allSearched = false
-		} else if !slices.Contains(dirs, resolved) {
+		if !util.CheckIgnoreList(resolved) && !slices.Contains(dirs, resolved) {
 			dirs = append(dirs, resolved)
 		}
 	}
-	reportNotRunnable(cfg, dirs, allSearched)
+	reportNotRunnable(cfg, dirs)
 	var healthcheck []string
 	if cfg.Healthcheck != nil && len(cfg.Healthcheck.Test) > 0 && cfg.Healthcheck.Test[0] == "CMD" {
 		healthcheck = cfg.Healthcheck.Test[1:]
@@ -271,9 +266,9 @@ func modeProblem(fi fs.FileInfo) string {
 	return ""
 }
 
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./][A-Za-z0-9_./+-]*$`)
+var plainPath = regexp.MustCompile(`^([A-Za-z0-9_.][A-Za-z0-9_.+-]*)?/[A-Za-z0-9_./+-]*$`)
 
-func reportNotRunnable(cfg v1.Config, dirs []string, allSearched bool) {
+func reportNotRunnable(cfg v1.Config, dirs []string) {
 	shell := cfg.Shell
 	if len(shell) == 0 {
 		shell = []string{"/bin/sh", "-c"}
@@ -302,7 +297,7 @@ func reportNotRunnable(cfg v1.Config, dirs []string, allSearched bool) {
 			if len(words) > 1 && words[0] == "exec" {
 				words = words[1:]
 			}
-			if len(words) > 0 && plainWord.MatchString(words[0]) {
+			if len(words) > 0 && plainPath.MatchString(words[0]) {
 				names = append(names, words[0])
 			}
 		}
@@ -310,8 +305,6 @@ func reportNotRunnable(cfg v1.Config, dirs []string, allSearched bool) {
 			file, fi, err := lookupProgram(name, cfg.WorkingDir, dirs)
 			problem := ""
 			switch {
-			// A bare word of a script that is not on PATH may be a shell builtin.
-			case isMissing(err) && !strings.Contains(name, "/") && (i > 0 || !allSearched):
 			case isMissing(err) && shellForm && i == 0:
 				problem = fmt.Sprintf("uses the shell form, but %s does not exist in the image, use the exec form", name)
 			case isMissing(err) && strings.Contains(name, "/"):
@@ -323,7 +316,7 @@ func reportNotRunnable(cfg v1.Config, dirs []string, allSearched bool) {
 			case modeProblem(fi) != "":
 				problem = name + " " + modeProblem(fi)
 			default:
-				detail := fileProblem(file, i > 0, cfg.WorkingDir, dirs, allSearched)
+				detail := fileProblem(file, i > 0, cfg.WorkingDir, dirs)
 				if detail != "" {
 					problem = name + " " + detail
 				}
@@ -338,7 +331,7 @@ func reportNotRunnable(cfg v1.Config, dirs []string, allSearched bool) {
 	}
 }
 
-func fileProblem(file string, viaShell bool, workdir string, dirs []string, allSearched bool) string {
+func fileProblem(file string, viaShell bool, workdir string, dirs []string) string {
 	f, err := util.FSys.Open(file)
 	if err != nil {
 		logrus.Debugf("Opening %s for program hints: %v", file, err)
@@ -394,7 +387,7 @@ func fileProblem(file string, viaShell bool, workdir string, dirs []string, allS
 	}
 	_, fi, err = lookupProgram(name, workdir, dirs)
 	switch {
-	case isMissing(err) && allSearched:
+	case isMissing(err):
 		return fmt.Sprintf("needs %s, which is not found in PATH, add it to the final stage or change the #! line", name)
 	case err != nil:
 		logrus.Debugf("Checking %s needed by %s for program hints: %v", name, file, err)
