@@ -1,0 +1,6 @@
+# mz1173: a named USER on a base without /etc/passwd leaves WORKDIR and COPY owned by root
+FROM scratch
+COPY context/foo /f
+USER bin
+WORKDIR /work
+COPY context/foo /g

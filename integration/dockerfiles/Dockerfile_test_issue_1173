@@ -1,5 +1,0 @@
-# 1173: WORKDIR with a named USER on a base without /etc/passwd creates the directory as root.
-FROM scratch
-COPY context/foo /f
-USER bin
-WORKDIR /work
