@@ -377,8 +377,17 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 	}
 	defer executor.WaitCachePushes()
 	tracing.Export(context.Background())
+	batchSize := 1
+	if config.FF.BakeSinglePass && len(targets) > 1 {
+		if sharesBuild(opts, targets, inputs) {
+			batchSize = len(targets)
+		} else {
+			logrus.Info("Targets differ in build context or caching, building them one by one")
+		}
+	}
+	var bakeTargets []*config.KanikoOptions
 	for i, target := range targets {
-		if i > 0 {
+		if i > 0 && len(bakeTargets) == 0 {
 			// Saved stages are keyed by stage index, so without this the next target
 			// can read the previous target's stage instead of building its own.
 			if !opts.Dryrun {
@@ -397,7 +406,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		if inputs != nil {
 			in := inputs[i]
-			if in.stored != "" {
+			if in.stored != "" && len(bakeTargets) == 0 {
 				if err := config.CleanupBuildContext(); err != nil {
 					return fmt.Errorf("cleaning build context before target %q: %w", target.ID, err)
 				}
@@ -414,9 +423,13 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		default:
 			logrus.Infof("Building target %q [stage: %q]", target.ID, target.Stage)
 		}
+		bakeTargets = append(bakeTargets, &topts)
+		if len(bakeTargets) < batchSize {
+			continue
+		}
 		_, endBuild := timing.Scope("Total Build Time")
-		outputs := make(chan *executor.Output, 1)
-		err := executor.BuildImages(&topts, outputs)
+		outputs := make(chan *executor.Output, len(bakeTargets))
+		err := executor.BuildImages(bakeTargets, outputs)
 		endBuild()
 		if err != nil {
 			return fmt.Errorf("error building image: %w", err)
@@ -431,16 +444,36 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		close(outputs)
 		for out := range outputs {
 			pushTimer := timing.Start("Total Push Time")
-			err := executor.DoPush(out, &topts, pushTimer)
+			err := executor.DoPush(out, bakeTargets[out.BakeTarget], pushTimer)
 			pushTimer.End()
 			if err != nil {
 				return fmt.Errorf("error pushing image: %w", err)
 			}
 		}
+		bakeTargets = nil
 	}
 	util.LogRegistryConnections()
 	tracing.Shutdown(nil)
 	return nil
+}
+
+func sharesBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget, inputs []targetInputs) bool {
+	cached := func(t bake.ResolvedTarget) bool {
+		return opts.Cache || len(t.CacheFrom) > 0 || len(t.CacheTo) > 0
+	}
+	for i, t := range targets {
+		if cached(t) != cached(targets[0]) {
+			return false
+		}
+		if inputs != nil {
+			if inputs[i].stored != inputs[0].stored || inputs[i].srcContext != inputs[0].srcContext {
+				return false
+			}
+		} else if t.Context != targets[0].Context || t.ContextSubPath != targets[0].ContextSubPath {
+			return false
+		}
+	}
+	return true
 }
 
 func resolveContext(opts *config.KanikoOptions) error {

@@ -45,6 +45,7 @@ import (
 	testbakefunctions "github.com/osscontainertools/kaniko/golden/testdata/test_bake_functions"
 	testbakegroups "github.com/osscontainertools/kaniko/golden/testdata/test_bake_groups"
 	testbakematrix "github.com/osscontainertools/kaniko/golden/testdata/test_bake_matrix"
+	testbakesinglepass "github.com/osscontainertools/kaniko/golden/testdata/test_bake_single_pass"
 	testbakevariables "github.com/osscontainertools/kaniko/golden/testdata/test_bake_variables"
 	testissuemz1126 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1126"
 	testissuemz1128 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1128"
@@ -242,7 +243,7 @@ func TestMain(m *testing.M) {
 	os.Exit(exitCode)
 }
 
-func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest) string {
+func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest, more ...*config.KanikoOptions) string {
 	t.Helper()
 	cacheMediaType := ggcrtypes.MediaType(test.CacheMediaType)
 	if cacheMediaType == "" {
@@ -268,7 +269,8 @@ func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest)
 
 	var buf bytes.Buffer
 	executor.Out = &buf
-	if _, err := executor.DoBuild(opts); err != nil {
+	bakeTargets := append([]*config.KanikoOptions{opts}, more...)
+	if err := executor.BuildImages(bakeTargets, make(chan *executor.Output, len(bakeTargets))); err != nil {
 		t.Error(err)
 	}
 	return buf.String()
@@ -353,6 +355,7 @@ var bakeTests = map[string][]types.GoldenTests{
 	"test_bake_functions":          {testbakefunctions.Tests},
 	"test_bake_groups":             {testbakegroups.Tests},
 	"test_bake_matrix":             {testbakematrix.Tests},
+	"test_bake_single_pass":        {testbakesinglepass.Tests},
 	"test_bake_variables":          {testbakevariables.Tests},
 	"test_issue_mz1349":            {testissuemz1349.Tests},
 	"test_issue_mz1420":            {testissuemz1420.Tests},
@@ -411,12 +414,20 @@ func TestBake(t *testing.T) {
 							}
 
 							var output string
+							var bakeTargets []*config.KanikoOptions
 							for _, target := range targets {
 								topts := opts
 								if err := cmd.ApplyTarget(&topts, target); err != nil {
 									t.Fatal(err)
 								}
+								if config.FF.BakeSinglePass {
+									bakeTargets = append(bakeTargets, &topts)
+									continue
+								}
 								output += renderPlan(t, &topts, test)
+							}
+							if len(bakeTargets) > 0 {
+								output = renderPlan(t, bakeTargets[0], test, bakeTargets[1:]...)
 							}
 							comparePlan(t, filepath.Join(testDir, "plans", test.Plan), output)
 						})

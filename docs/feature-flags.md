@@ -145,6 +145,14 @@ Set this flag to `true` to build the last stage instead.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_BAKE_SINGLE_PASS`
+
+`kaniko bake` builds its targets one after the other and pushes each image before building the next.
+Set this flag to `true` to build all targets in one pass and push the images once all of them are built.
+This applies when all targets share one build context and either all or none use the layer cache.
+A target then cannot use an image that an earlier target of the same run pushes, and the build fails with an error.
+Defaults to `false`.
+
 ## Flag `FF_KANIKO_CACHE_ADD_SOURCES`
 
 `ADD --checksum=sha256:<hex> <url>` always downloads the URL during the build, even with a warmed `--cache-dir`.
