@@ -18,6 +18,9 @@ package snapshot
 
 import (
 	"archive/tar"
+	"cmp"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,6 +28,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -224,6 +228,138 @@ var sensitivePaths = []string{
 	"/.ssh/id_ecdsa",
 	"/.cargo/credentials.toml",
 	"/.gem/credentials",
+	"/.vault-token",
+}
+
+var sensitiveTokenPaths = []string{
+	"/.npmrc",
+	"/.yarnrc.yml",
+	"/.docker/config.json",
+	"/.kube/config",
+	"/.m2/settings.xml",
+	"/.composer/auth.json",
+	"/.config/gh/hosts.yml",
+}
+
+const maxSensitiveFileBytes = 1 << 20
+
+func isSensitiveFile(file string, source HintSource) bool {
+	hasSuffix := func(p string) bool { return strings.HasSuffix(file, p) }
+	always := false
+	switch {
+	case slices.ContainsFunc(sensitivePaths, hasSuffix):
+		always = true
+	case slices.ContainsFunc(sensitiveTokenPaths, hasSuffix):
+	case source == SourceContext && strings.HasPrefix(filepath.Base(file), ".env"):
+	default:
+		return false
+	}
+	fi, err := os.Lstat(file)
+	if err != nil {
+		logrus.Debugf("Checking %s for hints: %v", file, err)
+		return false
+	}
+	if !fi.Mode().IsRegular() || fi.Size() == 0 {
+		return false
+	}
+	if always {
+		return true
+	}
+	f, err := util.FSys.Open(file)
+	if err != nil {
+		logrus.Debugf("Reading %s for hints: %v", file, err)
+		return false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxSensitiveFileBytes))
+	closeErr := f.Close()
+	if closeErr != nil {
+		logrus.Debugf("Closing %s for hints: %v", file, closeErr)
+	}
+	if err != nil {
+		logrus.Debugf("Reading %s for hints: %v", file, err)
+		return false
+	}
+	if hint.ContainsToken(string(data)) {
+		return true
+	}
+	switch {
+	case strings.HasSuffix(file, "/.docker/config.json"):
+		return dockerConfigHasSecret(data)
+	case strings.HasSuffix(file, "/.kube/config"):
+		return kubeConfigHasSecret(data)
+	default:
+		return false
+	}
+}
+
+func decodeBase64(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		b, err = base64.RawStdEncoding.DecodeString(s)
+	}
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
+func dockerConfigHasSecret(data []byte) bool {
+	var cfg struct {
+		Auths map[string]struct {
+			Auth          string `json:"auth"`
+			Password      string `json:"password"`
+			IdentityToken string `json:"identitytoken"`
+			RegistryToken string `json:"registrytoken"`
+		} `json:"auths"`
+	}
+	err := json.Unmarshal(data, &cfg)
+	if err != nil {
+		logrus.Debugf("Parsing docker config for hints: %v", err)
+		return false
+	}
+	for _, entry := range cfg.Auths {
+		if entry.Auth != "" {
+			decoded, err := decodeBase64(entry.Auth)
+			if err != nil {
+				logrus.Debugf("Decoding docker auth for hints: %v", err)
+			} else {
+				_, pass, hasPass := strings.Cut(decoded, ":")
+				if hint.ContainsToken(decoded) || (hasPass && hint.IsSecretValue(pass)) {
+					return true
+				}
+			}
+		}
+		if slices.ContainsFunc([]string{entry.Password, entry.IdentityToken, entry.RegistryToken}, hint.IsSecretValue) {
+			return true
+		}
+	}
+	return false
+}
+
+var kubeFieldFormat = regexp.MustCompile(`(?:^|[{,\s])"?(client-key-data|token|password)"?\s*:\s*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s#,\}\]]+))`)
+
+func kubeConfigHasSecret(data []byte) bool {
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		for _, m := range kubeFieldFormat.FindAllStringSubmatch(line, -1) {
+			key := m[1]
+			val := cmp.Or(m[2], m[3], m[4])
+			if key == "client-key-data" {
+				decoded, err := decodeBase64(val)
+				if err != nil {
+					logrus.Debugf("Decoding kubeconfig %s for hints: %v", key, err)
+				} else if hint.ContainsToken(decoded) {
+					return true
+				}
+			} else if hint.IsSecretValue(val) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type ruleUsage struct {
@@ -264,15 +400,8 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 				}
 			}
 		}
-		for _, p := range sensitivePaths {
-			if strings.HasSuffix(file, p) {
-				fi, err := os.Lstat(file)
-				if err != nil {
-					logrus.Debugf("Checking %s for hints: %v", file, err)
-				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
-					hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
-				}
-			}
+		if isSensitiveFile(file, source) {
+			hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
 		}
 	}
 	for i, u := range usage {
