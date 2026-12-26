@@ -762,6 +762,33 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_snapshot_permissions_hint": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT SnapshotSetuid: /out/helper has the setuid bit set, clear the setuid/setgid bit with chmod a-s in the same RUN",
+			"HINT SnapshotSetuid: /usr/local/bin/sgid has the setgid bit set, clear the setuid/setgid bit with chmod a-s in the same RUN",
+			"HINT SnapshotSetuid: 2 files under /opt/bin have setuid/setgid bits set, clear the setuid/setgid bit with chmod a-s in the same RUN",
+			"HINT SnapshotSetuid: /fromstage/helper has the setuid bit set, copied from stage tools, clear the setuid/setgid bit in that stage or use COPY --chmod",
+			"HINT SnapshotWorldWritable: 4 paths under /app are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
+			"HINT SnapshotWorldWritable: 2 files under /files are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
+			"HINT SnapshotWorldWritable: 2 directories under /dirs are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
+			"HINT SnapshotWorldWritable: /var/data.txt is world-writable, restrict permissions with chmod o-w or chown to the runtime user",
+			"HINT SnapshotWorldWritable: /var/uploads is world-writable, restrict permissions with chmod o-w or chown to the runtime user",
+			"HINT SnapshotWorldWritable: /ctx/open is world-writable, use COPY --chmod or fix the permissions in the build context",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT SnapshotSetuid:")
+		if n != 4 {
+			return fmt.Errorf("output must contain 4 SnapshotSetuid hints, got %d", n)
+		}
+		n = strings.Count(string(out), "HINT SnapshotWorldWritable:")
+		if n != 6 {
+			return fmt.Errorf("output must contain 6 SnapshotWorldWritable hints, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_env_secret_hint": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT EnvSecret: GH_TOKEN holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_TOKEN",
