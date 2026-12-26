@@ -684,6 +684,21 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_issue_mz1785": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line",
+			"HINT EntrypointNotRunnable: HEALTHCHECK /usr/local/bin/healthcheck does not exist in the image, add it to the final stage",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT EntrypointNotRunnable:")
+		if n != 2 {
+			return fmt.Errorf("output must contain exactly two EntrypointNotRunnable hints, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_issue_mz1804": func(_ string, out []byte) error {
 		const prefix = "HINT ElfLoaderMissing: /app/server and 2 more need /"
 		if !strings.Contains(string(out), prefix) {

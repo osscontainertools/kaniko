@@ -20,11 +20,13 @@ import (
 	"debug/elf"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -45,7 +47,8 @@ var archAliases = map[string][]string{"386": {"i686"}, "amd64": {"x86_64", "x86-
 
 func ReportProgramHints(cfg v1.Config, target string) {
 	target = platforms.Normalize(specs.Platform{Architecture: target}).Architecture
-	path := ""
+	// Container runtimes set this PATH when the image config has none.
+	path := "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 	for _, env := range cfg.Env {
 		value, ok := strings.CutPrefix(env, "PATH=")
 		if ok {
@@ -54,7 +57,10 @@ func ReportProgramHints(cfg v1.Config, target string) {
 	}
 	dirs := []string{}
 	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) || util.CheckIgnoreList(dir) {
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join("/", cfg.WorkingDir, dir)
+		}
+		if util.CheckIgnoreList(dir) {
 			continue
 		}
 		resolved, err := filepath.EvalSymlinks(dir)
@@ -68,6 +74,7 @@ func ReportProgramHints(cfg v1.Config, target string) {
 			dirs = append(dirs, resolved)
 		}
 	}
+	reportNotRunnable(cfg, dirs)
 	var healthcheck []string
 	if cfg.Healthcheck != nil && len(cfg.Healthcheck.Test) > 0 && cfg.Healthcheck.Test[0] == "CMD" {
 		healthcheck = cfg.Healthcheck.Test[1:]
@@ -77,26 +84,9 @@ func ReportProgramHints(cfg v1.Config, target string) {
 		if len(command) == 0 || command[0] == "" {
 			continue
 		}
-		switch {
-		case filepath.IsAbs(command[0]):
-			programs = append(programs, command[0])
-		case strings.Contains(command[0], "/"):
-			programs = append(programs, filepath.Join("/", cfg.WorkingDir, command[0]))
-		default:
-			for _, dir := range dirs {
-				candidate := filepath.Join(dir, command[0])
-				fi, err := os.Stat(candidate)
-				if err != nil {
-					if !errors.Is(err, fs.ErrNotExist) {
-						logrus.Debugf("Looking up %s for foreign architecture: %v", candidate, err)
-					}
-					continue
-				}
-				if fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
-					programs = append(programs, candidate)
-					break
-				}
-			}
+		file, fi, err := lookupProgram(command[0], cfg.WorkingDir, dirs)
+		if err == nil && modeProblem(fi) == "" {
+			programs = append(programs, file)
 		}
 	}
 	seen := map[string]bool{}
@@ -218,6 +208,197 @@ func ReportProgramHints(cfg v1.Config, target string) {
 		}
 		hint.Report(hint.ElfLoaderMissing, "%s and %d more need %s, which is missing from the image; use a compatible base image or build a static binary", needing[0], len(needing)-1, loader)
 	}
+}
+
+var errIgnored = errors.New("path is ignored")
+
+func lookupProgram(name, workdir string, dirs []string) (string, fs.FileInfo, error) {
+	candidates := []string{}
+	switch {
+	case filepath.IsAbs(name):
+		candidates = append(candidates, name)
+	case strings.Contains(name, "/"):
+		candidates = append(candidates, filepath.Join("/", workdir, name))
+	default:
+		for _, dir := range dirs {
+			candidates = append(candidates, filepath.Join(dir, name))
+		}
+	}
+	bare := !strings.Contains(name, "/")
+	var file string
+	var info fs.FileInfo
+	failure := fs.ErrNotExist
+	for _, candidate := range candidates {
+		resolved, err := filepath.EvalSymlinks(candidate)
+		var fi fs.FileInfo
+		switch {
+		case err != nil:
+		case util.CheckIgnoreList(resolved):
+			err = errIgnored
+		default:
+			fi, err = os.Stat(resolved)
+		}
+		switch {
+		case err != nil:
+			if !isMissing(err) || !bare {
+				failure = err
+			}
+		case !bare || modeProblem(fi) == "":
+			return candidate, fi, nil
+		case fi.Mode().IsRegular() && info == nil:
+			file, info = candidate, fi
+		}
+	}
+	if info != nil {
+		return file, info, nil
+	}
+	return "", nil, failure
+}
+
+func isMissing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
+func modeProblem(fi fs.FileInfo) string {
+	switch {
+	case !fi.Mode().IsRegular():
+		return "is not a regular file, point it at an executable"
+	case fi.Mode().Perm()&0o111 == 0:
+		return "is not executable, use COPY --chmod=755 or chmod +x"
+	}
+	return ""
+}
+
+var plainPath = regexp.MustCompile(`^([A-Za-z0-9_.][A-Za-z0-9_.+-]*)?/[A-Za-z0-9_./+-]*$`)
+
+func reportNotRunnable(cfg v1.Config, dirs []string) {
+	shell := cfg.Shell
+	if len(shell) == 0 {
+		shell = []string{"/bin/sh", "-c"}
+	}
+	commands := map[string][]string{"ENTRYPOINT": cfg.Entrypoint}
+	if len(cfg.Entrypoint) == 0 {
+		commands = map[string][]string{"CMD": cfg.Cmd}
+	}
+	if cfg.Healthcheck != nil && len(cfg.Healthcheck.Test) > 1 {
+		switch cfg.Healthcheck.Test[0] {
+		case "CMD":
+			commands["HEALTHCHECK"] = cfg.Healthcheck.Test[1:]
+		case "CMD-SHELL":
+			commands["HEALTHCHECK"] = append(slices.Clip(shell), cfg.Healthcheck.Test[1])
+		}
+	}
+	for _, instruction := range slices.Sorted(maps.Keys(commands)) {
+		argv := commands[instruction]
+		if len(argv) == 0 || argv[0] == "" {
+			continue
+		}
+		names := []string{argv[0]}
+		shellForm := len(argv) == len(shell)+1 && slices.Equal(argv[:len(shell)], shell)
+		if shellForm {
+			words := strings.Fields(argv[len(shell)])
+			if len(words) > 1 && words[0] == "exec" {
+				words = words[1:]
+			}
+			if len(words) > 0 && plainPath.MatchString(words[0]) {
+				names = append(names, words[0])
+			}
+		}
+		for i, name := range names {
+			file, fi, err := lookupProgram(name, cfg.WorkingDir, dirs)
+			problem := ""
+			switch {
+			case isMissing(err) && shellForm && i == 0:
+				problem = fmt.Sprintf("uses the shell form, but %s does not exist in the image, use the exec form", name)
+			case isMissing(err) && strings.Contains(name, "/"):
+				problem = name + " does not exist in the image, add it to the final stage"
+			case isMissing(err):
+				problem = name + " is not found in PATH, add it to the final stage"
+			case err != nil:
+				logrus.Debugf("Checking %s %s for program hints: %v", instruction, name, err)
+			case modeProblem(fi) != "":
+				problem = name + " " + modeProblem(fi)
+			default:
+				detail := fileProblem(file, i > 0, cfg.WorkingDir, dirs)
+				if detail != "" {
+					problem = name + " " + detail
+				}
+			}
+			if problem != "" {
+				hint.Report(hint.EntrypointNotRunnable, "%s %s", instruction, problem)
+			}
+			if problem != "" || err != nil {
+				break
+			}
+		}
+	}
+}
+
+func fileProblem(file string, viaShell bool, workdir string, dirs []string) string {
+	f, err := util.FSys.Open(file)
+	if err != nil {
+		logrus.Debugf("Opening %s for program hints: %v", file, err)
+		return ""
+	}
+	defer func() {
+		err := f.Close()
+		if err != nil {
+			logrus.Debugf("Closing %s after checking it for program hints: %v", file, err)
+		}
+	}()
+	// The kernel reads at most this much of a #! line.
+	var buf [256]byte
+	n, err := io.ReadFull(f, buf[:])
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		logrus.Debugf("Reading %s for program hints: %v", file, err)
+		return ""
+	}
+	head := string(buf[:n])
+	shebang, ok := strings.CutPrefix(head, "#!")
+	if !ok {
+		if viaShell || strings.HasPrefix(head, elf.ELFMAG) {
+			return ""
+		}
+		return "is neither an ELF binary nor a script with a #! line, add a #! line"
+	}
+	line, _, terminated := strings.Cut(shebang, "\n")
+	if !terminated && n == len(buf) {
+		return ""
+	}
+	if strings.HasSuffix(line, "\r") {
+		return "has Windows line endings in its #! line, convert it to LF line endings"
+	}
+	line = strings.TrimSpace(line)
+	fields := strings.Fields(line)
+	if len(fields) == 0 || !filepath.IsAbs(fields[0]) {
+		return ""
+	}
+	interpreter := fields[0]
+	_, fi, err := lookupProgram(interpreter, workdir, dirs)
+	switch {
+	case isMissing(err):
+		return fmt.Sprintf("needs %s, which does not exist in the image, add it to the final stage or change the #! line", interpreter)
+	case err != nil:
+		logrus.Debugf("Checking interpreter %s of %s for program hints: %v", interpreter, file, err)
+		return ""
+	case modeProblem(fi) != "":
+		return fmt.Sprintf("needs %s, which %s", interpreter, modeProblem(fi))
+	}
+	name := strings.TrimSpace(strings.TrimPrefix(line, interpreter))
+	if filepath.Base(interpreter) != "env" || name == "" || strings.HasPrefix(name, "-") {
+		return ""
+	}
+	_, fi, err = lookupProgram(name, workdir, dirs)
+	switch {
+	case isMissing(err):
+		return fmt.Sprintf("needs %s, which is not found in PATH, add it to the final stage or change the #! line", name)
+	case err != nil:
+		logrus.Debugf("Checking %s needed by %s for program hints: %v", name, file, err)
+		return ""
+	case modeProblem(fi) != "":
+		return fmt.Sprintf("needs %s, which %s", name, modeProblem(fi))
+	}
+	return ""
 }
 
 func elfInterpreter(r io.ReaderAt) (string, error) {

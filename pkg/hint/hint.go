@@ -37,6 +37,7 @@ const (
 	SnapshotMetadataRewrite Rule = "SnapshotMetadataRewrite"
 	ForeignArch             Rule = "ForeignArch"
 	ElfLoaderMissing        Rule = "ElfLoaderMissing"
+	EntrypointNotRunnable   Rule = "EntrypointNotRunnable"
 	RunApkCacheMount        Rule = "RunApkCacheMount"
 	WorkdirIgnored          Rule = "WorkdirIgnored"
 	EnvSecret               Rule = "EnvSecret"
