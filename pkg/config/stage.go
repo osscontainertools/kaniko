@@ -36,5 +36,5 @@ type KanikoStage struct {
 	Index                  int
 	Platform               string
 	Reset                  []string
-	Job                    int
+	BakeTarget             int
 }

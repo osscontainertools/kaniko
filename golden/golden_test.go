@@ -269,8 +269,8 @@ func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest,
 
 	var buf bytes.Buffer
 	executor.Out = &buf
-	jobs := append([]*config.KanikoOptions{opts}, more...)
-	if err := executor.BuildImages(jobs, make(chan *executor.Output, len(jobs))); err != nil {
+	bakeTargets := append([]*config.KanikoOptions{opts}, more...)
+	if err := executor.BuildImages(bakeTargets, make(chan *executor.Output, len(bakeTargets))); err != nil {
 		t.Error(err)
 	}
 	return buf.String()
@@ -414,20 +414,20 @@ func TestBake(t *testing.T) {
 							}
 
 							var output string
-							var jobs []*config.KanikoOptions
+							var bakeTargets []*config.KanikoOptions
 							for _, target := range targets {
 								topts := opts
 								if err := cmd.ApplyTarget(&topts, target); err != nil {
 									t.Fatal(err)
 								}
 								if config.FF.BakeSinglePass {
-									jobs = append(jobs, &topts)
+									bakeTargets = append(bakeTargets, &topts)
 									continue
 								}
 								output += renderPlan(t, &topts, test)
 							}
-							if len(jobs) > 0 {
-								output = renderPlan(t, jobs[0], test, jobs[1:]...)
+							if len(bakeTargets) > 0 {
+								output = renderPlan(t, bakeTargets[0], test, bakeTargets[1:]...)
 							}
 							comparePlan(t, filepath.Join(testDir, "plans", test.Plan), output)
 						})

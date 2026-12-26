@@ -385,9 +385,9 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			logrus.Info("Targets differ in build context or caching, building them one by one")
 		}
 	}
-	var jobs []*config.KanikoOptions
+	var bakeTargets []*config.KanikoOptions
 	for i, target := range targets {
-		if i > 0 && len(jobs) == 0 {
+		if i > 0 && len(bakeTargets) == 0 {
 			// Saved stages are keyed by stage index, so without this the next target
 			// can read the previous target's stage instead of building its own.
 			if !opts.Dryrun {
@@ -406,7 +406,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		if inputs != nil {
 			in := inputs[i]
-			if in.stored != "" && len(jobs) == 0 {
+			if in.stored != "" && len(bakeTargets) == 0 {
 				if err := config.CleanupBuildContext(); err != nil {
 					return fmt.Errorf("cleaning build context before target %q: %w", target.ID, err)
 				}
@@ -423,13 +423,13 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		default:
 			logrus.Infof("Building target %q [stage: %q]", target.ID, target.Stage)
 		}
-		jobs = append(jobs, &topts)
-		if len(jobs) < batchSize {
+		bakeTargets = append(bakeTargets, &topts)
+		if len(bakeTargets) < batchSize {
 			continue
 		}
 		_, endBuild := timing.Scope("Total Build Time")
-		outputs := make(chan *executor.Output, len(jobs))
-		err := executor.BuildImages(jobs, outputs)
+		outputs := make(chan *executor.Output, len(bakeTargets))
+		err := executor.BuildImages(bakeTargets, outputs)
 		endBuild()
 		if err != nil {
 			return fmt.Errorf("error building image: %w", err)
@@ -444,13 +444,13 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		close(outputs)
 		for out := range outputs {
 			pushTimer := timing.Start("Total Push Time")
-			err := executor.DoPush(out, jobs[out.Job], pushTimer)
+			err := executor.DoPush(out, bakeTargets[out.BakeTarget], pushTimer)
 			pushTimer.End()
 			if err != nil {
 				return fmt.Errorf("error pushing image: %w", err)
 			}
 		}
-		jobs = nil
+		bakeTargets = nil
 	}
 	util.LogRegistryConnections()
 	tracing.Shutdown(nil)
