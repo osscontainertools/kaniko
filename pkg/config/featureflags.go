@@ -100,6 +100,7 @@ type FeatureFlags struct {
 	ReproduciblePreserveBaseLayers bool
 	ReproduciblePreserveFormat     bool
 	ReproducibleSkipBaseRewrite    bool
+	ReproducibleStream             bool
 	ResolveCacheKey                bool
 	ResumeBlobDownloads            bool
 	ReuseSnapshotLayer             bool
@@ -117,6 +118,7 @@ type FeatureFlags struct {
 	ShallowSubmodules              bool
 	SharedBaseCache                bool
 	SharedLayerCache               bool
+	SkipCachedSources              bool
 	SkipCachedStages               bool
 	SkipRelabelRecompress          bool
 	SkipUnreadLayerCache           bool
@@ -247,6 +249,7 @@ func InitFeatureFlags() {
 		ReproduciblePreserveBaseLayers: featureFlag("FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS", true),
 		ReproduciblePreserveFormat:     featureFlag("FF_KANIKO_REPRODUCIBLE_PRESERVE_FORMAT", true),
 		ReproducibleSkipBaseRewrite:    featureFlag("FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE", false),
+		ReproducibleStream:             featureFlag("FF_KANIKO_REPRODUCIBLE_STREAM", false),
 		ResolveCacheKey:                featureFlag("FF_KANIKO_RESOLVE_CACHE_KEY", true),
 		ResumeBlobDownloads:            featureFlag("FF_KANIKO_RESUME_BLOB_DOWNLOADS", false),
 		ReuseSnapshotLayer:             featureFlag("FF_KANIKO_REUSE_SNAPSHOT_LAYER", false),
@@ -264,6 +267,7 @@ func InitFeatureFlags() {
 		ShallowSubmodules:              featureFlag("FF_KANIKO_SHALLOW_SUBMODULES", false),
 		SharedBaseCache:                featureFlag("FF_KANIKO_SHARED_BASE_CACHE", true),
 		SharedLayerCache:               featureFlag("FF_KANIKO_SHARED_LAYER_CACHE", false),
+		SkipCachedSources:              featureFlag("FF_KANIKO_SKIP_CACHED_SOURCES", false),
 		SkipCachedStages:               featureFlag("FF_KANIKO_SKIP_CACHED_STAGES", true),
 		SkipRelabelRecompress:          featureFlag("FF_KANIKO_SKIP_RELABEL_RECOMPRESS", true),
 		SkipUnreadLayerCache:           featureFlag("FF_KANIKO_SKIP_UNREAD_LAYER_CACHE", false),

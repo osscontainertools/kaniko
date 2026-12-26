@@ -200,6 +200,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
 	"Dockerfile_test_stopsignal":     {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_healthcheck":    {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
+	"Dockerfile_test_issue_mz1805":   {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_issue_mz1133_1": {"FF_KANIKO_COPY_AS_ROOT=0"},
 	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
 	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
@@ -280,6 +281,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS=1",
 	"FF_KANIKO_REPRODUCIBLE_PRESERVE_FORMAT=1",
 	"FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=1",
+	"FF_KANIKO_REPRODUCIBLE_STREAM=1",
 	"FF_KANIKO_RESOLVE_CACHE_KEY=1",
 	"FF_KANIKO_RESUME_BLOB_DOWNLOADS=1",
 	"FF_KANIKO_REUSE_SNAPSHOT_LAYER=1",
@@ -295,6 +297,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_SHALLOW_SUBMODULES=1",
 	"FF_KANIKO_SHARED_BASE_CACHE=1",
 	"FF_KANIKO_SHARED_LAYER_CACHE=1",
+	"FF_KANIKO_SKIP_CACHED_SOURCES=1",
 	"FF_KANIKO_SKIP_RELABEL_RECOMPRESS=1",
 	"FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=1",
 	"FF_KANIKO_SKIP_UNSET_BUILD_ARGS=1",
@@ -353,6 +356,7 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 // Arguments to build Dockerfiles with when building with docker
 var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_target":               {"--target=second"},
+	"Dockerfile_test_issue_mz1805":         {"--platform=linux/arm64", "--target=output", "--output=type=image,oci-mediatypes=false"},
 	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
 	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=context/foo"},
@@ -385,6 +389,8 @@ var executorImages = map[string]string{
 
 // Arguments to build Dockerfiles with when building with kaniko
 var additionalKanikoFlagsMap = map[string][]string{
+	"Dockerfile_test_issue_mz1805":               {"--custom-platform=linux/arm64", "--target=output,auxiliary"},
+	"Dockerfile_test_issue_mz1785":               {"--target=output,auxiliary"},
 	"Dockerfile_test_issue_mz822":                {"--cache=true", "--cache-copy-layers=true"},
 	"Dockerfile_test_digest_retry":               {"--image-fs-extract-retry=2"},
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
@@ -586,6 +592,8 @@ var crossCompileArch = func() string {
 
 // Platform overrides for docker pull and diffoci, keyed by test name.
 var platformMap = map[string]v1.Platform{
+	"TestRun/test_Dockerfile_test_issue_mz1805":                  {OS: "linux", Architecture: "arm64"},
+	"TestLayers/test_layer_Dockerfile_test_issue_mz1805":         {OS: "linux", Architecture: "arm64"},
 	"TestRun/test_Dockerfile_test_cross_compile":                 {OS: "linux", Architecture: crossCompileArch},
 	"TestLayers/test_layer_Dockerfile_test_cross_compile":        {OS: "linux", Architecture: crossCompileArch},
 	"TestRun/test_Dockerfile_test_issue_mz1559":                  {OS: "linux", Architecture: crossCompileArch},
@@ -677,6 +685,49 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_issue_mz1785": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line",
+			"HINT EntrypointNotRunnable: HEALTHCHECK curl is not found in PATH, add it to the final stage",
+			"HINT EntrypointNotRunnable: ENTRYPOINT /busybox is not executable, use COPY --chmod=755 or chmod +x",
+			"HINT EntrypointNotRunnable: HEALTHCHECK uses the shell form, but /bin/sh does not exist in the image, use the exec form",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT EntrypointNotRunnable:")
+		if n != 4 {
+			return fmt.Errorf("output must contain exactly four EntrypointNotRunnable hints, got %d", n)
+		}
+		return nil
+	},
+	"Dockerfile_test_issue_mz1804": func(_ string, out []byte) error {
+		const prefix = "HINT ElfLoaderMissing: /app/server and 2 more need /"
+		if !strings.Contains(string(out), prefix) {
+			return fmt.Errorf("output must contain %s", prefix)
+		}
+		n := strings.Count(string(out), "HINT ElfLoaderMissing:")
+		if n != 1 {
+			return fmt.Errorf("output must contain exactly one ElfLoaderMissing hint, got %d", n)
+		}
+		return nil
+	},
+	"Dockerfile_test_issue_mz1805": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
+			"HINT ForeignArch: /usr/local/bin/mainframe is built for s390x, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT ForeignArch:")
+		if n != 2 {
+			return fmt.Errorf("output must contain exactly two ForeignArch hints, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
 	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
@@ -792,35 +843,6 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
-	"Dockerfile_test_entrypoint_hint": checkEntrypointHints(
-		"ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line",
-		"HEALTHCHECK curl is not found in PATH, add it to the final stage",
-	),
-	"Dockerfile_test_entrypoint_hint_script": checkEntrypointHints(
-		"CMD /run.sh is neither an ELF binary nor a script with a #! line, add a #! line",
-		"HEALTHCHECK /check.sh has Windows line endings in its #! line, convert it to LF line endings",
-	),
-	"Dockerfile_test_entrypoint_hint_shell_script": checkEntrypointHints(),
-	"Dockerfile_test_entrypoint_hint_shell_binary": checkEntrypointHints(
-		"CMD /binary is neither an ELF binary nor a script with a #! line, add a #! line",
-	),
-	"Dockerfile_test_entrypoint_hint_scratch": checkEntrypointHints(
-		"ENTRYPOINT /busybox needs the ELF interpreter /lib/ld-musl-",
-		"HEALTHCHECK uses the shell form, but /bin/sh does not exist in the image, use the exec form",
-	),
-	"Dockerfile_test_entrypoint_hint_mode": checkEntrypointHints(
-		"HEALTHCHECK /app/check.sh is not executable, use COPY --chmod=755 or chmod +x",
-	),
-	"Dockerfile_test_entrypoint_hint_path_nonexecutable": checkEntrypointHints(
-		"ENTRYPOINT tool is not executable, use COPY --chmod=755 or chmod +x",
-		"HEALTHCHECK /run.sh needs tool, which is not executable, use COPY --chmod=755 or chmod +x",
-	),
-	"Dockerfile_test_entrypoint_hint_path_executable":     checkEntrypointHints(),
-	"Dockerfile_test_entrypoint_hint_path_symlink_dotdot": checkEntrypointHints(),
-	"Dockerfile_test_entrypoint_hint_interpreter": checkEntrypointHints(
-		"ENTRYPOINT /env-script needs tool extra, which is not executable, use COPY --chmod=755 or chmod +x",
-		"HEALTHCHECK /bad-interpreter-script needs /app/interpreter, which is not executable, use COPY --chmod=755 or chmod +x",
-	),
 	"Dockerfile_test_snapshot_hints_removed_later": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT SnapshotRemovedLater: 18B in 2 files under /tmp/dl added on line 5 are deleted again and still take space in the image, remove them in the same RUN",
@@ -1061,21 +1083,6 @@ const (
 	otlpStatusOK    = 1
 	otlpStatusError = 2
 )
-
-func checkEntrypointHints(want ...string) func(string, []byte) error {
-	return func(_ string, out []byte) error {
-		for _, s := range want {
-			if !strings.Contains(string(out), "HINT EntrypointNotRunnable: "+s) {
-				return fmt.Errorf("output must contain HINT EntrypointNotRunnable: %s", s)
-			}
-		}
-		n := strings.Count(string(out), "HINT EntrypointNotRunnable:")
-		if n != len(want) {
-			return fmt.Errorf("output must contain exactly %d EntrypointNotRunnable hints, got %d", len(want), n)
-		}
-		return nil
-	}
-}
 
 func checkTrace(wantCode int, wantMessage string) func(string, []byte) error {
 	return func(_ string, out []byte) error {

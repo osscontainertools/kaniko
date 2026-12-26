@@ -49,6 +49,7 @@ FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
+FF_KANIKO_REPRODUCIBLE_STREAM=true
 FF_KANIKO_RESUME_BLOB_DOWNLOADS=true
 FF_KANIKO_REUSE_SNAPSHOT_LAYER=true
 FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT=true
@@ -59,6 +60,7 @@ FF_KANIKO_RUN_MOUNT_TMPFS=true
 FF_KANIKO_RUN_NETWORK_NONE=true
 FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SHARED_LAYER_CACHE=true
+FF_KANIKO_SKIP_CACHED_SOURCES=true
 FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
@@ -607,6 +609,14 @@ Set this flag to `true` to only process the layers kaniko added. The built image
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_REPRODUCIBLE_STREAM`
+
+`--reproducible` holds every layer in memory while it rewrites the timestamps, so a build with large layers can run out of memory.
+Set this flag to `true` to rewrite the layers through files under `/kaniko/layers` instead. The image is the same.
+Only takes effect together with `FF_KANIKO_ALIGN_HISTORY`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_RESOLVE_CACHE_KEY`
 
 A `COPY`, `ADD` or `WORKDIR` layer cache key is built from the raw instruction text, so build args and env expanded in the instruction (for example `COPY foo /$A/foo` or `WORKDIR /$A/foo`) do not enter the key. A build that only changes such a variable can hit stale cache entries.
@@ -732,6 +742,13 @@ Will be deprecated in `v1.30.0`.
 When two stages run the same command on the same base, each downloads the cached layer, or the second downloads the layer the first just pushed to the cache. With `FF_KANIKO_DEFER_CACHE_PUSH` that upload may not have landed yet, so the command runs again.
 Set this flag to `true` to store such a layer under `/kaniko/layers` the first time and load it from there afterwards.
 Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_SKIP_CACHED_SOURCES`
+
+A `COPY --from` that is served from the cache still downloads and extracts the image or stage it copies from, even though the files are never used. The same goes for a cached `RUN` with a bind mount from another image or stage.
+Set this flag to `true` to skip the download when every step that reads the files is cached.
+Requires `--cache-copy-layers`. Defaults to `false`.
 Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SKIP_CACHED_STAGES`

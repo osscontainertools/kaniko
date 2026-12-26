@@ -54,9 +54,9 @@ func (i *gzipReaderImage) Descriptor() (*v1.Descriptor, error) {
 func (i *gzipReaderImage) wrap(l v1.Layer) v1.Layer {
 	ml, ok := l.(*remote.MountableLayer)
 	if ok {
-		return &remote.MountableLayer{Layer: &gzipReaderLayer{Layer: ml.Layer, newReader: i.newReader}, Reference: ml.Reference}
+		return &remote.MountableLayer{Layer: &GzipReaderLayer{Layer: ml.Layer, newReader: i.newReader}, Reference: ml.Reference}
 	}
-	return &gzipReaderLayer{Layer: l, newReader: i.newReader}
+	return &GzipReaderLayer{Layer: l, newReader: i.newReader}
 }
 
 func (i *gzipReaderImage) Layers() ([]v1.Layer, error) {
@@ -87,14 +87,14 @@ func (i *gzipReaderImage) LayerByDiffID(h v1.Hash) (v1.Layer, error) {
 	return i.wrap(l), nil
 }
 
-type gzipReaderLayer struct {
+type GzipReaderLayer struct {
 	v1.Layer
 	newReader GzipReader
 }
 
 // Descriptor keeps the URLs and annotations of the stored descriptor, which
 // embedding alone would hide from ggcr.
-func (l *gzipReaderLayer) Descriptor() (*v1.Descriptor, error) {
+func (l *GzipReaderLayer) Descriptor() (*v1.Descriptor, error) {
 	return partial.Descriptor(l.Layer)
 }
 
@@ -102,7 +102,7 @@ var gzipMagic = []byte{0x1f, 0x8b}
 
 const gzipFlagHeaderCRC = 1 << 1
 
-func (l *gzipReaderLayer) Uncompressed() (io.ReadCloser, error) {
+func (l *GzipReaderLayer) Uncompressed() (io.ReadCloser, error) {
 	rc, err := l.Compressed()
 	if err != nil {
 		return nil, err

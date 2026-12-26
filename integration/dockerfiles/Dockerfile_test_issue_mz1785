@@ -1,0 +1,13 @@
+# mz1785: commands a pushed image cannot start are reported
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}alpine AS build
+
+FROM scratch AS auxiliary
+COPY --from=build --chmod=644 /bin/busybox /busybox
+ENTRYPOINT ["/busybox", "true"]
+HEALTHCHECK CMD /busybox true
+
+FROM ${IMAGE_REPO}busybox AS output
+RUN printf '#!/bin/bash\necho start\n' > /start.sh && chmod +x /start.sh
+ENTRYPOINT ["/start.sh"]
+HEALTHCHECK CMD curl -f http://localhost/ || exit 1

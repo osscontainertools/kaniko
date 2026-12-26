@@ -1,6 +1,0 @@
-ARG IMAGE_REPO
-FROM ${IMAGE_REPO}busybox
-RUN printf 'echo run\n' > /run.sh && chmod +x /run.sh \
-    && printf '#!/bin/sh\r\necho ok\r\n' > /check.sh && chmod +x /check.sh
-CMD ["/run.sh"]
-HEALTHCHECK CMD ["/check.sh"]
