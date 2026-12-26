@@ -2051,8 +2051,18 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 	return retErr
 }
 
-// DoBuild executes building the Dockerfile
-func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
+// DoBuild is kept for code that imports kaniko.
+func DoBuild(opts *config.KanikoOptions) (*Output, error) {
+	outputs := make(chan *Output, 1)
+	err := BuildImages(opts, outputs)
+	if err != nil {
+		return nil, err
+	}
+	close(outputs)
+	return <-outputs, nil
+}
+
+func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr error) {
 	started := time.Now()
 	stageFinalCacheKeys := make(map[int]string)
 
@@ -2064,19 +2074,19 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	if config.FF.FromPredefinedArgs {
 		predefinedArgs, err = dockerfile.PredefinedArgs(opts.CustomPlatform)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 	t := timing.Start("Parsing Dockerfile")
 	stages, metaArgs, err := dockerfile.ParseStages(opts.DockerfilePath, predefinedArgs, opts.BuildArgs)
 	t.End()
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(opts, stages, metaArgs)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	stageNames := map[int]string{}
 	for _, s := range kanikoStages {
@@ -2085,12 +2095,12 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 	fileContext, err := util.NewFileContextFromDockerfile(opts.DockerfilePath, opts.SrcContext)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	crossStageDependencies, mountDependencies, copySources, _, err := CalculateDependencies(kanikoStages, opts, fileContext, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	logrus.Infof("Built cross stage deps: %v", crossStageDependencies)
 
@@ -2099,14 +2109,14 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	// Some stages may refer to other random images, not previous stages
 	externalImageDigests, extraStageImages, err := resolveExtraStageDigests(kanikoStages, externalImages, opts)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	lastStage := kanikoStages[len(kanikoStages)-1]
 	assert.Assert("executor.build.last-stage-final", lastStage.Final, "last stage (index %d, name %q) must be the final stage", lastStage.Index, lastStage.Name)
 	baseArgs := dockerfile.NewBuildArgs(opts.BuildArgs)
 	err = baseArgs.InitPredefinedArgs(opts.CustomPlatform, lastStage.Name)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	stageArgs := make([]*dockerfile.BuildArgs, lastStage.Index+1)
@@ -2123,17 +2133,17 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			} else {
 				baseImage, err = image_util.RetrieveSourceImage(stage, opts)
 				if err != nil {
-					return nil, fmt.Errorf("precompute: failed to get baseImage: %w", err)
+					return fmt.Errorf("precompute: failed to get baseImage: %w", err)
 				}
 			}
 			baseImage, err = image_util.WithImageConfigType(image_util.WithoutAnnotations(baseImage))
 			if err != nil {
-				return nil, fmt.Errorf("precompute: %w", err)
+				return fmt.Errorf("precompute: %w", err)
 			}
 			if config.FF.AlignHistory {
 				baseImage, err = image_util.AlignHistory(baseImage)
 				if err != nil {
-					return nil, fmt.Errorf("precompute: %w", err)
+					return fmt.Errorf("precompute: %w", err)
 				}
 			}
 			args := baseArgs
@@ -2144,7 +2154,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 			sb, err := newStageBuilder(baseImage, args, opts, stage, fileContext)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			sb.stageNames = stageNames
 
@@ -2169,7 +2179,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			}
 			finalCacheKey, ci, resultCfg, err := sb.optimize(compositeKey, cfg, sb.args, opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, false)
 			if err != nil {
-				return nil, fmt.Errorf("precompute: failed to optimize stage %d: %w", stage.Index, err)
+				return fmt.Errorf("precompute: failed to optimize stage %d: %w", stage.Index, err)
 			}
 			cacheInfo[stage.Index] = ci
 			if finalCacheKey != "" {
@@ -2269,7 +2279,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			fetchedImageDigests = readImageDigests
 			crossStageDependencies, mountDependencies, _, _, err = CalculateDependencies(kanikoStages, opts, fileContext, cacheInfo)
 			if err != nil {
-				return nil, err
+				return err
 			}
 		}
 	}
@@ -2278,7 +2288,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	if opts.Cache && config.FF.CacheLookahead && config.FF.SharedLayerCache {
 		layerActions, err = sharedLayers(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, opts, fileContext)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 
@@ -2287,11 +2297,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	if config.FF.SharedBaseCache {
 		plannedUnpack, err = needsUnpack(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, opts, fileContext)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		sharedRemote, err = sharedRemoteImages(kanikoStages, plannedUnpack, fetchedImageDigests, opts)
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
 
@@ -2307,28 +2317,28 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			}
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if tracePlan {
 			tracing.SetPlan(redacted)
 		}
 		if opts.Dryrun {
-			return nil, nil
+			return nil
 		}
 	}
 
 	if err := downloadExtraStages(extraStageImages, fetchedImageDigests, sharedRemote); err != nil {
-		return nil, err
+		return err
 	}
 
 	var tarball string
 	err = util.InitIgnoreList()
 	if err != nil {
-		return nil, fmt.Errorf("failed to initialize ignore list: %w", err)
+		return fmt.Errorf("failed to initialize ignore list: %w", err)
 	}
 	snapshotter, err := makeSnapshotter(opts)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if opts.PreserveContext {
 		if len(kanikoStages) > 1 || opts.PreCleanup || opts.Cleanup {
@@ -2345,7 +2355,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			}
 			t.End()
 			if err != nil {
-				return nil, err
+				return err
 			}
 		} else {
 			logrus.Info("Skipping context snapshot as no-one requires it")
@@ -2353,7 +2363,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	}
 	if opts.PreCleanup {
 		if err = util.DeleteFilesystem(); err != nil {
-			return nil, err
+			return err
 		}
 		snapshotter.Reset()
 	}
@@ -2385,8 +2395,6 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	}
 
 	endPlanning()
-	var pushImage v1.Image
-	var pushIndex v1.ImageIndex
 	// the stage whose remote base sits at the bottom of each stage's chain of local bases
 	remoteBase := make([]config.KanikoStage, lastStage.Index+1)
 	remoteBaseImage := make([]v1.Image, lastStage.Index+1)
@@ -2405,16 +2413,16 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 		baseImage, err := retrieveBaseImage(stage, opts, sharedRemote[stage.BaseImageDigest])
 		if err != nil {
-			return nil, fmt.Errorf("failed to get baseImage: %w", err)
+			return fmt.Errorf("failed to get baseImage: %w", err)
 		}
 		baseImage, err = image_util.WithImageConfigType(image_util.WithoutAnnotations(baseImage))
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if config.FF.AlignHistory {
 			baseImage, err = image_util.AlignHistory(baseImage)
 			if err != nil {
-				return nil, err
+				return err
 			}
 		}
 		remoteBaseImage[stage.Index] = baseImage
@@ -2424,7 +2432,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			remoteBaseImage[stage.Index] = remoteBaseImage[stage.BaseImageIndex]
 			baseConfig, err := baseImage.ConfigFile()
 			if err != nil {
-				return nil, err
+				return err
 			}
 			args = resetArgs(stage, stageArgs[stage.BaseImageIndex], baseConfig.Config.Env)
 		}
@@ -2434,7 +2442,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			baseImage, args, opts, stage,
 			fileContext)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		sb.span = stageSpan
 		sb.stageNames = stageNames
@@ -2468,7 +2476,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		precomputedKey := stageFinalCacheKeys[stage.Index]
 		finalCacheKey, buildCi, _, err := sb.optimize(compositeKey, sb.cf.Config, sb.args.Clone(), opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, true)
 		if err != nil {
-			return nil, fmt.Errorf("failed to optimize instructions: %w", err)
+			return fmt.Errorf("failed to optimize instructions: %w", err)
 		}
 		if opts.Cache && precomputedKey != "" {
 			assert.Assert("executor.build.cache-lookahead", precomputedKey == finalCacheKey, "precomputed finalCacheKey %q != built finalCacheKey %q for stage %d", precomputedKey, finalCacheKey, stage.Index)
@@ -2488,11 +2496,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 		stageOutMediaType, err := sb.image.MediaType()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		baseHasZstd, err := hasZstdLayers(baseImage)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		stageOpts := inheritCompression(opts, stageOutMediaType, baseHasZstd)
 		if stageOpts != opts {
@@ -2503,19 +2511,19 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
 		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
 		if err != nil {
-			return nil, fmt.Errorf("error building stage: %w", err)
+			return fmt.Errorf("error building stage: %w", err)
 		}
 
 		reviewConfig(stage, &sb.cf.Config)
 
 		sourceImage, err := mutate.Config(sb.image, sb.cf.Config)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		configFile, err := sourceImage.ConfigFile()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		// mutate.Config above only carries the container config, so reapply the
 		// image-level Author that MAINTAINER may have set on s.cf.
@@ -2526,7 +2534,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		} else {
 			platform, err := v1.ParsePlatform(stage.Platform)
 			if err != nil {
-				return nil, fmt.Errorf("invalid platform %q: %w", stage.Platform, err)
+				return fmt.Errorf("invalid platform %q: %w", stage.Platform, err)
 			}
 			configFile.OS = platform.OS
 			configFile.Architecture = platform.Architecture
@@ -2535,7 +2543,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 		sourceImage, err = mutate.ConfigFile(sourceImage, configFile)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		stageFinalCacheKeys[stage.Index] = finalCacheKey
@@ -2545,7 +2553,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			created := time.Now()
 			sourceImage, err = mutate.CreatedAt(sourceImage, v1.Time{Time: created})
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if opts.Reproducible {
 				reproducibleTimer := timing.Start("Making image reproducible")
@@ -2554,7 +2562,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 					outMediaType, err = sourceImage.MediaType()
 					if err != nil {
 						reproducibleTimer.End()
-						return nil, err
+						return err
 					}
 				}
 				skipBaseRewrite := false
@@ -2563,7 +2571,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 					skippable, err := image_util.BaseRewriteSkippable(remoteBaseImage[stage.Index], outMediaType)
 					if err != nil {
 						reproducibleTimer.End()
-						return nil, err
+						return err
 					}
 					skipBaseRewrite = skippable
 				}
@@ -2578,7 +2586,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 						baseCfg, err := remoteBaseImage[stage.Index].ConfigFile()
 						if err != nil {
 							reproducibleTimer.End()
-							return nil, err
+							return err
 						}
 						baseHistory = len(baseCfg.History)
 					}
@@ -2594,13 +2602,13 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 				}
 				if err != nil {
 					reproducibleTimer.End()
-					return nil, err
+					return err
 				}
 				if config.FF.ReproduciblePreserveBaseLayers {
 					sourceImage, err = image_util.ReplaceBase(sourceImage, remoteBaseImage[stage.Index], outMediaType)
 					if err != nil {
 						reproducibleTimer.End()
-						return nil, err
+						return err
 					}
 				}
 				// ggcr workaround: mutate.Canonical and mutate.Append stack the layers onto empty.Image, so the manifest and config come back dockerv2 even when the layer options wrote OCI layers.
@@ -2608,16 +2616,17 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 				reproducibleTimer.SetAttributes(attribute.String("kaniko.image.media_type", string(outMediaType)))
 				reproducibleTimer.End()
 				if err != nil {
-					return nil, err
+					return err
 				}
 			}
 			if !sb.mixedBase {
 				err = image_util.AssertConsistentMediaType(sourceImage)
 				if err != nil {
-					return nil, err
+					return err
 				}
 			}
-			pushImage = sourceImage
+			pushImage := sourceImage
+			var pushIndex v1.ImageIndex
 			annotations := map[string]string{}
 			if opts.PredefinedAnnotations {
 				if !opts.Reproducible {
@@ -2637,11 +2646,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			if opts.Provenance {
 				statement, err := provenanceStatement(pushImage, opts, kanikoStages, externalImageDigests, started, created)
 				if err != nil {
-					return nil, fmt.Errorf("creating provenance: %w", err)
+					return fmt.Errorf("creating provenance: %w", err)
 				}
 				attestation, err := provenance.Attestation(statement)
 				if err != nil {
-					return nil, fmt.Errorf("creating attestation: %w", err)
+					return fmt.Errorf("creating attestation: %w", err)
 				}
 				indexAnnotations := map[string]string{}
 				if opts.PredefinedAnnotations {
@@ -2653,29 +2662,28 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 				maps.Copy(indexAnnotations, opts.Annotations)
 				pushIndex, err = provenance.Index(pushImage, attestation, indexAnnotations)
 				if err != nil {
-					return nil, fmt.Errorf("creating index: %w", err)
+					return fmt.Errorf("creating index: %w", err)
 				}
 			}
+			outputs <- &Output{Image: pushImage, Index: pushIndex}
 		}
 		if stage.Final {
-			// Final stage must be last, so by definition after Push stage.
-			assert.Assert("executor.build.push-image-nonnull", pushImage != nil, "pushImage is nil")
-			return &Output{Image: pushImage, Index: pushIndex}, nil
+			return nil
 		}
 		if stage.SaveStage {
 			if err := saveStage(strconv.Itoa(stage.Index), sourceImage); err != nil {
-				return nil, err
+				return err
 			}
 		}
 
 		files, err := filesToSave(crossStageDependencies[stage.Index], mountDependencies[stage.Index])
 		if err != nil {
-			return nil, err
+			return err
 		}
 		dstDir := filepath.Join(config.KanikoInterStageDepsDir, strconv.Itoa(stage.Index))
 		_ = os.RemoveAll(dstDir)
 		if err := os.MkdirAll(dstDir, mkdirPermissions); err != nil {
-			return nil, fmt.Errorf("to create workspace for stage %d: %w",
+			return fmt.Errorf("to create workspace for stage %d: %w",
 				stage.Index, err)
 		}
 		saveTimer := timing.Start("Saving files for later stages")
@@ -2684,14 +2692,14 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			logrus.Infof("Saving files for later use: %v", files)
 			if err := util.CopyPaths(config.RootDir, dstDir, files); err != nil {
 				saveTimer.End()
-				return nil, fmt.Errorf("could not save files: %w", err)
+				return fmt.Errorf("could not save files: %w", err)
 			}
 		} else {
 			for _, p := range files {
 				logrus.Infof("Saving file %s for later use", p)
 				if err := util.CopyFileOrSymlink(p, dstDir, config.RootDir); err != nil {
 					saveTimer.End()
-					return nil, fmt.Errorf("could not save file: %w", err)
+					return fmt.Errorf("could not save file: %w", err)
 				}
 			}
 		}
@@ -2700,14 +2708,14 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		// Delete the filesystem
 		if !config.FF.ImageStages || needsRootFS {
 			if err := util.DeleteFilesystem(); err != nil {
-				return nil, fmt.Errorf("deleting file system after stage %d: %w", stage.Index, err)
+				return fmt.Errorf("deleting file system after stage %d: %w", stage.Index, err)
 			}
 			snapshotter.Reset()
 		}
 	}
 
 	assert.Unreachable("we should always have a final stage")
-	return nil, nil
+	return nil
 }
 
 func assignIfNil(dst *error, fn func() error) {

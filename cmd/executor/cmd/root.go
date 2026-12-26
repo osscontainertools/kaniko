@@ -415,7 +415,8 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			logrus.Infof("Building target %q [stage: %q]", target.ID, target.Stage)
 		}
 		_, endBuild := timing.Scope("Total Build Time")
-		out, err := executor.DoBuild(&topts)
+		outputs := make(chan *executor.Output, 1)
+		err := executor.BuildImages(&topts, outputs)
 		endBuild()
 		if err != nil {
 			return fmt.Errorf("error building image: %w", err)
@@ -427,8 +428,8 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		} else {
 			executor.WaitCachePushes()
 		}
-		// mz992: a dryrun renders the plan and returns no image, there is nothing to push.
-		if !opts.Dryrun {
+		close(outputs)
+		for out := range outputs {
 			pushTimer := timing.Start("Total Push Time")
 			err := executor.DoPush(out, &topts, pushTimer)
 			pushTimer.End()
