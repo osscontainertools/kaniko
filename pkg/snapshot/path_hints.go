@@ -53,10 +53,20 @@ func OutwardPathRefs(files []string, dest, workdir string, envs []string) PathRe
 		named = filepath.Join("/", workdir, named)
 	}
 	// COPY writes through symlinked directories, so the files can be below another path than the one named
-	resolved, err := securejoin.SecureJoin(config.RootDir, named)
+	parent, err := securejoin.SecureJoin(config.RootDir, filepath.Dir(filepath.Clean(named)))
 	if err != nil {
 		logrus.Debugf("Resolving %s for path hints: %v", named, err)
 		return outward
+	}
+	resolved := filepath.Join(parent, filepath.Base(named))
+	fi, err := os.Lstat(resolved)
+	// a symlink that was copied to the destination is what COPY wrote, not a way to it
+	if err != nil || fi.Mode()&fs.ModeSymlink == 0 || !slices.Contains(files, resolved) {
+		resolved, err = securejoin.SecureJoin(config.RootDir, named)
+		if err != nil {
+			logrus.Debugf("Resolving %s for path hints: %v", named, err)
+			return outward
+		}
 	}
 	written, err := filepath.Rel(config.RootDir, resolved)
 	if err != nil {
@@ -148,6 +158,12 @@ func ReportBrokenPaths(refs PathRefs) {
 	for _, item := range slices.SortedFunc(maps.Keys(refs), byPath) {
 		file := filepath.Join(config.RootDir, item.path)
 		if util.CheckIgnoreList(file) {
+			continue
+		}
+		// a later command can turn a parent directory into a symlink
+		err := util.CheckSource(file, util.FileContext{})
+		if err != nil {
+			logrus.Debugf("Checking %s for path hints: %v", file, err)
 			continue
 		}
 		current, ok := referenceAt(file)

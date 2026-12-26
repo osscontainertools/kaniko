@@ -45,4 +45,6 @@ Foreign binaries that are there on purpose, such as `qemu-*`, `tool-linux-amd64`
 
 `DanglingSymlink` and `BrokenShebang` report only links and scripts that point outside what the `COPY` copied.
 
+`ForeignArch`, `ElfLoaderMissing`, `EntrypointNotRunnable`, `DanglingSymlink` and `BrokenShebang` need the stage's filesystem, so they are not reported when the whole stage comes from the cache without being unpacked.
+
 With telemetry on, each hint is a `kaniko.hint` event on the command span, or on the stage span for `ForeignArch`, `ElfLoaderMissing`, `EntrypointNotRunnable`, `DanglingSymlink` and `BrokenShebang`, see [Telemetry attributes](telemetry.md).

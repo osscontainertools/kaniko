@@ -2386,7 +2386,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	}
 
 	endPlanning()
-	copied := snapshot.PathRefs{}
+	copied := map[int]snapshot.PathRefs{}
 	var pushImage v1.Image
 	var pushIndex v1.ImageIndex
 	// the stage whose remote base sits at the bottom of each stage's chain of local bases
@@ -2503,7 +2503,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 		stageArgs[stage.Index] = sb.args
 		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
-		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied)
+		copied[stage.Index] = snapshot.PathRefs{}
+		if stage.BaseImageStoredLocally {
+			maps.Copy(copied[stage.Index], copied[stage.BaseImageIndex])
+		}
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index])
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
