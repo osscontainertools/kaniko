@@ -7,6 +7,7 @@
 | `SnapshotSensitiveFile` | credential files such as `~/.netrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.git-credentials` |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
+| `SnapshotBaseDeleted` | files from the base image that this layer deletes, such as `rm -rf /usr/share/doc` or `apt-get purge`, which only adds deletion markers and saves no space |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
 | `ForeignArch` | programs built for a different CPU architecture than the image, such as a host binary or an `amd64` download in an `arm64` image |
 | `ElfLoaderMissing` | programs whose ELF loader is missing from the image, such as a dynamically linked glibc binary copied into alpine or scratch |
@@ -21,6 +22,7 @@ HINT SnapshotVCSDir: 3.2MB in 85 files under /app/.git, exclude it in .dockerign
 HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
+HINT SnapshotBaseDeleted: 12MB in 412 files under /usr/share/doc from the base image are deleted and still take space in the image, use a smaller base image or copy only what you need into a fresh stage
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
 HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
 HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
