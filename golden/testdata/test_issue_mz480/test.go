@@ -23,5 +23,9 @@ var Tests = types.GoldenTests{
 			// TODO: clean after "final" stage is unnecesary
 			Plan: "final_test",
 		},
+		{
+			Args: []string{"--target=build", "--target=final", "--destination=registry"},
+			Plan: "build_final",
+		},
 	},
 }
