@@ -755,6 +755,23 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_snapshot_hints_base_rewrite": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT SnapshotBaseRewrite: 5MB in 10 files under /usr/share/apk/keys from the base image were rewritten, update the base image",
+			"HINT SnapshotBaseRewrite: 5MB in 10 files from the base image were rewritten, update the base image",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		if n := strings.Count(string(out), "HINT SnapshotBaseRewrite:"); n != 2 {
+			return fmt.Errorf("output must contain exactly two SnapshotBaseRewrite hints, got %d", n)
+		}
+		if strings.Contains(string(out), "HINT SnapshotMetadataRewrite:") {
+			return fmt.Errorf("output must not contain SnapshotMetadataRewrite hints")
+		}
+		return nil
+	},
 	"Dockerfile_test_snapshot_sensitive_context": func(_ string, out []byte) error {
 		s := "HINT SnapshotSensitiveFile: /root/.netrc, exclude it in .dockerignore or provide it with RUN --mount=type=secret"
 		if !strings.Contains(string(out), s) {

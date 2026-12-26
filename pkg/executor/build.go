@@ -91,6 +91,7 @@ type snapShotter interface {
 	Unchanged([]string) []string
 	RemovedLater() map[string][]string
 	MetadataRewritten([]string) map[string]snapshot.Rewritten
+	BaseRewritten([]string) []string
 	TrackLayer([]string, []string) error
 	Reset()
 }
@@ -1065,6 +1066,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			if config.FF.LayerHints && config.FF.SnapshotFileState && opts.SnapshotMode == constants.SnapshotModeFull && source == snapshot.SourceRun {
 				snapshot.ReportMetadataRewrite(snapshotter.MetadataRewritten(added), origins)
+				snapshot.ReportBaseRewrite(snapshotter.BaseRewritten(added))
 			}
 			if config.FF.LayerHints {
 				snapshot.ReportRemovedLater(snapshotter.RemovedLater(), origins)

@@ -124,6 +124,7 @@ func (s *Snapshotter) Init() error {
 		return err
 	}
 	assert.Assert("snapshot.init.no-deletes", len(deleted) == 0, "Snapshotter.Init: layered map must not track paths missing from the filesystem, found %v", deleted)
+	s.l.base = len(s.l.adds) - 1
 	s.synced = true
 	return nil
 }
@@ -237,6 +238,10 @@ func (s *Snapshotter) RemovedLater() map[string][]string {
 
 func (s *Snapshotter) MetadataRewritten(files []string) map[string]Rewritten {
 	return s.l.MetadataRewritten(files)
+}
+
+func (s *Snapshotter) BaseRewritten(files []string) []string {
+	return s.l.BaseRewritten(files)
 }
 
 // TakeSnapshotFS takes a snapshot of the filesystem, avoiding directories in the ignorelist, and creates
