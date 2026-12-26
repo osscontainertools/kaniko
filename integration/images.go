@@ -202,6 +202,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_healthcheck":    {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_issue_mz1805":   {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_issue_mz1133_1": {"FF_KANIKO_COPY_AS_ROOT=0"},
+	"Dockerfile_test_issue_mz1173":   {"FF_KANIKO_COPY_AS_ROOT=0"},
 	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
 	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_cg574":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},

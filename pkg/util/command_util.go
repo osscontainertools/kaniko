@@ -390,10 +390,15 @@ func GetActiveUserGroup(configUser string, chownStr string, replacementEnvs []st
 
 	if configUser != "" {
 		configOwner, err := GetUserGroup(configUser, replacementEnvs)
-		if err != nil {
+		_, statErr := os.Stat("/etc/passwd")
+		_, numErr := strconv.Atoi(configUser)
+		switch {
+		case err == nil:
+			owner = *configOwner
+		// without a passwd file a name cannot resolve and the current user stays the owner
+		case !os.IsNotExist(statErr) || strings.Contains(configUser, ":") || !errors.Is(numErr, strconv.ErrSyntax):
 			return nil, fmt.Errorf("identifying uid and gid for user %s: %w", configUser, err)
 		}
-		owner = *configOwner
 	}
 
 	if chownStr != "" {
