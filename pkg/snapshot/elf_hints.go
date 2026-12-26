@@ -26,9 +26,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"syscall"
 
 	securejoin "github.com/cyphar/filepath-securejoin"
+	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
 
@@ -58,7 +61,8 @@ func ReportMissingELFLoaders(root string, candidates map[string]struct{}) {
 			continue
 		}
 		info, err := os.Stat(resolved)
-		if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+		excluded := util.HasFilepathPrefix(resolved, config.KanikoDir, false)
+		if excluded || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.Mode().IsRegular()) {
 			name, relErr := filepath.Rel(root, path)
 			if relErr != nil {
 				logrus.Debugf("Resolving ELF program path %s: %v", path, relErr)
