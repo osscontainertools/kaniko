@@ -96,6 +96,7 @@ type FeatureFlags struct {
 	PrecompileDockerignore         bool
 	PreserveMountedSymlinks        bool
 	ProbeCredentials               bool
+	ProbeUploadWindow              bool
 	RegistryMapPathPrefix          bool
 	RejectForwardStageRefs         bool
 	ReproduciblePreserveBaseLayers bool
@@ -246,6 +247,7 @@ func InitFeatureFlags() {
 		PrecompileDockerignore:         featureFlag("FF_KANIKO_PRECOMPILE_DOCKERIGNORE", true),
 		PreserveMountedSymlinks:        featureFlag("FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS", true),
 		ProbeCredentials:               featureFlag("FF_KANIKO_PROBE_CREDENTIALS", false),
+		ProbeUploadWindow:              featureFlag("FF_KANIKO_PROBE_UPLOAD_WINDOW", false),
 		RegistryMapPathPrefix:          featureFlag("FF_KANIKO_REGISTRY_MAP_PATH_PREFIX", false),
 		RejectForwardStageRefs:         featureFlag("FF_KANIKO_REJECT_FORWARD_STAGE_REFS", false),
 		ReproduciblePreserveBaseLayers: featureFlag("FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS", true),

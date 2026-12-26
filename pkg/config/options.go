@@ -50,6 +50,8 @@ type RegistryOptions struct {
 	PushRetry                    int
 	ImageDownloadRetry           int
 	CredentialHelpers            multiArg
+	// HTTP1Registries is not a flag, it is filled in by the push permission check.
+	HTTP1Registries multiArg
 }
 
 // KanikoOptions are options that are set by command line arguments

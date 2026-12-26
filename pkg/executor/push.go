@@ -67,6 +67,8 @@ const (
 	DummyDestination    = "docker.io/unset-repo/unset-image-name"
 )
 
+const minUploadWindow = 1 << 20
+
 // known tag immutability errors
 var errTagImmutable = []string{
 	// https://cloud.google.com/artifact-registry/docs/docker/troubleshoot#push
@@ -90,8 +92,9 @@ var (
 )
 
 // CheckPushPermissions checks that the configured credentials can be used to
-// push to every specified destination.
-func CheckPushPermissions(opts *config.KanikoOptions) error {
+// push to every specified destination. It returns the registries that should be
+// pushed to over HTTP/1.1, as they grant too small an HTTP/2 upload window.
+func CheckPushPermissions(opts *config.KanikoOptions) ([]string, error) {
 	targets := opts.Destinations
 	// cache repositories only warn, unless they are also an image destination
 	cacheTo := map[string]bool{}
@@ -137,7 +140,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 	for _, destination := range targets {
 		destRef, err := name.NewTag(destination, name.WeakValidation)
 		if err != nil {
-			return fmt.Errorf("getting tag for destination: %w", err)
+			return nil, fmt.Errorf("getting tag for destination: %w", err)
 		}
 		if checked[destRef.Context().String()] {
 			continue
@@ -147,13 +150,13 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		if opts.Insecure || opts.InsecureRegistries.Contains(registryName) {
 			newReg, err := name.NewRegistry(registryName, name.WeakValidation, name.Insecure)
 			if err != nil {
-				return fmt.Errorf("getting new insecure registry: %w", err)
+				return nil, fmt.Errorf("getting new insecure registry: %w", err)
 			}
 			destRef.Registry = newReg
 		}
 		rt, err := util.MakeTransport(opts.RegistryOptions, registryName)
 		if err != nil {
-			return fmt.Errorf("making transport for registry %q: %w", registryName, err)
+			return nil, fmt.Errorf("making transport for registry %q: %w", registryName, err)
 		}
 		tr := newRetry(rt)
 		switch {
@@ -167,12 +170,48 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		default:
 			err = checkRemotePushPermission(destRef, creds.GetKeychain(&opts.RegistryOptions), tr)
 			if err != nil {
-				return fmt.Errorf("checking push permission for %q: %w", destRef, err)
+				return nil, fmt.Errorf("checking push permission for %q: %w", destRef, err)
 			}
 		}
 		checked[destRef.Context().String()] = true
 	}
-	return nil
+
+	var http1Registries []string
+	if config.FF.ProbeUploadWindow && !opts.SkipPushPermissionCheck {
+		var pushed []string
+		if !opts.NoPush {
+			pushed = slices.Clone(opts.Destinations)
+		}
+		pushed = append(pushed, opts.CacheTo...)
+		probed := map[string]bool{}
+		for _, repo := range pushed {
+			if isOCILayout(repo) {
+				continue
+			}
+			ref, err := name.NewTag(repo, name.WeakValidation)
+			if err != nil {
+				logrus.Debugf("not probing the upload window of %q: %v", repo, err)
+				continue
+			}
+			registryName := ref.Registry.Name()
+			insecure := opts.Insecure || opts.InsecureRegistries.Contains(registryName)
+			if insecure || probed[registryName] || opts.HTTP1Registries.Contains(registryName) {
+				continue
+			}
+			probed[registryName] = true
+			window, err := util.ProbeUploadWindow(opts.RegistryOptions, ref.Context())
+			if err != nil {
+				logrus.Debugf("upload window of %s is unknown: %v", registryName, err)
+				continue
+			}
+			logrus.Debugf("%s grants %d bytes of HTTP/2 upload window", registryName, window)
+			if window < minUploadWindow {
+				logrus.Warnf("%s grants only %d KiB of HTTP/2 upload window, using HTTP/1.1. If it runs behind nginx, raise client_body_buffer_size.", registryName, window/1024)
+				http1Registries = append(http1Registries, registryName)
+			}
+		}
+	}
+	return http1Registries, nil
 }
 
 type Output struct {

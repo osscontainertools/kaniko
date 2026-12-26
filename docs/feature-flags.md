@@ -47,6 +47,7 @@ FF_KANIKO_NEW_RUN_DELETES=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PROBE_CREDENTIALS=true
+FF_KANIKO_PROBE_UPLOAD_WINDOW=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
@@ -579,6 +580,13 @@ Will be deprecated in `v1.30.0`.
 
 kaniko uses the first credential source that has an entry for a repository, even when the registry rejects it. A `DOCKER_AUTH_CONFIG` that can only pull then fails the push, and a Google metadata-server token without registry access fails the pull of a public `gcr.io` image.
 Set this flag to `true` to use the first credential source the registry accepts for each repository, or no credential for a pull.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PROBE_UPLOAD_WINDOW`
+
+Pushes over HTTP/2 are very slow to a registry that accepts only little upload data at a time, as happens behind nginx with `proxy_request_buffering off`.
+Set this flag to `true` to check each registry before pushing, and to use HTTP/1.1 with a warning for those affected.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

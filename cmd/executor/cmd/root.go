@@ -318,7 +318,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			}
 			if !topts.NoPush || len(topts.CacheTo) > 0 {
 				check := timing.Start("Checking push permissions")
-				err := executor.CheckPushPermissions(&topts)
+				http1Registries, err := executor.CheckPushPermissions(&topts)
 				check.End()
 				if err != nil {
 					logrus.Warnf("make sure you entered the correct tag name, that you are authenticated correctly, and try again.")
@@ -336,6 +336,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 					}
 					return fmt.Errorf("error checking push permissions: %w", err)
 				}
+				opts.HTTP1Registries = append(opts.HTTP1Registries, http1Registries...)
 			}
 		}
 	}
