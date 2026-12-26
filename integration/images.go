@@ -684,6 +684,17 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_issue_mz1804": func(_ string, out []byte) error {
+		const prefix = "HINT ElfLoaderMissing: /app/server and 2 more need /"
+		if !strings.Contains(string(out), prefix) {
+			return fmt.Errorf("output must contain %s", prefix)
+		}
+		n := strings.Count(string(out), "HINT ElfLoaderMissing:")
+		if n != 1 {
+			return fmt.Errorf("output must contain exactly one ElfLoaderMissing hint, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_issue_mz1805": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64",

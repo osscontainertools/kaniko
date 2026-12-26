@@ -1175,7 +1175,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			return false, fmt.Errorf("invalid platform %q: %w", s.platformKey, err)
 		}
 		if platform.OS == "linux" {
-			snapshot.ReportForeignArch(s.cf.Config, platform.Architecture)
+			snapshot.ReportProgramHints(s.cf.Config, platform.Architecture)
 		}
 	}
 
