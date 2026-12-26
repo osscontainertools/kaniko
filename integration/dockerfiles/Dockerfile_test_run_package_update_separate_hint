@@ -1,0 +1,24 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS base
+RUN mkdir -p /usr/local/bin && printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/apt-get && chmod +x /usr/local/bin/apt-get && for b in apt apk pacman; do cp /usr/local/bin/apt-get /usr/local/bin/$b; done
+RUN echo "apt-get update" # apt-get update
+RUN apt-get -qq -o Acquire::Retries=3 >/dev/null 2>&1 update
+RUN DEBIAN_FRONTEND=noninteractive env /usr/local/bin/apt-get -y --no-install-recommends install curl
+RUN apt-get update && apt-get install -y jq
+RUN sh -ec "apt-get update && apt-get install -y git"
+RUN <<EOF
+apt-get update
+apt-get install -y wget
+EOF
+RUN apk -X http://example.invalid/repo update
+RUN apk add --no-cache git
+RUN apk add --virtual .build-deps curl
+RUN apk update && apk add jq
+RUN apk add -U bash
+RUN pacman -Sy
+RUN pacman -Scc --noconfirm
+RUN pacman -r /mnt -S --overwrite '*' --noconfirm curl
+RUN pacman -Syu --noconfirm jq
+RUN apt update
+FROM base
+RUN ["apt", "install", "-y", "vim"]

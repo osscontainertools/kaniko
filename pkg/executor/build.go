@@ -111,8 +111,14 @@ type stageBuilder struct {
 	stageNames      map[int]string
 	plannedUnpack   *bool
 	layerActions    map[int]layerAction
+	pkgUpdates      [hint.PkgManagerCount]pkgUpdateOrigin
 	push            bool
 	saveStage       bool
+}
+
+type pkgUpdateOrigin struct {
+	cmd  string
+	line int
 }
 
 type layerAction int
@@ -850,6 +856,19 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 
 		logrus.Info(command.String())
+
+		if config.FF.LayerHints {
+			actions := commands.RunPkgUsage(command, s.cf.Config.Shell)
+			for mgr, act := range actions {
+				prev := s.pkgUpdates[mgr]
+				if act.InstallBeforeUpdate != "" && prev.cmd != "" {
+					hint.ReportSeparatePkgUpdate(hint.PkgManager(mgr), act.InstallBeforeUpdate, prev.cmd, prev.line)
+				}
+				if act.Update != "" {
+					s.pkgUpdates[mgr] = pkgUpdateOrigin{cmd: act.Update, line: s.lines[index]}
+				}
+			}
+		}
 
 		if timing.TracingEnabled() {
 			commandText := command.String()
@@ -2375,6 +2394,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	// the stage whose remote base sits at the bottom of each stage's chain of local bases
 	remoteBase := make([]config.KanikoStage, lastStage.Index+1)
 	remoteBaseImage := make([]v1.Image, lastStage.Index+1)
+	stagePkgUpdates := make([][hint.PkgManagerCount]pkgUpdateOrigin, lastStage.Index+1)
 	for _, stage := range kanikoStages {
 		remoteBase[stage.Index] = stage
 		if stage.BaseImageStoredLocally {
@@ -2428,6 +2448,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			sb.plannedUnpack = &planned
 		}
 		sb.layerActions = layerActions[stage.Index]
+		if stage.BaseImageStoredLocally {
+			sb.pkgUpdates = stagePkgUpdates[stage.BaseImageIndex]
+		}
 		logrus.Infof("Building stage '%v' [idx: '%v', base-idx: '%v']",
 			stage.BaseName, stage.Index, stage.BaseImageIndex)
 
@@ -2490,6 +2513,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
+		stagePkgUpdates[stage.Index] = sb.pkgUpdates
 
 		reviewConfig(stage, &sb.cf.Config)
 

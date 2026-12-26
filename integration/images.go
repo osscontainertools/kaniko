@@ -794,6 +794,23 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_run_package_update_separate_hint": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT RunPackageUpdateSeparate: apt-get install is in a separate RUN from apt-get update on line 5, so package lists go stale with --cache, run them in the same RUN",
+			"HINT RunPackageUpdateSeparate: apk add is in a separate RUN from apk update on line 13, so the package index goes stale with --cache, use apk add --no-cache or run them in the same RUN",
+			"HINT RunPackageUpdateSeparate: pacman -S is in a separate RUN from pacman -Sy on line 18, so package databases go stale with --cache, run them in the same RUN",
+			"HINT RunPackageUpdateSeparate: apt install is in a separate RUN from apt update on line 22, so package lists go stale with --cache, run them in the same RUN",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT RunPackageUpdateSeparate:")
+		if n != 4 {
+			return fmt.Errorf("output must contain exactly four RunPackageUpdateSeparate hints, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_snapshot_hints_removed_later": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT SnapshotRemovedLater: 18B in 2 files under /tmp/dl added on line 5 are deleted again and still take space in the image, remove them in the same RUN",
