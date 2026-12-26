@@ -1,6 +1,6 @@
 module github.com/osscontainertools/kaniko
 
-go 1.26.8
+go 1.27.0
 
 toolchain go1.27.5
 
@@ -8,7 +8,7 @@ godebug default=go1.27
 
 require (
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.8.4
-	github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.3
+	github.com/GoogleCloudPlatform/docker-credential-gcr/v2 v2.2.4
 	github.com/aws/aws-sdk-go-v2 v1.51.2
 	github.com/aws/aws-sdk-go-v2/config v1.34.3
 	github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager v0.6.10
@@ -96,7 +96,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.46.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.3 // indirect
 	github.com/aws/smithy-go v1.32.1 // indirect
-	github.com/cenkalti/backoff/v7 v7.1.0 // indirect
+	github.com/cenkalti/backoff/v7 v7.1.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cloudflare/circl v1.6.5 // indirect
 	github.com/containerd/log v0.2.0 // indirect
