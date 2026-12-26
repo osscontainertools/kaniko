@@ -1,5 +1,0 @@
-FROM debian:13.7
-RUN mkdir -p /venv/bin \
-    && ln -s /missing/python /venv/bin/python \
-    && printf '#!/old/venv/bin/python\n' > /venv/bin/tool \
-    && chmod +x /venv/bin/tool

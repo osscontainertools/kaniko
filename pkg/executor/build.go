@@ -113,6 +113,7 @@ type stageBuilder struct {
 	layerActions    map[int]layerAction
 	push            bool
 	saveStage       bool
+	baseIndex       int // local base stage, -1 for any other base
 }
 
 type layerAction int
@@ -272,6 +273,10 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 		args:            args.Clone(),
 		push:            stage.Push,
 		saveStage:       stage.SaveStage,
+		baseIndex:       -1,
+	}
+	if stage.BaseImageStoredLocally {
+		s.baseIndex = stage.BaseImageIndex
 	}
 
 	addCacheDir := ""
@@ -719,7 +724,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 	return finalCacheKey, ci, cfg, nil
 }
 
-func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo) (_ bool, retErr error) {
+func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo, brokenByStage, copiedByStage map[int]snapshot.PathRefs) (_ bool, retErr error) {
 	assert.Assert("executor.stagebuilder.config-nonnull", s.cf != nil, "stageBuilder (index %d) has nil config file", s.index)
 	// Unpack file system to root if we need to.
 	shouldUnpack := false
@@ -768,6 +773,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	} else {
 		logrus.Info("Skipping unpacking as no commands require it.")
 	}
+
+	// what COPY --from brought into this stage or into the local stages below it
+	copied := snapshot.PathRefs{}
+	maps.Copy(copied, copiedByStage[s.baseIndex])
 
 	initSnapshotTaken := false
 	origins := map[string]snapshot.LayerOrigin{}
@@ -958,6 +967,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			s.cf.Author = maintainerCmd.Maintainer()
 		}
 		var layer v1.Layer
+		var extracted []string
 		if isCacheCommand {
 			logrus.Infof("Found cached layer")
 			layer, err = command.(commands.Cached).CachedLayer()
@@ -1003,7 +1013,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				}
 				logrus.Infof("Extracting cached layer to filesystem")
 				t := timing.StartCounted("Extracting cached layer")
-				extracted, whitedOut, err := util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
+				var whitedOut []string
+				extracted, whitedOut, err = util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
 				t.End()
 				if err != nil {
 					return false, fmt.Errorf("extracting fs from image: %w", err)
@@ -1017,6 +1028,15 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}
 		files = command.FilesToSnapshot()
+
+		if config.FF.LayerHints && isCopy {
+			// an external image or a stage that was not walked has no entry, and --chmod can make a script executable
+			from, err := strconv.Atoi(copyCmd.From())
+			broken, walked := brokenByStage[from]
+			if err == nil && walked && copyCmd.Instruction().Chmod == "" {
+				maps.Copy(copied, snapshot.CopiedPathRefs(slices.Concat(files, extracted), broken))
+			}
+		}
 
 		isLastCommand := index == lastRunnableIdx
 		if !shouldTakeSnapshot(command.MetadataOnly(), isLastCommand, opts) {
@@ -1090,8 +1110,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			reread := false
 			switch {
 			case !config.FF.SkipUnreadLayerCache:
-				reread = true
-			case s.final && config.FF.LayerHints && config.FF.LayerHintImagePaths:
 				reread = true
 			case s.saveStage && !s.final:
 				reread = true
@@ -1171,6 +1189,23 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 	}
 	endCmd(nil)
+	copiedByStage[s.index] = copied
+	// the walk skips volumes and ignored paths, so it cannot vouch for what is copied out of them
+	if config.FF.LayerHints && crossStageDeps && len(util.Volumes()) == 0 && len(opts.IgnorePaths) == 0 && strings.HasPrefix(s.platformKey, "linux/") {
+		brokenByStage[s.index] = snapshot.FindBrokenPaths()
+	}
+	if config.FF.LayerHints && s.push && unpacked {
+		platform, err := v1.ParsePlatform(s.platformKey)
+		if err != nil {
+			return false, fmt.Errorf("invalid platform %q: %w", s.platformKey, err)
+		}
+		if platform.OS == "linux" {
+			snapshot.ReportProgramHints(s.cf.Config, platform.Architecture)
+			if len(copied) > 0 {
+				snapshot.ReportBrokenPaths(copied, snapshot.FindBrokenPaths())
+			}
+		}
+	}
 
 	if !config.FF.DeferCachePush {
 		err := cacheGroup.Wait()
@@ -2372,6 +2407,8 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	}
 
 	endPlanning()
+	brokenByStage := map[int]snapshot.PathRefs{}
+	copiedByStage := map[int]snapshot.PathRefs{}
 	var pushImage v1.Image
 	var pushIndex v1.ImageIndex
 	// the stage whose remote base sits at the bottom of each stage's chain of local bases
@@ -2488,7 +2525,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 		stageArgs[stage.Index] = sb.args
 		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
-		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, brokenByStage, copiedByStage)
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
@@ -2523,13 +2560,6 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		sourceImage, err = mutate.ConfigFile(sourceImage, configFile)
 		if err != nil {
 			return nil, err
-		}
-
-		if stage.Final && config.FF.LayerHints && config.FF.LayerHintImagePaths {
-			err := hint.ReportImagePaths(sourceImage)
-			if err != nil {
-				logrus.Warnf("Checking final image paths for hints: %v", err)
-			}
 		}
 
 		stageFinalCacheKeys[stage.Index] = finalCacheKey
@@ -3025,9 +3055,6 @@ func sharedRemoteImages(stages []config.KanikoStage, plannedUnpack map[int]bool,
 			pushRereads = rereads
 		}
 		if (s.SaveStage && !s.Final) || pushRereads {
-			reads[s.BaseImageDigest]++
-		}
-		if s.Final && config.FF.LayerHints && config.FF.LayerHintImagePaths {
 			reads[s.BaseImageDigest]++
 		}
 	}

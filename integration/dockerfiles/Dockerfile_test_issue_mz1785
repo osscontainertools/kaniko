@@ -1,0 +1,6 @@
+# mz1785: commands a pushed image cannot start are reported
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+RUN printf '#!/bin/bash\necho start\n' > /start.sh && chmod +x /start.sh
+ENTRYPOINT ["/start.sh"]
+HEALTHCHECK CMD /usr/local/bin/healthcheck || exit 1

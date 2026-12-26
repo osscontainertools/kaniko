@@ -184,9 +184,6 @@ var argsMapVersion1 = map[string][]string{
 
 // Environment to build Dockerfiles with, used for both docker and kaniko builds
 var envsMap = map[string][]string{
-	"Dockerfile_test_image_path_hints":       {"FF_KANIKO_LAYER_HINT_IMAGE_PATHS=1"},
-	"Dockerfile_test_image_path_hints_cache": {"FF_KANIKO_LAYER_HINT_IMAGE_PATHS=1"},
-
 	"Dockerfile_test_arg_secret":   {"SSH_PRIVATE_KEY=ThEPriv4t3Key"},
 	"Dockerfile_test_issue_519":    {"DOCKER_BUILDKIT=0"},
 	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
@@ -203,6 +200,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
 	"Dockerfile_test_stopsignal":     {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_healthcheck":    {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
+	"Dockerfile_test_issue_mz1805":   {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
 	"Dockerfile_test_issue_mz1133_1": {"FF_KANIKO_COPY_AS_ROOT=0"},
 	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
 	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
@@ -358,6 +356,7 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 // Arguments to build Dockerfiles with when building with docker
 var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_target":               {"--target=second"},
+	"Dockerfile_test_issue_mz1805":         {"--platform=linux/arm64", "--target=output", "--output=type=image,oci-mediatypes=false"},
 	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
 	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=context/foo"},
@@ -390,6 +389,7 @@ var executorImages = map[string]string{
 
 // Arguments to build Dockerfiles with when building with kaniko
 var additionalKanikoFlagsMap = map[string][]string{
+	"Dockerfile_test_issue_mz1805":               {"--custom-platform=linux/arm64", "--target=output,auxiliary"},
 	"Dockerfile_test_issue_mz822":                {"--cache=true", "--cache-copy-layers=true"},
 	"Dockerfile_test_digest_retry":               {"--image-fs-extract-retry=2"},
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
@@ -591,6 +591,8 @@ var crossCompileArch = func() string {
 
 // Platform overrides for docker pull and diffoci, keyed by test name.
 var platformMap = map[string]v1.Platform{
+	"TestRun/test_Dockerfile_test_issue_mz1805":                  {OS: "linux", Architecture: "arm64"},
+	"TestLayers/test_layer_Dockerfile_test_issue_mz1805":         {OS: "linux", Architecture: "arm64"},
 	"TestRun/test_Dockerfile_test_cross_compile":                 {OS: "linux", Architecture: crossCompileArch},
 	"TestLayers/test_layer_Dockerfile_test_cross_compile":        {OS: "linux", Architecture: crossCompileArch},
 	"TestRun/test_Dockerfile_test_issue_mz1559":                  {OS: "linux", Architecture: crossCompileArch},
@@ -682,32 +684,62 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_image_path_hints": func(_ string, out []byte) error {
+	"Dockerfile_test_issue_mz1785": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT DanglingSymlink: /opt/venv/bin/python points to /missing/python3",
-			"HINT DanglingSymlink: /opt/venv/bin/alias points to python",
-			"HINT BrokenShebang: /opt/venv/bin/pip names interpreter /build/venv/bin/python",
-			"HINT BrokenShebang: /opt/venv/bin/tool names interpreter /opt/venv/bin/python",
+			"HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line",
+			"HINT EntrypointNotRunnable: HEALTHCHECK /usr/local/bin/healthcheck does not exist in the image, add it to the final stage",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
 			}
 		}
-		for _, s := range []string{"HINT DanglingSymlink:", "HINT BrokenShebang:"} {
-			n := strings.Count(string(out), s)
-			if n != 2 {
-				return fmt.Errorf("output must contain exactly two %s, got %d", s, n)
-			}
+		n := strings.Count(string(out), "HINT EntrypointNotRunnable:")
+		if n != 2 {
+			return fmt.Errorf("output must contain exactly two EntrypointNotRunnable hints, got %d", n)
 		}
 		return nil
 	},
-	"Dockerfile_test_image_path_hints_cache": func(_ string, out []byte) error {
+	"Dockerfile_test_issue_mz1804": func(_ string, out []byte) error {
+		const prefix = "HINT ElfLoaderMissing: /app/server and 2 more need /"
+		if !strings.Contains(string(out), prefix) {
+			return fmt.Errorf("output must contain %s", prefix)
+		}
+		n := strings.Count(string(out), "HINT ElfLoaderMissing:")
+		if n != 1 {
+			return fmt.Errorf("output must contain exactly one ElfLoaderMissing hint, got %d", n)
+		}
+		return nil
+	},
+	"Dockerfile_test_issue_mz1805": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT DanglingSymlink: /venv/bin/python points to /missing/python",
-			"HINT BrokenShebang: /venv/bin/tool names interpreter /old/venv/bin/python",
+			"HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
+			"HINT ForeignArch: /usr/local/bin/mainframe is built for s390x, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT ForeignArch:")
+		if n != 2 {
+			return fmt.Errorf("output must contain exactly two ForeignArch hints, got %d", n)
+		}
+		return nil
+	},
+	"Dockerfile_test_issue_mz1806": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT DanglingSymlink: /opt/venv/bin/python points to /build/python,",
+			"HINT DanglingSymlink: /opt/tools/node points to /build/node,",
+			"HINT BrokenShebang: /opt/venv/bin/pip names interpreter /build/venv/bin/python,",
+			"HINT BrokenShebang: /opt/tools/tool names interpreter /build/ruby,",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		for _, rule := range []string{"DanglingSymlink", "BrokenShebang"} {
+			n := strings.Count(string(out), "HINT "+rule+":")
+			if n != 2 {
+				return fmt.Errorf("output must contain exactly two %s hints, got %d", rule, n)
 			}
 		}
 		return nil
@@ -881,14 +913,6 @@ var outputChecks = map[string]func(string, []byte) error{
 }
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_image_path_hints_cache": func(_ string, out []byte) error {
-		for _, s := range []string{"Found cached layer", "Skipping unpacking as no commands require it."} {
-			if !strings.Contains(string(out), s) {
-				return fmt.Errorf("output must contain %s", s)
-			}
-		}
-		return nil
-	},
 	"Dockerfile_test_cache_shared_base": func(_ string, out []byte) error {
 		if !strings.Contains(string(out), "Eliminating stage") {
 			return fmt.Errorf("output must contain Eliminating stage")
@@ -1215,8 +1239,6 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 	d := DockerFileBuilder{}
 	d.DockerfilesToIgnore = map[string]struct{}{}
 	d.TestCacheDockerfiles = map[string]struct{}{
-		"Dockerfile_test_image_path_hints_cache": {},
-
 		"Dockerfile_test_cache":              {},
 		"Dockerfile_test_cache_install":      {},
 		"Dockerfile_test_cache_perm":         {},
