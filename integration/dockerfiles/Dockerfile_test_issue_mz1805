@@ -13,16 +13,13 @@ RUN mkdir /files \
 
 FROM --platform=linux/amd64 busybox:1.37.0 AS amd64
 FROM --platform=linux/arm64 busybox:1.37.0 AS arm64
-# shared by both stages, so it is not squashed
 FROM scratch AS base
 COPY --from=fixtures /files/s390x /usr/local/bin/mainframe
 
 FROM base AS output
-# reported
 COPY --from=amd64 /bin/busybox /app/server
 COPY --from=amd64 /bin/busybox /app/helper
 COPY --from=fixtures /files/amd64 /usr/local/bin/tool
-# silent
 COPY --from=fixtures /files/amd64 /app/prebuilds/linux-x64/addon.node
 COPY --from=fixtures /files/amd64 /usr/aarch64-sysroot/lib/libc.so
 COPY --from=fixtures /files/amd64 /usr/local/bin/qemu-aarch64-static
@@ -35,6 +32,5 @@ COPY --from=fixtures /files/arm64 /usr/local/bin/replaced
 ENTRYPOINT ["/app/server"]
 CMD ["/app/helper"]
 
-# silent, built but not pushed
 FROM base AS auxiliary
 COPY --from=amd64 /bin/busybox /usr/local/bin/auxiliary

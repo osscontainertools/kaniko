@@ -54,7 +54,7 @@ func ReportForeignArch(cfg v1.Config, target string) {
 		if !filepath.IsAbs(dir) || util.CheckIgnoreList(dir) {
 			continue
 		}
-		// /bin is often a symlink to /usr/bin, which WalkDir does not follow
+		// WalkDir does not follow a symlinked root, and /bin often is one
 		resolved, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
@@ -98,7 +98,6 @@ func ReportForeignArch(cfg v1.Config, target string) {
 				return nil
 			}
 			if d.IsDir() {
-				// PATH lookup is not recursive, and a program that is a directory cannot run
 				if file == root && slices.Contains(dirs, root) {
 					return nil
 				}
@@ -140,7 +139,6 @@ func ReportForeignArch(cfg v1.Config, target string) {
 			if arch == "" || arch == target || compat32[target] == arch {
 				return nil
 			}
-			// a name like tool-linux-amd64 marks a deliberate choice of architecture
 			name := filepath.Base(file)
 			named := strings.Contains(name, arch) || slices.ContainsFunc(archAliases[arch], func(alias string) bool { return strings.Contains(name, alias) })
 			if named && !slices.Contains(programs, file) {
