@@ -142,7 +142,14 @@ func exportLocked(ctx context.Context) {
 	}
 	deferred = nil
 	// Read the Dockerfile once: reused for build_id and the content attribute.
-	content, cerr := os.ReadFile(opts.DockerfilePath)
+	var content []byte
+	var cerr error
+	if config.FF.ConfineContextRoot {
+		cerr = util.CheckContextFile(opts.DockerfilePath, opts.SrcContext)
+	}
+	if cerr == nil {
+		content, cerr = os.ReadFile(opts.DockerfilePath)
+	}
 	if cerr != nil {
 		logrus.Debugf("tracing: Dockerfile not readable, kaniko.dockerfile.content omitted: %v", cerr)
 	}
@@ -155,16 +162,25 @@ func exportLocked(ctx context.Context) {
 			logrus.Warnf("%s=%q is not a valid boolean; Dockerfile content WILL be exported", OmitDockerfileEnv, raw)
 		}
 	}
-	if cerr == nil && !config.EnvBool(OmitDockerfileEnv) {
+	omitDockerfile := config.EnvBool(OmitDockerfileEnv)
+	if cerr == nil && !omitDockerfile {
 		span.SetAttributes(attribute.String("kaniko.dockerfile.content", string(content)))
 	}
 	ignorePath := util.DockerignorePath(opts.DockerfilePath, opts.SrcContext)
-	if ignorePath != "" {
-		ignoreContent, ierr := os.ReadFile(ignorePath)
+	if ignorePath != "" && !omitDockerfile {
+		var ierr error
+		if config.FF.ConfineContextRoot {
+			ierr = util.CheckContextFile(ignorePath, opts.SrcContext)
+		}
 		if ierr != nil {
-			logrus.Debugf("tracing: .dockerignore not readable, kaniko.dockerignore.content omitted: %v", ierr)
+			logrus.Debugf("tracing: .dockerignore failed confinement check, kaniko.dockerignore.content omitted: %v", ierr)
 		} else {
-			span.SetAttributes(attribute.String("kaniko.dockerignore.content", string(ignoreContent)))
+			ignoreContent, ierr := os.ReadFile(ignorePath)
+			if ierr != nil {
+				logrus.Debugf("tracing: .dockerignore not readable, kaniko.dockerignore.content omitted: %v", ierr)
+			} else {
+				span.SetAttributes(attribute.String("kaniko.dockerignore.content", string(ignoreContent)))
+			}
 		}
 	}
 

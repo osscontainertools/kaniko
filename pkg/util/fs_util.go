@@ -94,6 +94,46 @@ var defaultIgnoreList = []IgnoreListEntry{
 
 var ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
 
+func UpdateKanikoDirIgnore(oldDir, newDir string) {
+	oldClean := filepath.Clean(oldDir)
+	newClean := filepath.Clean(newDir)
+	updated := false
+	for i := range defaultIgnoreList {
+		if defaultIgnoreList[i].Path == oldClean {
+			defaultIgnoreList[i].Path = newClean
+			updated = true
+		}
+	}
+	if !updated {
+		defaultIgnoreList = append([]IgnoreListEntry{{
+			Path:            newClean,
+			PrefixMatchOnly: false,
+		}}, defaultIgnoreList...)
+	}
+	ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
+}
+
+func SymlinkOnPath(base, rel string) (string, error) {
+	cur := base
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if IsSymlink(fi) {
+			return cur, nil
+		}
+	}
+	return "", nil
+}
+
 var volumes = []string{}
 
 type FileContext struct {
@@ -121,6 +161,40 @@ func CheckSource(src string, context FileContext) error {
 		return nil
 	}
 	return fmt.Errorf("source %s resolves to %s in the kaniko directory", src, resolved)
+}
+
+func CheckContextFile(path, contextRoot string) error {
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return fmt.Errorf("resolving path %s: %w", path, err)
+	}
+	realPath, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		return fmt.Errorf("resolving symlinks for %s: %w", path, err)
+	}
+	if contextRoot != "" {
+		absRoot, err := filepath.Abs(contextRoot)
+		if err != nil {
+			return fmt.Errorf("resolving context root %s: %w", contextRoot, err)
+		}
+		rel, err := filepath.Rel(absRoot, absPath)
+		if err == nil && filepath.IsLocal(rel) {
+			realRoot, err := filepath.EvalSymlinks(absRoot)
+			if err != nil {
+				return fmt.Errorf("resolving symlinks for context root %s: %w", contextRoot, err)
+			}
+			realRel, err := filepath.Rel(realRoot, realPath)
+			if err != nil || !filepath.IsLocal(realRel) {
+				return fmt.Errorf("file %s resolves to %s outside build context %s", path, realPath, contextRoot)
+			}
+			return nil
+		}
+	}
+	kanikoDir := filepath.Clean(config.KanikoDir)
+	if realPath != absPath && hasCleanedFilepathPrefix(realPath, kanikoDir, false) {
+		return fmt.Errorf("file %s resolves to %s in the kaniko directory", path, realPath)
+	}
+	return nil
 }
 
 // A write follows every symlink on the way, a dangling last one included.
@@ -823,25 +897,19 @@ func unescapeMountinfoField(s string) string {
 	return b.String()
 }
 
-// Get ignorelist from roots of mounted files
-// Each line of /proc/self/mountinfo is in the form:
-// 36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3 /dev/root rw,errors=continue
-// (1)(2)(3)   (4)   (5)      (6)      (7)   (8) (9)   (10)         (11)
-// Where (5) is the mount point relative to the process's root
-// From: https://www.kernel.org/doc/Documentation/filesystems/proc.txt
-func DetectFilesystemIgnoreList(path string) error {
-	logrus.Trace("Detecting filesystem ignore list")
+func readMountPoints(path string) ([]string, error) {
 	f, err := FSys.Open(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer f.Close()
+	var mountPoints []string
 	reader := bufio.NewReader(f)
 	for {
 		line, err := reader.ReadString('\n')
 		logrus.Tracef("Read the following line from %s: %s", path, line)
 		if err != nil && !errors.Is(err, io.EOF) {
-			return err
+			return nil, err
 		}
 		lineArr := strings.Split(line, " ")
 		if len(lineArr) < 5 {
@@ -856,16 +924,34 @@ func DetectFilesystemIgnoreList(path string) error {
 			mountPoint = unescapeMountinfoField(mountPoint)
 		}
 		if mountPoint != config.RootDir {
-			logrus.Tracef("Adding ignore list entry %s from line: %s", mountPoint, line)
-			AddToIgnoreList(IgnoreListEntry{
-				Path:            mountPoint,
-				PrefixMatchOnly: false,
-			})
+			mountPoints = append(mountPoints, filepath.Clean(mountPoint))
 		}
 		if err == io.EOF {
 			logrus.Tracef("Reached end of file %s", path)
 			break
 		}
+	}
+	return mountPoints, nil
+}
+
+// Get ignorelist from roots of mounted files
+// Each line of /proc/self/mountinfo is in the form:
+// 36 35 98:0 /mnt1 /mnt2 rw,noatime master:1 - ext3 /dev/root rw,errors=continue
+// (1)(2)(3)   (4)   (5)      (6)      (7)   (8) (9)   (10)         (11)
+// Where (5) is the mount point relative to the process's root
+// From: https://www.kernel.org/doc/Documentation/filesystems/proc.txt
+func DetectFilesystemIgnoreList(path string) error {
+	logrus.Trace("Detecting filesystem ignore list")
+	mountPoints, err := readMountPoints(path)
+	if err != nil {
+		return err
+	}
+	for _, mountPoint := range mountPoints {
+		logrus.Tracef("Adding ignore list entry %s from %s", mountPoint, path)
+		AddToIgnoreList(IgnoreListEntry{
+			Path:            mountPoint,
+			PrefixMatchOnly: false,
+		})
 	}
 	return nil
 }
@@ -1484,6 +1570,12 @@ func getExcludedFiles(dockerfilePath, buildcontext string) ([]string, error) {
 	path := DockerignorePath(dockerfilePath, buildcontext)
 	if path == "" {
 		return nil, nil
+	}
+	if config.FF.ConfineContextRoot {
+		err := CheckContextFile(path, buildcontext)
+		if err != nil {
+			return nil, fmt.Errorf("checking .dockerignore: %w", err)
+		}
 	}
 	logrus.Infof("Using dockerignore file: %v", path)
 	contents, err := os.ReadFile(path)

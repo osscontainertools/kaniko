@@ -1,0 +1,4 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+RUN mkdir /real && ln -s /real /linkdir
+RUN --mount=type=cache,target=/linkdir/sub true
