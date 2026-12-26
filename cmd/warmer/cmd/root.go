@@ -213,6 +213,7 @@ func AddSharedWarmerFlags(cmd *cobra.Command, opts *config.WarmerOptions) {
 	cmd.Flags().BoolVarP(&opts.Dryrun, "dryrun", "", false, "Whether to only print the images that would be cached")
 	cmd.Flags().BoolVarP(&opts.RequireDigest, "require-digest", "", false, "Fail if a base image is not pinned by digest")
 	cmd.Flags().BoolVarP(&opts.AddCache, "add-cache", "", true, "Cache remote ADD sources that have a sha256 --checksum in the cache-dir")
+	cmd.Flags().VarP(&opts.HTTPVersion, "http-version", "", "HTTP version for registry connections (auto, 1.1, 2). Defaults to 2.")
 
 	// Default the custom platform flag to our current platform, and validate it.
 	if opts.CustomPlatform == "" {

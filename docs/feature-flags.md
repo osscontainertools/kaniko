@@ -323,7 +323,7 @@ Will be deprecated in `v1.30.0`.
 
 ## Flag `FF_KANIKO_DISABLE_HTTP2`
 
-We noticed that there is a significant performance gap when using http/2.0 together with gitlab registry. Set this flag to `true` to enforce http/1.1 protocol, the same behaviour as if setting `GODEBUG="http2client=0"`.
+We noticed that there is a significant performance gap when using http/2.0 together with gitlab registry. Set this flag to `true` to make [`--http-version`](cli.md#flag---http-version) default to `1.1`.
 Defaults to `false`.
 Currently no plans to activate.
 
@@ -586,7 +586,7 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_PROBE_UPLOAD_WINDOW`
 
 Pushes over HTTP/2 are very slow to some registries, such as the registry bundled with GitLab.
-Set this flag to `true` to detect these registries and use HTTP/1.1 for them.
+Set this flag to `true` to make [`--http-version`](cli.md#flag---http-version) default to `auto`, which detects these registries and uses HTTP/1.1 for them.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

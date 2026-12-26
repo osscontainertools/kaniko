@@ -43,9 +43,6 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64
 	if repo.Scheme() != "https" {
 		return 0, errors.New("registry uses plain http")
 	}
-	if config.FF.DisableHTTP2 {
-		return 0, errors.New("http/2 is disabled")
-	}
 	tr, err := makeTransport(opts, repo.RegistryStr())
 	if err != nil {
 		return 0, err
