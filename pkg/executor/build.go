@@ -1170,7 +1170,13 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	}
 	endCmd(nil)
 	if config.FF.LayerHints && s.push && unpacked {
-		snapshot.ReportForeignArch(s.cf.Config, s.platformKey)
+		platform, err := v1.ParsePlatform(s.platformKey)
+		if err != nil {
+			return false, fmt.Errorf("invalid platform %q: %w", s.platformKey, err)
+		}
+		if platform.OS == "linux" {
+			snapshot.ReportForeignArch(s.cf.Config, platform.Architecture)
+		}
 	}
 
 	if !config.FF.DeferCachePush {

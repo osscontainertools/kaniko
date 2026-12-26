@@ -30,6 +30,7 @@ import (
 
 	"github.com/containerd/platforms"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
+	specs "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
@@ -39,16 +40,8 @@ var compat32 = map[string]string{"amd64": "386", "arm64": "arm", "mips64": "mips
 
 var archAliases = map[string][]string{"386": {"i686"}, "amd64": {"x86_64", "x86-64", "x64"}, "arm64": {"aarch64"}}
 
-func ReportForeignArch(cfg v1.Config, platform string) {
-	parsed, err := platforms.Parse(platform)
-	if err != nil {
-		logrus.Debugf("Parsing platform %q for foreign architecture: %v", platform, err)
-		return
-	}
-	if parsed.OS != "linux" {
-		return
-	}
-	target := parsed.Architecture
+func ReportForeignArch(cfg v1.Config, target string) {
+	target = platforms.Normalize(specs.Platform{Architecture: target}).Architecture
 	path := ""
 	for _, env := range cfg.Env {
 		value, ok := strings.CutPrefix(env, "PATH=")
