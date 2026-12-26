@@ -11,6 +11,8 @@
 | `ForeignArch` | programs built for a different CPU architecture than the image, such as a host binary or an `amd64` download in an `arm64` image |
 | `ElfLoaderMissing` | programs whose ELF loader is missing from the image, such as a dynamically linked glibc binary copied into alpine or scratch |
 | `EntrypointNotRunnable` | programs `ENTRYPOINT`, `CMD` or `HEALTHCHECK` cannot start, such as a missing or non-executable file or a script whose interpreter is missing |
+| `DanglingSymlink` | symlinks from a `COPY --from` that point nowhere, such as a copied virtualenv's `bin/python` whose interpreter is missing |
+| `BrokenShebang` | executable scripts from a `COPY --from` whose `#!` interpreter does not exist, such as a virtualenv script moved from where it was created |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
@@ -41,4 +43,8 @@ HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not
 `ForeignArch` and `ElfLoaderMissing` check the programs on `PATH` and the ones `ENTRYPOINT`, `CMD` and `HEALTHCHECK` start, including those from the base image.
 Foreign binaries that are there on purpose, such as `qemu-*`, `tool-linux-amd64` or files in a sysroot, are not reported.
 
-With telemetry on, each hint is a `kaniko.hint` event on the command span, or on the stage span for `ForeignArch`, `ElfLoaderMissing` and `EntrypointNotRunnable`, see [Telemetry attributes](telemetry.md).
+`DanglingSymlink` and `BrokenShebang` report only links and scripts that point outside what the `COPY` copied.
+
+`ForeignArch`, `ElfLoaderMissing`, `EntrypointNotRunnable`, `DanglingSymlink` and `BrokenShebang` need the stage's filesystem, so they are not reported when the whole stage comes from the cache without being unpacked.
+
+With telemetry on, each hint is a `kaniko.hint` event on the command span, or on the stage span for `ForeignArch`, `ElfLoaderMissing`, `EntrypointNotRunnable`, `DanglingSymlink` and `BrokenShebang`, see [Telemetry attributes](telemetry.md).
