@@ -26,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
@@ -37,8 +38,8 @@ import (
 const uploadWindowProbeTimeout = 5 * time.Second
 
 // ProbeUploadWindow measures the HTTP/2 upload window of repo's registry. The
-// server grants it before answering, so upload headers without credentials or a
-// body are enough.
+// server grants it before receiving a body, so upload headers without
+// credentials are enough.
 func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64, error) {
 	if repo.Scheme() != "https" {
 		return 0, errors.New("registry uses plain http")
@@ -124,8 +125,13 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64
 
 	initialWindow := int64(65535)
 	var granted int64
+	var settingsReceived bool
 	for {
 		frame, err := framer.ReadFrame()
+		// a server that waits for the body never answers
+		if settingsReceived && errors.Is(err, os.ErrDeadlineExceeded) {
+			return initialWindow + granted, nil
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -134,6 +140,7 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64
 			if frame.IsAck() {
 				continue
 			}
+			settingsReceived = true
 			value, ok := frame.Value(http2.SettingInitialWindowSize)
 			if ok {
 				initialWindow = int64(value)

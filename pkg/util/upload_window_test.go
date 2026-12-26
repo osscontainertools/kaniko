@@ -31,17 +31,23 @@ func TestProbeUploadWindow(t *testing.T) {
 		description string
 		http2       bool
 		window      int
+		silent      bool
 		expected    int64
 		unknown     bool
 	}{
 		{description: "small window", http2: true, window: 65536, expected: 65536},
+		{description: "no response before the body", http2: true, window: 65536, silent: true, expected: 65536},
 		{description: "default window", http2: true, expected: 1 << 20},
 		{description: "http/1.1 only", unknown: true},
 	}
 
 	for _, test := range tests {
 		t.Run(test.description, func(t *testing.T) {
-			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if test.silent {
+					<-r.Context().Done()
+					return
+				}
 				w.WriteHeader(http.StatusUnauthorized)
 			}))
 			// go-containerregistry uses plain http for 127.0.0.1 and localhost

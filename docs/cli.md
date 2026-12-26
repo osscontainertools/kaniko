@@ -185,7 +185,8 @@ The HTTP version for registry connections, set on the executor or the warmer.
 
 - `2` uses HTTP/2.
 - `1.1` uses HTTP/1.1.
-- `auto` uses HTTP/2, and HTTP/1.1 when pushing to a registry that is very slow over HTTP/2.
+- `auto` uses HTTP/2, and HTTP/1.1 for a push destination that is very slow over HTTP/2.
+  Pulls from the same registry then use HTTP/1.1 too.
   With `--skip-push-permission-check` kaniko does not detect these registries.
 
 A server that only speaks HTTP/1.1 gets HTTP/1.1 with any value.
