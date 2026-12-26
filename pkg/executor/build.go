@@ -47,6 +47,7 @@ import (
 	ggcrremote "github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/google/go-containerregistry/pkg/v1/types"
+	"github.com/klauspost/pgzip"
 	"github.com/moby/buildkit/frontend/dockerfile/command"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/opencontainers/go-digest"
@@ -1348,6 +1349,11 @@ func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *c
 		return nil, nil
 	}
 
+	pgz := config.FF.ParallelGzip && (opts.Compression != config.ZStd || extractMediaTypeVendor(imageMediaType) != types.OCIVendorPrefix)
+	level := pgzip.BestSpeed
+	if opts.CompressionLevelSet {
+		level = opts.CompressionLevel
+	}
 	layerOpts := *opts
 	layerOpts.CompressedCaching = opts.CompressedCaching && reread
 	built := false
@@ -1355,7 +1361,20 @@ func saveSnapshotToLayer(tarPath string, imageMediaType types.MediaType, opts *c
 		if !reread {
 			assert.Assert("executor.snapshot.no-reread", !built, "snapshot layer read again, its stage was planned not to read it")
 		}
-		return os.Open(tarPath)
+		in, err := os.Open(tarPath)
+		if err != nil || !pgz {
+			return in, err
+		}
+		pr, pw := io.Pipe()
+		go func() {
+			zw, err := pgzip.NewWriterLevel(pw, level)
+			if err == nil {
+				_, err = io.Copy(zw, in)
+				err = errors.Join(err, zw.Close())
+			}
+			pw.CloseWithError(errors.Join(err, in.Close()))
+		}()
+		return pr, nil
 	}
 	t := timing.Start("Compressing layer")
 	layer, err := tarball.LayerFromOpener(opener, getLayerOptionsForImage(imageMediaType, &layerOpts)...)

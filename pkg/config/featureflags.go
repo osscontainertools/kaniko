@@ -87,6 +87,7 @@ type FeatureFlags struct {
 	NewRunDeletes                  bool
 	OCIScratchBase                 bool
 	ParallelGunzip                 bool
+	ParallelGzip                   bool
 	ParallelHash                   bool
 	PathScopedRegistryAuth         bool
 	PeekArchiveHeader              bool
@@ -236,6 +237,7 @@ func InitFeatureFlags() {
 		NewRunDeletes:                  featureFlag("FF_KANIKO_NEW_RUN_DELETES", false),
 		OCIScratchBase:                 featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
 		ParallelGunzip:                 featureFlag("FF_KANIKO_PARALLEL_GUNZIP", false),
+		ParallelGzip:                   featureFlag("FF_KANIKO_PARALLEL_GZIP", false),
 		ParallelHash:                   featureFlag("FF_KANIKO_PARALLEL_HASH", false),
 		PathScopedRegistryAuth:         featureFlag("FF_KANIKO_PATH_SCOPED_REGISTRY_AUTH", true),
 		PeekArchiveHeader:              featureFlag("FF_KANIKO_PEEK_ARCHIVE_HEADER", true),
