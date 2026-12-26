@@ -50,12 +50,11 @@ func ReportForeignArch(cfg v1.Config, target string) {
 		}
 	}
 	dirs := []string{}
-	listed := map[string]bool{}
 	for _, dir := range filepath.SplitList(path) {
 		if !filepath.IsAbs(dir) || util.CheckIgnoreList(dir) {
 			continue
 		}
-		// /bin is often a symlink to /usr/bin
+		// /bin is often a symlink to /usr/bin, which WalkDir does not follow
 		resolved, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
@@ -63,9 +62,8 @@ func ReportForeignArch(cfg v1.Config, target string) {
 			}
 			continue
 		}
-		if !listed[resolved] {
-			listed[resolved] = true
-			dirs = append(dirs, filepath.Clean(dir))
+		if !slices.Contains(dirs, resolved) {
+			dirs = append(dirs, resolved)
 		}
 	}
 	programs := []string{}
@@ -89,64 +87,72 @@ func ReportForeignArch(cfg v1.Config, target string) {
 			}
 		}
 	}
-	candidates := slices.Clone(programs)
-	for _, dir := range dirs {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			logrus.Debugf("Listing %s for foreign architecture: %v", dir, err)
-			continue
-		}
-		for _, entry := range entries {
-			candidates = append(candidates, filepath.Join(dir, entry.Name()))
-		}
-	}
 	seen := map[string]bool{}
 	byArch := map[string][]string{}
-	for _, file := range candidates {
-		if strings.HasPrefix(filepath.Base(file), "qemu-") {
-			continue
-		}
-		resolved, err := filepath.EvalSymlinks(file)
-		if err != nil || seen[resolved] || util.CheckIgnoreList(resolved) {
-			continue
-		}
-		fi, err := os.Lstat(resolved)
-		if err != nil {
-			logrus.Debugf("Checking %s for foreign architecture: %v", resolved, err)
-			continue
-		}
-		if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 || fi.Size() < 20 {
-			continue
-		}
-		f, err := util.FSys.Open(resolved)
-		if err != nil {
-			logrus.Debugf("Opening %s for foreign architecture: %v", resolved, err)
-			continue
-		}
-		var header [20]byte
-		_, readErr := io.ReadFull(f, header[:])
-		closeErr := f.Close()
-		if closeErr != nil {
-			logrus.Debugf("Closing %s after checking foreign architecture: %v", resolved, closeErr)
-		}
-		if readErr != nil {
-			if !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
-				logrus.Debugf("Reading %s for foreign architecture: %v", resolved, readErr)
+	for _, root := range slices.Concat(programs, dirs) {
+		err := filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if !errors.Is(err, fs.ErrNotExist) {
+					logrus.Debugf("Walking %s for foreign architecture: %v", file, err)
+				}
+				return nil
 			}
-			continue
+			if d.IsDir() {
+				// PATH lookup is not recursive, and a program that is a directory cannot run
+				if file == root && slices.Contains(dirs, root) {
+					return nil
+				}
+				return fs.SkipDir
+			}
+			if strings.HasPrefix(filepath.Base(file), "qemu-") {
+				return nil
+			}
+			resolved, err := filepath.EvalSymlinks(file)
+			if err != nil || seen[resolved] || util.CheckIgnoreList(resolved) {
+				return nil
+			}
+			fi, err := os.Lstat(resolved)
+			if err != nil {
+				logrus.Debugf("Checking %s for foreign architecture: %v", resolved, err)
+				return nil
+			}
+			if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 || fi.Size() < 20 {
+				return nil
+			}
+			f, err := util.FSys.Open(resolved)
+			if err != nil {
+				logrus.Debugf("Opening %s for foreign architecture: %v", resolved, err)
+				return nil
+			}
+			var header [20]byte
+			_, readErr := io.ReadFull(f, header[:])
+			closeErr := f.Close()
+			if closeErr != nil {
+				logrus.Debugf("Closing %s after checking foreign architecture: %v", resolved, closeErr)
+			}
+			if readErr != nil {
+				if !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+					logrus.Debugf("Reading %s for foreign architecture: %v", resolved, readErr)
+				}
+				return nil
+			}
+			arch := elfArch(header)
+			if arch == "" || arch == target || compat32[target] == arch {
+				return nil
+			}
+			// a name like tool-linux-amd64 marks a deliberate choice of architecture
+			name := filepath.Base(file)
+			named := strings.Contains(name, arch) || slices.ContainsFunc(archAliases[arch], func(alias string) bool { return strings.Contains(name, alias) })
+			if named && !slices.Contains(programs, file) {
+				return nil
+			}
+			seen[resolved] = true
+			byArch[arch] = append(byArch[arch], file)
+			return nil
+		})
+		if err != nil {
+			logrus.Debugf("Walking %s for foreign architecture: %v", root, err)
 		}
-		arch := elfArch(header)
-		if arch == "" || arch == target || compat32[target] == arch {
-			continue
-		}
-		// a name like tool-linux-amd64 marks a deliberate choice of architecture
-		name := filepath.Base(file)
-		named := strings.Contains(name, arch) || slices.ContainsFunc(archAliases[arch], func(alias string) bool { return strings.Contains(name, alias) })
-		if named && !slices.Contains(programs, file) {
-			continue
-		}
-		seen[resolved] = true
-		byArch[arch] = append(byArch[arch], file)
 	}
 	for _, arch := range slices.Sorted(maps.Keys(byArch)) {
 		foreign := byArch[arch]
