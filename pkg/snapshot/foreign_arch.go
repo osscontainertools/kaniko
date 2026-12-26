@@ -50,8 +50,21 @@ func ReportForeignArch(cfg v1.Config, target string) {
 		}
 	}
 	dirs := []string{}
+	listed := map[string]bool{}
 	for _, dir := range filepath.SplitList(path) {
-		if filepath.IsAbs(dir) && !util.CheckIgnoreList(dir) {
+		if !filepath.IsAbs(dir) || util.CheckIgnoreList(dir) {
+			continue
+		}
+		// /bin is often a symlink to /usr/bin
+		resolved, err := filepath.EvalSymlinks(dir)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				logrus.Debugf("Resolving %s for foreign architecture: %v", dir, err)
+			}
+			continue
+		}
+		if !listed[resolved] {
+			listed[resolved] = true
 			dirs = append(dirs, filepath.Clean(dir))
 		}
 	}
@@ -80,9 +93,7 @@ func ReportForeignArch(cfg v1.Config, target string) {
 	for _, dir := range dirs {
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			if !errors.Is(err, fs.ErrNotExist) {
-				logrus.Debugf("Listing %s for foreign architecture: %v", dir, err)
-			}
+			logrus.Debugf("Listing %s for foreign architecture: %v", dir, err)
 			continue
 		}
 		for _, entry := range entries {
