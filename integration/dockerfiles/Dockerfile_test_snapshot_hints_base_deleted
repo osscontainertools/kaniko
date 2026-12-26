@@ -1,0 +1,7 @@
+FROM debian:13.7
+RUN rm /etc/debian_version
+RUN rm -rf /usr/share/doc/base-files
+RUN rm /etc/environment
+RUN echo stage > /tmp/stage && rm /tmp/stage
+RUN echo overwritten > /etc/issue
+RUN rm /etc/issue
