@@ -17,82 +17,16 @@ limitations under the License.
 package executor
 
 import (
-	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
 
-	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 	"github.com/osscontainertools/kaniko/pkg/config"
-	"github.com/osscontainertools/kaniko/pkg/constants"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
-	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 )
-
-func planJobs(jobs []*config.KanikoOptions) ([]config.KanikoStage, [][]string, error) {
-	var predefinedArgs []string
-	var err error
-	if config.FF.FromPredefinedArgs {
-		predefinedArgs, err = dockerfile.PredefinedArgs(jobs[0].CustomPlatform)
-		if err != nil {
-			return nil, nil, err
-		}
-	}
-
-	var all []config.KanikoStage
-	externalImages := make([][]string, len(jobs))
-	pushed := map[string]bool{}
-	offset := 0
-	for job, opts := range jobs {
-		t := timing.Start("Parsing Dockerfile")
-		parsed, metaArgs, err := dockerfile.ParseStages(opts.DockerfilePath, predefinedArgs, opts.BuildArgs)
-		t.End()
-		if err != nil {
-			return nil, nil, err
-		}
-		stages, external, err := dockerfile.MakeKanikoStages(opts, parsed, metaArgs)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		// all pushes happen after the last job is built
-		reads := slices.Clone(external)
-		for _, s := range stages {
-			if !s.BaseImageStoredLocally && s.BaseName != constants.NoBaseImage {
-				reads = append(reads, s.BaseName)
-			}
-		}
-		for _, image := range reads {
-			ref, err := name.ParseReference(image, name.WeakValidation)
-			if err == nil && pushed[ref.Name()] {
-				return nil, nil, fmt.Errorf("%s is pushed by an earlier target, which FF_KANIKO_BAKE_SINGLE_PASS does not support", image)
-			}
-		}
-		if !opts.NoPush {
-			for _, destination := range opts.Destinations {
-				ref, err := name.ParseReference(destination, name.WeakValidation)
-				if err != nil {
-					return nil, nil, err
-				}
-				pushed[ref.Name()] = true
-			}
-		}
-
-		externalImages[job] = external
-		all = append(all, offsetStages(stages, job, offset)...)
-		offset = all[len(all)-1].Index + 1
-		if job < len(jobs)-1 {
-			last := &all[len(all)-1]
-			last.Final = false
-			// nothing depends on the last stage of a job
-			last.SaveStage = false
-		}
-	}
-	return all, externalImages, nil
-}
 
 // offsetStages rewrites the references in the instructions in place.
 func offsetStages(stages []config.KanikoStage, job int, offset int) []config.KanikoStage {
