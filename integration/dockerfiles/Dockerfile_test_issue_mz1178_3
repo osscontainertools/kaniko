@@ -1,0 +1,8 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+# mz1178: COPY --link over a volume fails explicitly.
+# Copies into the volume since main@718fecf01 with FF_KANIKO_COPY_LINK.
+# A volume cannot be removed to place a file there.
+RUN mkdir -p /data/vol && echo keep > /data/vol/keep
+VOLUME /data/vol
+COPY --link context/foo /data/vol

@@ -1,0 +1,49 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS builder
+RUN mkdir -p /out && printf built > /out/file
+
+FROM ${IMAGE_REPO}busybox
+# mz1178: COPY --link into an existing directory copies into it instead of replacing it.
+# Breaks since main@718fecf01 with FF_KANIKO_COPY_LINK.
+# A --link copy runs against an empty filesystem, so a destination without a trailing
+# slash is a file even when a lower layer created a directory there.
+RUN mkdir -p /app /keep /dotdir /dotmulti /work/sub /hdir /hreal /urldir /fromdir /addfiledir /dirmerge/baz && \
+    echo keep > /app/keep && \
+    echo keep > /keep/keep && \
+    echo keep > /dotdir/keep && \
+    echo keep > /dotmulti/keep && \
+    echo keep > /work/sub/keep && \
+    echo old > /work/name. && \
+    echo old > /fileparent && \
+    echo keep > /hdir/keep && \
+    ln -s /hreal /hlink && \
+    echo keep > /urldir/keep && \
+    echo keep > /fromdir/keep && \
+    echo keep > /addfiledir/keep && \
+    echo keep > /dirmerge/baz/keep && \
+    echo old > /dirmerge/bam && \
+    echo target > /hreal/target && \
+    ln -s /hreal/target /dirmerge/bat && \
+    echo old > /tarfile
+COPY --link context/foo /app
+COPY --link context/foo /keep/
+COPY --link context/foo /dotdir/.
+COPY --link context/foo context/bar/baz /dotmulti/.
+WORKDIR /work
+COPY --link context/foo sub
+COPY --link context/foo name.
+COPY --link context/foo .
+WORKDIR /
+COPY --link context/foo /fileparent/foo
+COPY --link <<EOF /hdir
+heredoc
+EOF
+COPY --link <<EOF /hlink/file
+heredoc
+EOF
+COPY --link --from=builder /out/file /fromdir
+ADD --link context/foo /addfiledir
+ADD --link https://raw.githubusercontent.com/osscontainertools/kaniko/e89c20ae932296e04f44c838b5580d39b00e19d8/README.md /urldir
+COPY --link context/bar /dirmerge
+ADD --link context/mz1122.tar.gz /tarfile
+RUN echo after > /after
