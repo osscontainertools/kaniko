@@ -42,70 +42,50 @@ type pathRef struct {
 
 type PathRefs map[pathRef]struct{}
 
-func FindBrokenPaths() PathRefs {
-	broken := PathRefs{}
-	err := fs.WalkDir(util.FSys, config.RootDir, func(file string, d fs.DirEntry, err error) error {
-		if err != nil {
-			logrus.Debugf("Walking %s for path hints: %v", file, err)
-			return nil
-		}
-		if file != config.RootDir && util.CheckIgnoreList(file) {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
-		}
-		fi, err := d.Info()
-		if err != nil {
-			logrus.Debugf("Checking %s for path hints: %v", file, err)
-			return nil
-		}
-		ref, ok := referenceAt(file, fi)
-		if !ok {
-			return nil
-		}
-		// a link is followed from where it is, which is what a relative target is relative to
-		followed := ref.path
-		if ref.rule == hint.BrokenShebang {
-			followed = ref.target
-		}
-		if unresolved(followed) {
-			broken[ref] = struct{}{}
-		}
-		return nil
-	})
+func OutwardPathRefs(files []string, dest, workdir string, envs []string) PathRefs {
+	outward := PathRefs{}
+	named, err := util.ResolveEnvironmentReplacement(dest, envs, true)
 	if err != nil {
-		logrus.Debugf("Walking %s for path hints: %v", config.RootDir, err)
+		logrus.Debugf("Resolving %s for path hints: %v", dest, err)
+		return outward
 	}
-	return broken
-}
-
-func CopiedPathRefs(files []string, brokenInSource PathRefs) PathRefs {
-	// a copy moves the path, so only rule and target identify a reference across stages
-	excluded := PathRefs{}
-	for ref := range brokenInSource {
-		excluded[pathRef{rule: ref.rule, target: ref.target}] = struct{}{}
+	if !filepath.IsAbs(named) {
+		named = filepath.Join("/", workdir, named)
 	}
-	copied := PathRefs{}
+	// COPY writes through symlinked directories, so the files can be below another path than the one named
+	resolved, err := securejoin.SecureJoin(config.RootDir, named)
+	if err != nil {
+		logrus.Debugf("Resolving %s for path hints: %v", named, err)
+		return outward
+	}
+	written, err := filepath.Rel(config.RootDir, resolved)
+	if err != nil {
+		logrus.Debugf("Locating %s for path hints: %v", resolved, err)
+		return outward
+	}
+	written = filepath.Join("/", written)
 	for _, file := range files {
-		fi, err := os.Lstat(file)
-		if err != nil {
-			logrus.Debugf("Checking %s for path hints: %v", file, err)
-			continue
-		}
-		ref, ok := referenceAt(file, fi)
+		ref, ok := referenceAt(file)
 		if !ok {
 			continue
 		}
-		_, broken := excluded[pathRef{rule: ref.rule, target: ref.target}]
-		if !broken {
-			copied[ref] = struct{}{}
+		target := ref.target
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(ref.path), target)
+		}
+		if !util.HasFilepathPrefix(target, named, false) && !util.HasFilepathPrefix(target, written, false) {
+			outward[ref] = struct{}{}
 		}
 	}
-	return copied
+	return outward
 }
 
-func referenceAt(file string, fi fs.FileInfo) (pathRef, bool) {
+func referenceAt(file string) (pathRef, bool) {
+	fi, err := os.Lstat(file)
+	if err != nil {
+		logrus.Debugf("Checking %s for path hints: %v", file, err)
+		return pathRef{}, false
+	}
 	rel, err := filepath.Rel(config.RootDir, file)
 	if err != nil {
 		logrus.Debugf("Locating %s for path hints: %v", file, err)
@@ -163,11 +143,23 @@ func unresolved(name string) bool {
 	return isMissing(err)
 }
 
-func ReportBrokenPaths(copied, broken PathRefs) {
+func ReportBrokenPaths(refs PathRefs) {
 	byPath := func(a, b pathRef) int { return cmp.Compare(a.path, b.path) }
-	for _, item := range slices.SortedFunc(maps.Keys(broken), byPath) {
-		_, fromStage := copied[item]
-		if !fromStage {
+	for _, item := range slices.SortedFunc(maps.Keys(refs), byPath) {
+		file := filepath.Join(config.RootDir, item.path)
+		if util.CheckIgnoreList(file) {
+			continue
+		}
+		current, ok := referenceAt(file)
+		if !ok || current != item {
+			continue
+		}
+		// a link is followed from where it is, which is what a relative target is relative to
+		followed := item.path
+		if item.rule == hint.BrokenShebang {
+			followed = item.target
+		}
+		if !unresolved(followed) {
 			continue
 		}
 		switch item.rule {

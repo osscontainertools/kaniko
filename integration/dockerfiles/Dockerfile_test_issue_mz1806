@@ -1,4 +1,4 @@
-# mz1806: symlinks and #! lines that worked in the stage they were copied from and no longer do are reported
+# mz1806: symlinks and #! lines that point outside what COPY --from copied and do not resolve are reported
 ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox AS build
 RUN mkdir -p /build/venv/bin /build/tools \
@@ -7,7 +7,7 @@ RUN mkdir -p /build/venv/bin /build/tools \
     && printf '#!/build/venv/bin/python\n' > /build/venv/bin/pip \
     && ln -s pip /build/venv/bin/pip3 \
     && ln -s /proc/self/fd /build/venv/fd \
-    && ln -s /never/existed /build/venv/stale \
+    && ln -s missing /build/venv/stale \
     && printf '#!/bin/sh\n' > /build/venv/bin/works \
     && chmod +x /build/venv/bin/pip /build/venv/bin/works \
     && printf '#!/build/venv/bin/python\n' > /build/venv/notes \

@@ -43,6 +43,6 @@ HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not
 `ForeignArch` and `ElfLoaderMissing` check the programs on `PATH` and the ones `ENTRYPOINT`, `CMD` and `HEALTHCHECK` start, including those from the base image.
 Foreign binaries that are there on purpose, such as `qemu-*`, `tool-linux-amd64` or files in a sysroot, are not reported.
 
-`DanglingSymlink` and `BrokenShebang` report only links and scripts that worked in the stage they were copied from.
+`DanglingSymlink` and `BrokenShebang` report only links and scripts that point outside what the `COPY` copied.
 
 With telemetry on, each hint is a `kaniko.hint` event on the command span, or on the stage span for `ForeignArch`, `ElfLoaderMissing`, `EntrypointNotRunnable`, `DanglingSymlink` and `BrokenShebang`, see [Telemetry attributes](telemetry.md).
