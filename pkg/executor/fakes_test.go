@@ -69,6 +69,10 @@ func (f *fakeSnapShotter) MetadataRewritten(_ []string) map[string]snapshot.Rewr
 	return nil
 }
 
+func (f *fakeSnapShotter) BaseRewritten(_ []string) []string {
+	return nil
+}
+
 func (f *fakeSnapShotter) TrackLayer(_, _ []string) error {
 	return nil
 }

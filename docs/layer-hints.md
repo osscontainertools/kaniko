@@ -8,6 +8,7 @@
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
+| `SnapshotBaseRewrite` | base-image files whose content a `RUN` rewrote, such as `apt-get upgrade`, so they are stored twice |
 | `SnapshotNonReproducible` | files from a `RUN` that record when they were built while `--reproducible` is set, such as timestamp-based `.pyc` files, gzip files and `dpkg`/`apt` logs |
 | `ForeignArch` | programs built for a different CPU architecture than the image, such as a host binary or an `amd64` download in an `arm64` image |
 | `ElfLoaderMissing` | programs whose ELF loader is missing from the image, such as a dynamically linked glibc binary copied into alpine or scratch |
@@ -25,6 +26,7 @@ HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret 
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
+HINT SnapshotBaseRewrite: 42MB in 318 files from the base image were rewritten, update the base image
 HINT SnapshotNonReproducible: /usr/lib/python3/site-packages/app.pyc and 41 more record the build time, set ARG PYTHONDONTWRITEBYTECODE=1 and SOURCE_DATE_EPOCH=0
 HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
 HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
@@ -43,7 +45,7 @@ HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not
 | `UserUnknown` | the final image config names a user not present in the image's `/etc/passwd` |
 | `GroupUnknown` | the final image config names a group not present in the image's `/etc/group` |
 
-`SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
+`SnapshotMetadataRewrite` and `SnapshotBaseRewrite` need the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). `SnapshotMetadataRewrite` skips files from the base image, because a `RUN` is the only way to change them. `SnapshotBaseRewrite` covers content changes to base-image files once at least 10 files totaling 5MB are rewritten.
 
 The user and group checks run on the image being output, after all its commands have run, and only when kaniko unpacked that stage's filesystem, for example for a `RUN`. Numeric IDs do not require entries. These checks only inspect the image's account files; external identity services or runtime mounts may provide names that are absent from them.
 
