@@ -92,6 +92,7 @@ type snapShotter interface {
 	RemovedLater() map[string][]string
 	MetadataRewritten([]string) map[string]snapshot.Rewritten
 	TrackLayer([]string, []string) error
+	TrackLayerEntries([]util.ExtractedEntry, []string) error
 	Reset()
 }
 
@@ -771,7 +772,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 	initSnapshotTaken := false
 	origins := map[string]snapshot.LayerOrigin{}
-	if opts.SingleSnapshot {
+	if opts.SingleSnapshot || (trackFromHeaders(opts) && unpacked) {
 		t := timing.StartCounted("Initial FS snapshot")
 		err := snapshotter.Init()
 		t.End()
@@ -1003,12 +1004,19 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				}
 				logrus.Infof("Extracting cached layer to filesystem")
 				t := timing.StartCounted("Extracting cached layer")
-				extracted, whitedOut, err := util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
+				var entries []util.ExtractedEntry
+				extracted, whitedOut, err := util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout(), util.RecordEntries(&entries))
 				t.End()
 				if err != nil {
 					return false, fmt.Errorf("extracting fs from image: %w", err)
 				}
-				if config.FF.SnapshotTrackCachedLayers && !opts.SingleSnapshot {
+				switch {
+				case trackFromHeaders(opts):
+					err := snapshotter.TrackLayerEntries(entries, whitedOut)
+					if err != nil {
+						return false, fmt.Errorf("tracking cached layer: %w", err)
+					}
+				case config.FF.SnapshotTrackCachedLayers && !opts.SingleSnapshot:
 					err := snapshotter.TrackLayer(extracted, whitedOut)
 					if err != nil {
 						return false, fmt.Errorf("tracking cached layer: %w", err)
@@ -3249,6 +3257,12 @@ func storeImage(digest string, img v1.Image) (v1.Image, error) {
 	}
 	logrus.Infof("shared-base: stored %s", digest)
 	return stored, nil
+}
+
+// trackFromHeaders reports whether cached layers are tracked from their tar headers,
+// which keeps the snapshotter synced from the unpacked base on.
+func trackFromHeaders(opts *config.KanikoOptions) bool {
+	return config.FF.SnapshotTrackFromHeaders && config.FF.SnapshotTrackCachedLayers && !opts.SingleSnapshot && opts.SnapshotMode == constants.SnapshotModeTime
 }
 
 func getHasher(snapshotMode string) (func(string) (util.FileState, error), error) {

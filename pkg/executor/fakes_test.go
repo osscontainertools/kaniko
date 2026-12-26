@@ -73,6 +73,10 @@ func (f *fakeSnapShotter) TrackLayer(_, _ []string) error {
 	return nil
 }
 
+func (f *fakeSnapShotter) TrackLayerEntries(_ []util.ExtractedEntry, _ []string) error {
+	return nil
+}
+
 func (f *fakeSnapShotter) Reset() {}
 
 type MockDockerCommand struct {
