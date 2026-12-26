@@ -53,6 +53,10 @@ var Tests = types.GoldenTests{
 		},
 		{
 			Args: []string{"--no-push", "--reproducible"},
+			Plan: "stream_no_push",
+		},
+		{
+			Args: []string{"--no-push", "--reproducible", "--digest-file=/workspace/digest"},
 			Plan: "fetch_reproducible_no_push",
 		},
 		{

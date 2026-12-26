@@ -1,6 +1,7 @@
 FROM debian:12.10 AS base
   FETCH debian:12.10
   UNPACK debian:12.10
+  SKIP SNAPSHOTS
 RUN echo foo > /foo
 SAVE FILES [/foo] /kaniko/deps/1
 CLEAN
@@ -8,5 +9,6 @@ CLEAN
 FROM debian:12.10 AS fizz
   FETCH debian:12.10
   UNPACK debian:12.10
+  SKIP SNAPSHOTS
 RUN echo fizz >> /fizz
 COPY --from=base /foo /fizz

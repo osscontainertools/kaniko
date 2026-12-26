@@ -1,4 +1,5 @@
 FROM alpine:3.11 AS final-stage
   STREAM alpine:3.11
+  SKIP SNAPSHOTS
 RUN echo dev > /hi
 RUN cat /hi
