@@ -29,6 +29,7 @@ HINT ElfLoaderMissing: /app/server needs /lib64/ld-linux-x86-64.so.2, which is m
 | Hint | Reported when |
 | --- | --- |
 | `RunApkCacheMount` | `RUN --mount=type=cache,target=/var/cache/apk` while `/etc/apk/cache` does not resolve to the mount, so only the package index is cached |
+| `RunSecret` | `RUN` contains a literal token in a known format, such as a credential in a URL, so it can be stored in the image history. Use `RUN --mount=type=secret` instead. Tokens introduced only through variable expansion are not checked |
 | `WorkdirIgnored` | `WORKDIR` is inside a mount point, an `--ignore-path` or `/kaniko`, so files written there are not added to the image |
 | `EnvSecret` | `ENV` sets a value that contains a random-looking token in a known format, such as `ghp_`, `glpat-` or `npm_` tokens, the password in a `scheme://user:password@host` URL, or a PEM private key, so the token is stored in the image config |
 | `EnvBuildOnly` | `ENV` sets a variable that only affects the build, such as `DEBIAN_FRONTEND`, `PIP_NO_CACHE_DIR` or `NPM_CONFIG_LOGLEVEL`, or a proxy variable such as `HTTP_PROXY`, which is a predefined ARG, so it is stored in the image config and set in every container run from the image |

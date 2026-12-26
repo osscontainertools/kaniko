@@ -38,6 +38,7 @@ const (
 	ForeignArch             Rule = "ForeignArch"
 	ElfLoaderMissing        Rule = "ElfLoaderMissing"
 	RunApkCacheMount        Rule = "RunApkCacheMount"
+	RunSecret               Rule = "RunSecret"
 	WorkdirIgnored          Rule = "WorkdirIgnored"
 	EnvSecret               Rule = "EnvSecret"
 	EnvBuildOnly            Rule = "EnvBuildOnly"
