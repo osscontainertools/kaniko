@@ -226,6 +226,19 @@ var sensitivePaths = []string{
 	"/.gem/credentials",
 }
 
+type hostDepRule struct {
+	dir    string
+	marker string
+	advice string
+}
+
+var hostDepRules = []hostDepRule{
+	{"/node_modules/", "", "exclude it in .dockerignore and install dependencies in a RUN"},
+	{"/.venv/", "pyvenv.cfg", "exclude it in .dockerignore and install dependencies in a RUN"},
+	{"/venv/", "pyvenv.cfg", "exclude it in .dockerignore and install dependencies in a RUN"},
+	{"/target/", "", "exclude it in .dockerignore and build it in a RUN"},
+}
+
 type ruleUsage struct {
 	dirs  map[string]bool
 	bytes int64
@@ -278,20 +291,84 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 	for i, u := range usage {
 		if u.bytes > 0 {
 			r := &rules[i]
-			dirs := slices.Sorted(maps.Keys(u.dirs))
-			where := dirs[0]
-			if len(dirs) > 1 {
-				common := filepath.Dir(dirs[0])
-				for _, dir := range dirs[1:] {
-					for common != "/" && !strings.HasPrefix(dir, common+"/") {
-						common = filepath.Dir(common)
-					}
-				}
-				where = fmt.Sprintf("%d %s directories in %s", len(dirs), strings.Trim(r.dir, "/"), common)
-			}
+			where := summarizeDirs(u.dirs, r.dir)
 			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
 		}
 	}
+	if source == SourceContext {
+		reportHostDeps(files)
+	}
+}
+
+func summarizeDirs(dirs map[string]bool, ruleDir string) string {
+	sorted := slices.Sorted(maps.Keys(dirs))
+	if len(sorted) == 1 {
+		return sorted[0]
+	}
+	common := filepath.Dir(sorted[0])
+	for _, dir := range sorted[1:] {
+		for common != "/" && !strings.HasPrefix(dir, common+"/") {
+			common = filepath.Dir(common)
+		}
+	}
+	return fmt.Sprintf("%d %s directories in %s", len(sorted), strings.Trim(ruleDir, "/"), common)
+}
+
+func reportHostDeps(files []string) {
+	usage := make([]ruleUsage, len(hostDepRules))
+	markers := map[string]bool{}
+	for _, file := range files {
+		for i := range hostDepRules {
+			r := &hostDepRules[i]
+			idx := strings.Index(file, r.dir)
+			if idx < 0 {
+				continue
+			}
+			dir := file[:idx+len(r.dir)-1]
+			if r.marker != "" && !dirHasMarker(dir, r.marker, markers) {
+				continue
+			}
+			fi, err := os.Lstat(file)
+			if err != nil {
+				logrus.Debugf("Checking %s for hints: %v", file, err)
+			} else if fi.Mode().IsRegular() {
+				u := &usage[i]
+				if u.dirs == nil {
+					u.dirs = map[string]bool{}
+				}
+				u.dirs[dir] = true
+				u.bytes += fi.Size()
+				u.files++
+			}
+			break
+		}
+	}
+	for i, u := range usage {
+		if u.bytes > 0 {
+			r := &hostDepRules[i]
+			where := summarizeDirs(u.dirs, r.dir)
+			hint.Report(hint.SnapshotHostDeps, "%s in %d files under %s, %s", units.HumanSize(float64(u.bytes)), u.files, where, r.advice)
+		}
+	}
+}
+
+func dirHasMarker(dir, marker string, cache map[string]bool) bool {
+	p := filepath.Join(dir, marker)
+	ok, seen := cache[p]
+	if seen {
+		return ok
+	}
+	fi, err := os.Lstat(p)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			logrus.Debugf("Checking %s for hints: %v", p, err)
+		}
+		cache[p] = false
+		return false
+	}
+	ok = fi.Mode().IsRegular()
+	cache[p] = ok
+	return ok
 }
 
 var unchangedAdvice = advice{
