@@ -14,6 +14,8 @@
 | `EntrypointNotRunnable` | programs `ENTRYPOINT`, `CMD` or `HEALTHCHECK` cannot start, such as a missing or non-executable file or a script whose interpreter is missing |
 | `DanglingSymlink` | symlinks from a `COPY --from` that point nowhere, such as a copied virtualenv's `bin/python` whose interpreter is missing |
 | `BrokenShebang` | executable scripts from a `COPY --from` whose `#!` interpreter does not exist, such as a virtualenv script moved from where it was created |
+| `SnapshotSetuid` | regular files with the setuid or setgid bit set |
+| `SnapshotWorldWritable` | files or non-sticky directories writable by everyone, such as after `chmod -R 777` |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
@@ -30,6 +32,8 @@ HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets 
 HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
 HINT ElfLoaderMissing: /app/server needs /lib64/ld-linux-x86-64.so.2, which is missing from the image; use a compatible base image or build a static binary
 HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line
+HINT SnapshotSetuid: /usr/local/bin/tool has the setuid bit set, clear the setuid/setgid bit with chmod a-s in the same RUN
+HINT SnapshotWorldWritable: 42 paths under /app are world-writable, restrict permissions with chmod o-w or chown to the runtime user
 ```
 
 | Hint | Reported when |

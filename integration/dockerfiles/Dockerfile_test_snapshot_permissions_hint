@@ -1,0 +1,23 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS tools
+RUN mkdir -p /out && echo bin > /out/helper && chmod 4755 /out/helper
+
+FROM ${IMAGE_REPO}busybox
+RUN mkdir -p /usr/local/bin && echo bin > /usr/local/bin/sgid && chmod 2755 /usr/local/bin/sgid
+RUN mkdir -p /opt/bin && echo a > /opt/bin/a && echo b > /opt/bin/b && chmod 4755 /opt/bin/a && chmod 2755 /opt/bin/b
+COPY --from=tools /out/helper /fromstage/helper
+
+RUN mkdir -p /app/sub && echo a > /app/a && echo b > /app/sub/b && chmod -R 777 /app
+RUN mkdir -p /files && echo a > /files/a && echo b > /files/b && chmod 666 /files/a /files/b
+RUN mkdir -p /dirs/a /dirs/b && chmod 777 /dirs/a /dirs/b
+RUN mkdir -p /var && echo data > /var/data.txt && chmod 666 /var/data.txt
+RUN mkdir -m 777 /var/uploads
+RUN mkdir -p /ctx
+COPY --chmod=777 context/foo /ctx/open
+
+# Setgid directories, sticky directories, symlinks, and normal writes to /tmp must not trigger hints.
+RUN mkdir -p /safe/sgid-dir /safe/sticky \
+    && chmod 2775 /safe/sgid-dir \
+    && chmod 1777 /safe/sticky \
+    && ln -s /safe/sticky /safe/link \
+    && echo ok > /tmp/ok

@@ -39,6 +39,8 @@ const (
 	ForeignArch             Rule = "ForeignArch"
 	ElfLoaderMissing        Rule = "ElfLoaderMissing"
 	EntrypointNotRunnable   Rule = "EntrypointNotRunnable"
+	SnapshotSetuid          Rule = "SnapshotSetuid"
+	SnapshotWorldWritable   Rule = "SnapshotWorldWritable"
 	RunApkCacheMount        Rule = "RunApkCacheMount"
 	RunSecret               Rule = "RunSecret"
 	WorkdirIgnored          Rule = "WorkdirIgnored"
