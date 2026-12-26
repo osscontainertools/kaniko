@@ -8,6 +8,8 @@
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
+| `SnapshotSetuid` | regular files with the setuid or setgid bit set |
+| `SnapshotWorldWritable` | files or non-sticky directories writable by everyone, such as after `chmod -R 777` |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
@@ -19,6 +21,8 @@ HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret 
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
+HINT SnapshotSetuid: /usr/local/bin/tool has the setuid bit set, clear the setuid/setgid bit with chmod a-s in the same RUN
+HINT SnapshotWorldWritable: 42 paths under /app are world-writable, restrict permissions with chmod o-w or chown to the runtime user
 ```
 
 | Hint | Reported when |

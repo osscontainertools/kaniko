@@ -106,6 +106,22 @@ var (
 		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
+	setuidAdvice = advice{
+		SourceUnknown:   "clear the setuid/setgid bit with chmod a-s or use COPY --chmod",
+		SourceContext:   "use COPY --chmod without setuid/setgid bits or fix the permissions in the build context",
+		SourceStage:     "clear the setuid/setgid bit in that stage or use COPY --chmod",
+		SourceImage:     "use COPY --chmod without setuid/setgid bits",
+		SourceRun:       "clear the setuid/setgid bit with chmod a-s in the same RUN",
+		SourceRemoteAdd: "use ADD --chmod without setuid/setgid bits",
+	}
+	worldWritableAdvice = advice{
+		SourceUnknown:   "restrict permissions with chmod o-w or COPY --chmod",
+		SourceContext:   "use COPY --chmod or fix the permissions in the build context",
+		SourceStage:     "restrict permissions in that stage or use COPY --chmod",
+		SourceImage:     "use COPY --chmod to restrict permissions",
+		SourceRun:       "restrict permissions with chmod o-w or chown to the runtime user",
+		SourceRemoteAdd: "use ADD --chmod to restrict permissions",
+	}
 )
 
 // anchored rules match from the filesystem root, the others under any directory.
@@ -247,13 +263,29 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 	}
 	rules := append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...)
 	usage := make([]ruleUsage, len(rules))
+	var (
+		setuidCount  int
+		setuidFirst  string
+		setuidCommon string
+		setuidBits   fs.FileMode
+
+		wwFiles  int
+		wwDirs   int
+		wwFirst  string
+		wwCommon string
+	)
 	for _, file := range files {
-		for i := range rules {
-			r := &rules[i]
-			dir := matchDir(file, r)
-			if dir != "" {
-				fi, err := os.Lstat(file)
-				if err == nil && fi.Mode().IsRegular() {
+		fi, err := os.Lstat(file)
+		if err != nil {
+			logrus.Debugf("Checking %s for hints: %v", file, err)
+			continue
+		}
+		mode := fi.Mode()
+		if mode.IsRegular() {
+			for i := range rules {
+				r := &rules[i]
+				dir := matchDir(file, r)
+				if dir != "" {
 					u := &usage[i]
 					if u.dirs == nil {
 						u.dirs = map[string]bool{}
@@ -263,16 +295,35 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 					u.files++
 				}
 			}
-		}
-		for _, p := range sensitivePaths {
-			if strings.HasSuffix(file, p) {
-				fi, err := os.Lstat(file)
-				if err != nil {
-					logrus.Debugf("Checking %s for hints: %v", file, err)
-				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
-					hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
+			if fi.Size() > 0 {
+				for _, p := range sensitivePaths {
+					if strings.HasSuffix(file, p) {
+						hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
+					}
 				}
 			}
+			bits := mode & (os.ModeSetuid | os.ModeSetgid)
+			if bits != 0 {
+				setuidBits |= bits
+				setuidCount++
+				if setuidCount == 1 {
+					setuidFirst = file
+				}
+				setuidCommon = commonDir(setuidCommon, filepath.Dir(file))
+			}
+			if mode&0o002 != 0 {
+				wwFiles++
+				if wwFiles+wwDirs == 1 {
+					wwFirst = file
+				}
+				wwCommon = commonDir(wwCommon, filepath.Dir(file))
+			}
+		} else if mode.IsDir() && mode&os.ModeSticky == 0 && mode&0o002 != 0 {
+			wwDirs++
+			if wwFiles+wwDirs == 1 {
+				wwFirst = file
+			}
+			wwCommon = commonDir(wwCommon, file)
 		}
 	}
 	for i, u := range usage {
@@ -292,6 +343,45 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
 		}
 	}
+	if setuidCount > 0 {
+		bits := "setuid/setgid bits"
+		switch setuidBits {
+		case os.ModeSetuid:
+			bits = "the setuid bit"
+		case os.ModeSetgid:
+			bits = "the setgid bit"
+		}
+		if setuidCount == 1 {
+			hint.Report(hint.SnapshotSetuid, "%s has %s set, %s%s", setuidFirst, bits, origin, setuidAdvice[source])
+		} else {
+			hint.Report(hint.SnapshotSetuid, "%d files under %s have %s set, %s%s", setuidCount, setuidCommon, bits, origin, setuidAdvice[source])
+		}
+	}
+	wwTotal := wwFiles + wwDirs
+	if wwTotal > 0 {
+		if wwTotal == 1 {
+			hint.Report(hint.SnapshotWorldWritable, "%s is world-writable, %s%s", wwFirst, origin, worldWritableAdvice[source])
+		} else {
+			kind := "paths"
+			switch {
+			case wwDirs == 0:
+				kind = "files"
+			case wwFiles == 0:
+				kind = "directories"
+			}
+			hint.Report(hint.SnapshotWorldWritable, "%d %s under %s are world-writable, %s%s", wwTotal, kind, wwCommon, origin, worldWritableAdvice[source])
+		}
+	}
+}
+
+func commonDir(common, dir string) string {
+	if common == "" {
+		return dir
+	}
+	for common != "/" && dir != common && !strings.HasPrefix(dir, common+"/") {
+		common = filepath.Dir(common)
+	}
+	return common
 }
 
 var unchangedAdvice = advice{
