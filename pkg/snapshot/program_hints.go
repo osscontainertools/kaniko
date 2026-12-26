@@ -122,7 +122,7 @@ func ReportProgramHints(cfg v1.Config, target string) {
 			resolved, err := filepath.EvalSymlinks(file)
 			if err != nil {
 				if !errors.Is(err, fs.ErrNotExist) {
-					logrus.Debugf("Resolving %s for foreign architecture: %v", file, err)
+					logrus.Debugf("Resolving %s for program hints: %v", file, err)
 				}
 				return nil
 			}
@@ -179,21 +179,8 @@ func ReportProgramHints(cfg v1.Config, target string) {
 				logrus.Debugf("Reading the ELF loader of %s: %v", resolved, err)
 				return nil
 			}
-			if loader == "" {
-				return nil
-			}
-			interpreter, err := securejoin.SecureJoin(config.RootDir, loader)
-			if err != nil {
-				logrus.Debugf("Resolving ELF loader %s: %v", loader, err)
-				return nil
-			}
-			info, err := os.Stat(interpreter)
-			excluded := util.HasFilepathPrefix(interpreter, config.KanikoDir, false)
-			switch {
-			case excluded || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.Mode().IsRegular()):
+			if loader != "" {
 				byLoader[loader] = append(byLoader[loader], file)
-			case err != nil:
-				logrus.Debugf("Checking ELF loader %s: %v", loader, err)
 			}
 			return nil
 		})
@@ -210,12 +197,26 @@ func ReportProgramHints(cfg v1.Config, target string) {
 		hint.Report(hint.ForeignArch, "%s and %d more are built for %s, but the stage targets %s, use the %s build or cross-compile for %s", foreign[0], len(foreign)-1, arch, target, target, target)
 	}
 	for _, loader := range slices.Sorted(maps.Keys(byLoader)) {
-		broken := byLoader[loader]
-		if len(broken) == 1 {
-			hint.Report(hint.ElfLoaderMissing, "%s needs %s, which is missing from the image; use a compatible base image or build a static binary", broken[0], loader)
+		interpreter, err := securejoin.SecureJoin(config.RootDir, loader)
+		if err != nil {
+			logrus.Debugf("Resolving ELF loader %s: %v", loader, err)
 			continue
 		}
-		hint.Report(hint.ElfLoaderMissing, "%s and %d more need %s, which is missing from the image; use a compatible base image or build a static binary", broken[0], len(broken)-1, loader)
+		info, err := os.Stat(interpreter)
+		excluded := util.HasFilepathPrefix(interpreter, config.KanikoDir, false)
+		missing := excluded || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.Mode().IsRegular())
+		if !missing {
+			if err != nil {
+				logrus.Debugf("Checking ELF loader %s: %v", loader, err)
+			}
+			continue
+		}
+		needing := byLoader[loader]
+		if len(needing) == 1 {
+			hint.Report(hint.ElfLoaderMissing, "%s needs %s, which is missing from the image; use a compatible base image or build a static binary", needing[0], loader)
+			continue
+		}
+		hint.Report(hint.ElfLoaderMissing, "%s and %d more need %s, which is missing from the image; use a compatible base image or build a static binary", needing[0], len(needing)-1, loader)
 	}
 }
 
