@@ -761,7 +761,7 @@ Will be deprecated in `v1.30.0`.
 ## Flag `FF_KANIKO_SKIP_RELABEL_RECOMPRESS`
 
 When a cached layer is reused in an image of a different media-type vendor, kaniko not only relabels the layer but re-gzips it too. if the compression is unchanged, the re-encoded blob is byte-identical to the original.
-Set this flag to `true` to skip the unecessary re-compression and serve the relabeled already-compressed blob.
+Set this flag to `true` to skip the unnecessary re-compression and serve the relabeled already-compressed blob.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
