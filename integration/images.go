@@ -354,10 +354,8 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 
 // Arguments to build Dockerfiles with when building with docker
 var additionalDockerFlagsMap = map[string][]string{
-	"Dockerfile_test_foreign_arch_hint":   {"--platform=linux/arm64"},
-	"Dockerfile_test_foreign_arch_target": {"--platform=linux/arm64", "--target=output"},
-
 	"Dockerfile_test_target":               {"--target=second"},
+	"Dockerfile_test_issue_mz1805":         {"--platform=linux/arm64", "--target=output"},
 	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
 	"Dockerfile_test_issue_mz511":          {"--secret=id=netrc,src=context/foo"},
@@ -390,8 +388,7 @@ var executorImages = map[string]string{
 
 // Arguments to build Dockerfiles with when building with kaniko
 var additionalKanikoFlagsMap = map[string][]string{
-	"Dockerfile_test_foreign_arch_hint":          {"--custom-platform=linux/arm64"},
-	"Dockerfile_test_foreign_arch_target":        {"--custom-platform=linux/arm64", "--target=output,auxiliary"},
+	"Dockerfile_test_issue_mz1805":               {"--custom-platform=linux/arm64", "--target=output,auxiliary"},
 	"Dockerfile_test_issue_mz822":                {"--cache=true", "--cache-copy-layers=true"},
 	"Dockerfile_test_digest_retry":               {"--image-fs-extract-retry=2"},
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
@@ -593,11 +590,8 @@ var crossCompileArch = func() string {
 
 // Platform overrides for docker pull and diffoci, keyed by test name.
 var platformMap = map[string]v1.Platform{
-	"TestRun/test_Dockerfile_test_foreign_arch_hint":            {OS: "linux", Architecture: "arm64"},
-	"TestLayers/test_layer_Dockerfile_test_foreign_arch_hint":   {OS: "linux", Architecture: "arm64"},
-	"TestRun/test_Dockerfile_test_foreign_arch_target":          {OS: "linux", Architecture: "arm64"},
-	"TestLayers/test_layer_Dockerfile_test_foreign_arch_target": {OS: "linux", Architecture: "arm64"},
-
+	"TestRun/test_Dockerfile_test_issue_mz1805":                  {OS: "linux", Architecture: "arm64"},
+	"TestLayers/test_layer_Dockerfile_test_issue_mz1805":         {OS: "linux", Architecture: "arm64"},
 	"TestRun/test_Dockerfile_test_cross_compile":                 {OS: "linux", Architecture: crossCompileArch},
 	"TestLayers/test_layer_Dockerfile_test_cross_compile":        {OS: "linux", Architecture: crossCompileArch},
 	"TestRun/test_Dockerfile_test_issue_mz1559":                  {OS: "linux", Architecture: crossCompileArch},
@@ -689,20 +683,9 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_foreign_arch_target": func(_ string, out []byte) error {
-		s := "HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64"
-		if !strings.Contains(string(out), s) {
-			return fmt.Errorf("output must contain %s", s)
-		}
-		n := strings.Count(string(out), "HINT ForeignArch:")
-		if n != 1 {
-			return fmt.Errorf("output must contain exactly one ForeignArch hint, got %d", n)
-		}
-		return nil
-	},
-	"Dockerfile_test_foreign_arch_hint": func(_ string, out []byte) error {
+	"Dockerfile_test_issue_mz1805": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT ForeignArch: /app/server and 1 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
+			"HINT ForeignArch: /app/server and 2 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
 			"HINT ForeignArch: /usr/local/bin/mainframe is built for s390x, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
 		} {
 			if !strings.Contains(string(out), s) {

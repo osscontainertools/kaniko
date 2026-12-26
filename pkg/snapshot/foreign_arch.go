@@ -21,6 +21,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -39,7 +40,7 @@ var compat32 = map[string]string{"amd64": "386", "arm64": "arm", "mips64": "mips
 
 var archAliases = map[string][]string{"386": {"i686"}, "amd64": {"x86_64", "x86-64", "x64"}, "arm64": {"aarch64"}}
 
-func ReportForeignArch(layers [][]string, cfg v1.Config, target string) {
+func ReportForeignArch(cfg v1.Config, target string) {
 	target = platforms.Normalize(specs.Platform{Architecture: target}).Architecture
 	path := ""
 	for _, env := range cfg.Env {
@@ -50,41 +51,42 @@ func ReportForeignArch(layers [][]string, cfg v1.Config, target string) {
 	}
 	dirs := []string{}
 	for _, dir := range filepath.SplitList(path) {
-		if filepath.IsAbs(dir) {
+		if filepath.IsAbs(dir) && !util.CheckIgnoreList(dir) {
 			dirs = append(dirs, filepath.Clean(dir))
 		}
 	}
-	command := cfg.Entrypoint
-	if len(command) == 0 {
-		command = cfg.Cmd
-	}
-	program := ""
-	if len(command) > 0 && command[0] != "" {
+	programs := []string{}
+	for _, command := range [][]string{cfg.Entrypoint, cfg.Cmd} {
+		if len(command) == 0 || command[0] == "" {
+			continue
+		}
 		switch {
 		case filepath.IsAbs(command[0]):
-			program = command[0]
+			programs = append(programs, command[0])
 		case strings.Contains(command[0], "/"):
-			program = filepath.Join("/", cfg.WorkingDir, command[0])
+			programs = append(programs, filepath.Join("/", cfg.WorkingDir, command[0]))
 		default:
 			for _, dir := range dirs {
 				candidate := filepath.Join(dir, command[0])
 				fi, err := os.Stat(candidate)
 				if err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
-					program = candidate
+					programs = append(programs, candidate)
 					break
 				}
 			}
 		}
 	}
-	candidates := []string{}
-	if program != "" {
-		candidates = append(candidates, program)
-	}
-	for _, layer := range layers {
-		for _, file := range layer {
-			if slices.Contains(dirs, filepath.Dir(file)) {
-				candidates = append(candidates, file)
+	candidates := slices.Clone(programs)
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if !errors.Is(err, fs.ErrNotExist) {
+				logrus.Debugf("Listing %s for foreign architecture: %v", dir, err)
 			}
+			continue
+		}
+		for _, entry := range entries {
+			candidates = append(candidates, filepath.Join(dir, entry.Name()))
 		}
 	}
 	seen := map[string]bool{}
@@ -94,7 +96,7 @@ func ReportForeignArch(layers [][]string, cfg v1.Config, target string) {
 			continue
 		}
 		resolved, err := filepath.EvalSymlinks(file)
-		if err != nil || seen[resolved] {
+		if err != nil || seen[resolved] || util.CheckIgnoreList(resolved) {
 			continue
 		}
 		fi, err := os.Lstat(resolved)
@@ -103,11 +105,6 @@ func ReportForeignArch(layers [][]string, cfg v1.Config, target string) {
 			continue
 		}
 		if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 || fi.Size() < 20 {
-			continue
-		}
-		err = util.CheckSource(resolved, util.FileContext{})
-		if err != nil {
-			logrus.Debugf("Checking %s for foreign architecture: %v", resolved, err)
 			continue
 		}
 		f, err := util.FSys.Open(resolved)
@@ -134,7 +131,7 @@ func ReportForeignArch(layers [][]string, cfg v1.Config, target string) {
 		// a name like tool-linux-amd64 marks a deliberate choice of architecture
 		name := filepath.Base(file)
 		named := strings.Contains(name, arch) || slices.ContainsFunc(archAliases[arch], func(alias string) bool { return strings.Contains(name, alias) })
-		if file != program && named {
+		if named && !slices.Contains(programs, file) {
 			continue
 		}
 		seen[resolved] = true
