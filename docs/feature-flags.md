@@ -585,8 +585,8 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_PROBE_UPLOAD_WINDOW`
 
-Pushes over HTTP/2 are very slow to a registry that accepts only little upload data at a time, as happens behind nginx with `proxy_request_buffering off`.
-Set this flag to `true` to check each registry before pushing, and to use HTTP/1.1 with a warning for those affected.
+Pushes over HTTP/2 are very slow to some registries, such as the registry bundled with GitLab.
+Set this flag to `true` to detect these registries and use HTTP/1.1 for them.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

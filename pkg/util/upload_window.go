@@ -36,10 +36,9 @@ import (
 
 const uploadWindowProbeTimeout = 5 * time.Second
 
-// ProbeUploadWindow returns how many bytes of a blob upload to repo the server
-// accepts over HTTP/2 before it has to grant more. It sends the headers of an
-// unauthenticated upload without a body, and counts what the server grants until
-// it responds. An error means the window is unknown.
+// ProbeUploadWindow measures the HTTP/2 upload window of repo's registry. The
+// server grants it before answering, so upload headers without credentials or a
+// body are enough.
 func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64, error) {
 	if repo.Scheme() != "https" {
 		return 0, errors.New("registry uses plain http")
@@ -126,7 +125,6 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64
 		return 0, err
 	}
 
-	// the protocol default, in effect unless the server's SETTINGS say otherwise
 	initialWindow := int64(65535)
 	var granted int64
 	for {

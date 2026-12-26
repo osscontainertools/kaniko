@@ -92,9 +92,8 @@ var (
 )
 
 // CheckPushPermissions checks that the configured credentials can be used to
-// push to every specified destination. It returns the registries that should be
-// pushed to over HTTP/1.1, as they grant too small an HTTP/2 upload window.
-func CheckPushPermissions(opts *config.KanikoOptions) ([]string, error) {
+// push to every specified destination.
+func CheckPushPermissions(opts *config.KanikoOptions) (http1Registries []string, err error) {
 	targets := opts.Destinations
 	// cache repositories only warn, unless they are also an image destination
 	cacheTo := map[string]bool{}
@@ -176,7 +175,6 @@ func CheckPushPermissions(opts *config.KanikoOptions) ([]string, error) {
 		checked[destRef.Context().String()] = true
 	}
 
-	var http1Registries []string
 	if config.FF.ProbeUploadWindow && !opts.SkipPushPermissionCheck {
 		var pushed []string
 		if !opts.NoPush {
