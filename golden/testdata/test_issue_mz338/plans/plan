@@ -1,5 +1,6 @@
 FROM alpine
   STREAM alpine
+  SKIP SNAPSHOTS
 RUN rm -rf /blubb
 RUN touch /blubb
 RUN ls -lah /blubb

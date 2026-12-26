@@ -1,0 +1,8 @@
+FROM busybox AS base
+  STREAM busybox
+RUN touch blubb
+SAVE FILES [blubb] /kaniko/deps/0
+CLEAN
+
+FROM scratch AS final
+COPY --from=base blubb .

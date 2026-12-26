@@ -63,6 +63,7 @@ FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SHARED_LAYER_CACHE=true
 FF_KANIKO_SKIP_CACHED_SOURCES=true
 FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=true
+FF_KANIKO_SKIP_UNREAD_SNAPSHOTS=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
@@ -777,6 +778,15 @@ Will be deprecated in `v1.30.0`.
 
 With `--compressed-caching`, kaniko keeps every compressed layer in memory until the build ends, even layers nothing reads again. A build with `--no-push` and without `--tar-path` or `--oci-layout-path` holds all of them.
 Set this flag to `true` to keep only layers that are pushed, written out or used by a later stage.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_SKIP_UNREAD_SNAPSHOTS`
+
+Kaniko creates layers for every stage, even for stages whose layers are never used, such as a stage that only provides files to `COPY --from`, or the final stage of a `--no-push` build that writes no output.
+Set this flag to `true` to skip creating these layers, which makes such builds faster.
+Layer hints about the skipped layers are not reported.
+It has no effect with `--cache`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

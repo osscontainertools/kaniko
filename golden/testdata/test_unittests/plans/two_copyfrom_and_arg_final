@@ -8,6 +8,7 @@ SAVE FILES [context/b* context/foo] /kaniko/deps/0
 CLEAN
 
 FROM scratch AS second
+  SKIP SNAPSHOTS
 ENV foopath context/foo
 COPY --from=0 $foopath context/b* /foo/
 SAVE FILES [/foo] /kaniko/deps/1
@@ -15,6 +16,7 @@ CLEAN
 
 FROM base
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 RUN date > /date
 ENV foo bar
 ARG file=/foo2

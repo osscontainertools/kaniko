@@ -1,9 +1,11 @@
 FROM scratch AS src
+  SKIP SNAPSHOTS
 RUN echo source
 SAVE FILES [/env/arg/f] /kaniko/deps/0
 CLEAN
 
 FROM scratch
+  SKIP SNAPSHOTS
 ARG FOO=arg
 ARG BAR=old
 ENV FOO=env BAR=$FOO

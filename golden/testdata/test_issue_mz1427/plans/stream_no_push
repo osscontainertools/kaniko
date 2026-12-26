@@ -1,3 +1,4 @@
 FROM registry.example.com/team/base:1
   STREAM registry.example.com/team/base:1
+  SKIP SNAPSHOTS
 RUN true

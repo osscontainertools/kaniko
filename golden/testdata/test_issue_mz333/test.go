@@ -11,5 +11,15 @@ var Tests = types.GoldenTests{
 			Env:  map[string]string{},
 			Plan: "plan",
 		},
+		{
+			Args: []string{"--no-push"},
+			Env:  map[string]string{"FF_KANIKO_SKIP_UNREAD_SNAPSHOTS": "0"},
+			Plan: "snapshots",
+		},
+		{
+			Args: []string{"--no-push", "--digest-file=/tmp/digest"},
+			Env:  map[string]string{},
+			Plan: "digest_file",
+		},
 	},
 }
