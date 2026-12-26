@@ -6,12 +6,14 @@ SAVE STAGE /kaniko/stages/0
 
 FROM base AS sibling
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 RUN echo sibling
   CACHE MISS: 88c94e997a70debb743b4644878e975beeae3212acf6e86f3bf8217c0529156e
 CLEAN
 
 FROM base AS final
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 COPY --from=base /a /a_copy
   CACHE REDIRECT HIT: cff97f688bb96dbdd5352b8a1618cb05c49653e0243502a076ea57688bb071d3
   CACHE HIT: cff97f688bb96dbdd5352b8a1618cb05c49653e0243502a076ea57688bb071d3

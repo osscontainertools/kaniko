@@ -1009,7 +1009,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				if err != nil {
 					return false, fmt.Errorf("extracting fs from image: %w", err)
 				}
-				if config.FF.SnapshotTrackCachedLayers && !opts.SingleSnapshot {
+				if config.FF.SnapshotTrackCachedLayers && !opts.SingleSnapshot && !skipSnapshots {
 					err := snapshotter.TrackLayer(extracted, whitedOut)
 					if err != nil {
 						return false, fmt.Errorf("tracking cached layer: %w", err)
@@ -1254,12 +1254,11 @@ func hintSource(command commands.DockerCommand, opts *config.KanikoOptions, stag
 	}
 }
 
-// layersRead reports whether anything reads the layers a stage adds to its base.
 func layersRead(saveStage, final, push bool, opts *config.KanikoOptions) bool {
 	// sync with the outputs written by DoPush
 	imageWritten := !opts.NoPush || opts.TarPath != "" || opts.OCILayoutPath != "" || opts.IndexFile != "" ||
 		opts.DigestFile != "" || opts.ImageNameDigestFile != "" || opts.ImageNameTagDigestFile != ""
-	return (saveStage && !final) || opts.Cache || (push && imageWritten)
+	return (saveStage && !final) || len(opts.CacheTo) > 0 || (push && imageWritten)
 }
 
 func shouldTakeSnapshot(isMetadataCmd bool, isLastCommand bool, opts *config.KanikoOptions) bool {
