@@ -19,6 +19,7 @@ package image
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -310,6 +311,33 @@ func (n *noAnnotationsImage) RawManifest() ([]byte, error) {
 
 func (n *noAnnotationsImage) Digest() (v1.Hash, error) {
 	return partial.Digest(n)
+}
+
+func WithoutLayerAnnotations(img v1.Image) v1.Image {
+	// mutate derives the raw manifest, digest and size from Manifest
+	return mutate.Annotations(&noLayerAnnotationsImage{Image: img}, nil).(v1.Image)
+}
+
+type noLayerAnnotationsImage struct {
+	v1.Image
+}
+
+func (n *noLayerAnnotationsImage) Manifest() (*v1.Manifest, error) {
+	m, err := n.Image.Manifest()
+	if err != nil {
+		return nil, err
+	}
+	stripped := m.DeepCopy()
+	stripped.Config.Annotations = nil
+	for _, l := range stripped.Layers {
+		maps.DeleteFunc(l.Annotations, func(k, _ string) bool {
+			// annotations for lazy pulling and for decrypting layers
+			return !strings.HasPrefix(k, "containerd.io/snapshot/") &&
+				!strings.HasPrefix(k, "org.opencontainers.image.enc.") &&
+				k != "io.containers.estargz.uncompressed-size"
+		})
+	}
+	return stripped, nil
 }
 
 // ggcr drops diff IDs, history and config changes when the config descriptor is not labelled as an image config.

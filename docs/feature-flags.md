@@ -67,6 +67,7 @@ FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
+FF_KANIKO_STRIP_LAYER_ANNOTATIONS=true
 FF_KANIKO_TAR_IMPLICIT_DIR_MODE=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
 FF_KANIKO_UNPACK_XZ=true
@@ -823,6 +824,13 @@ Currently no plans to activate.
 
 `COPY --from=<image>` and `RUN --mount=from=<image>` ignore the whiteouts in the image's layers, so files deleted in a later layer are still there. A layer entry named `.wh.`, `.wh..` or `.wh...` removes the directory that holds it or that directory's parent.
 Set this flag to `true` to apply the whiteouts and to fail the extraction on such an entry.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_STRIP_LAYER_ANNOTATIONS`
+
+The built image's manifest keeps the annotations of the base image's layers.
+Set this flag to `true` to remove them, except `containerd.io/snapshot/*`, `io.containers.estargz.uncompressed-size` and `org.opencontainers.image.enc.*`. Annotations of the base image's config are removed too.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
