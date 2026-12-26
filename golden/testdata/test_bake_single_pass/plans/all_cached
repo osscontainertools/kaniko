@@ -1,0 +1,48 @@
+FROM alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS base
+  FETCH alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  UNPACK alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+ARG VARIANT
+  CACHE MISS: 820ce50b05f9255858b6ae65aec5c090a739ee50f577a36950aa89c6824757e8
+RUN install ${VARIANT}
+  CACHE MISS: 03a97e936acb8622a9cf24aae020176285153c4035ac63a4209c2be44051b604
+  UPLOAD registry.example.com/cache:03a97e936acb8622a9cf24aae020176285153c4035ac63a4209c2be44051b604
+SAVE FILES [/bin] /kaniko/deps/0
+CLEAN
+
+FROM alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS app
+  FETCH alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  UNPACK alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+VOLUME /data
+  CACHE MISS: 2a14a17a293fe541437920d001e91e2dcd22250339f282069e17e40fd9f33ba5
+COPY --from=0 /bin /copied
+RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
+PUSH [registry.example.com/app:latest]
+  UPLOAD sha256:55afa1ecc21d2bb5e5045f32dafee56272ffd89860bac26f6c32123439af26a4
+  UPLOAD VOLUME /data
+  UPLOAD COPY --from=0 /bin /copied
+  UPLOAD RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
+CLEAN
+
+FROM alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS base
+  FETCH alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  UNPACK alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+ARG VARIANT
+  CACHE MISS: 820ce50b05f9255858b6ae65aec5c090a739ee50f577a36950aa89c6824757e8
+RUN install ${VARIANT}
+  CACHE MISS: fe5c284269b61eca336058c7d14c2e2d5e60bd23098a4090098ea55612cd8f29
+  UPLOAD registry.example.com/cache:fe5c284269b61eca336058c7d14c2e2d5e60bd23098a4090098ea55612cd8f29
+SAVE FILES [/bin] /kaniko/deps/2
+CLEAN
+
+FROM alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS app
+  FETCH alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+  UNPACK alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
+VOLUME /data
+  CACHE MISS: 2a14a17a293fe541437920d001e91e2dcd22250339f282069e17e40fd9f33ba5
+COPY --from=0 /bin /copied
+RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
+PUSH [registry.example.com/app:debug]
+  UPLOAD sha256:55afa1ecc21d2bb5e5045f32dafee56272ffd89860bac26f6c32123439af26a4
+  UPLOAD VOLUME /data
+  UPLOAD COPY --from=0 /bin /copied
+  UPLOAD RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
