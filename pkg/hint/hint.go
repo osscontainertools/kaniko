@@ -35,6 +35,7 @@ const (
 	SnapshotUnchanged       Rule = "SnapshotUnchanged"
 	SnapshotRemovedLater    Rule = "SnapshotRemovedLater"
 	SnapshotMetadataRewrite Rule = "SnapshotMetadataRewrite"
+	ForeignArch             Rule = "ForeignArch"
 	ElfLoaderMissing        Rule = "ElfLoaderMissing"
 	RunApkCacheMount        Rule = "RunApkCacheMount"
 	WorkdirIgnored          Rule = "WorkdirIgnored"

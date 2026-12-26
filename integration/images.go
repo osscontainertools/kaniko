@@ -196,12 +196,12 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz661":  {"KANIKO_DIR=/kaniko2"},
 	"Dockerfile_test_issue_mz1065": {"KANIKO_DIR=/tmpdir/kaniko2"},
 	// mz970: layout layers carry no reference, so a stored base cannot be mounted
-	"Dockerfile_test_issue_mz1007":    {"FF_KANIKO_SHARED_BASE_CACHE=0"},
-	"Dockerfile_test_issue_mz991":     {"FF_KANIKO_MAINTAINER=0"},
-	"Dockerfile_test_elf_loader_hint": {"FF_KANIKO_MAINTAINER=0", tracing.EndpointEnv + "=file:///dev/stdout"},
-	"Dockerfile_test_stopsignal":      {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
-	"Dockerfile_test_healthcheck":     {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
-	"Dockerfile_test_issue_mz1133_1":  {"FF_KANIKO_COPY_AS_ROOT=0"},
+	"Dockerfile_test_issue_mz1007":   {"FF_KANIKO_SHARED_BASE_CACHE=0"},
+	"Dockerfile_test_issue_mz991":    {"FF_KANIKO_MAINTAINER=0"},
+	"Dockerfile_test_stopsignal":     {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
+	"Dockerfile_test_healthcheck":    {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
+	"Dockerfile_test_issue_mz1805":   {"FF_KANIKO_OCI_SCRATCH_BASE=0"},
+	"Dockerfile_test_issue_mz1133_1": {"FF_KANIKO_COPY_AS_ROOT=0"},
 	// mz1565: volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
 	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_cg574":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
@@ -260,7 +260,6 @@ var KanikoEnv = []string{
 	"FF_KANIKO_INHERIT_COMPRESSION=1",
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
 	"FF_KANIKO_LAYER_HINTS=1",
-	"FF_KANIKO_LAYER_HINTS_ELF_LOADER=1",
 	"FF_KANIKO_LITERAL_PATH_PREFIX=1",
 	"FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=1",
 	"FF_KANIKO_MAINTAINER=1",
@@ -390,7 +389,7 @@ var executorImages = map[string]string{
 
 // Arguments to build Dockerfiles with when building with kaniko
 var additionalKanikoFlagsMap = map[string][]string{
-	"Dockerfile_test_elf_loader_scratch":         {"--cache-copy-layers=true", "--materialize"},
+	"Dockerfile_test_issue_mz1805":               {"--custom-platform=linux/arm64", "--target=output,auxiliary"},
 	"Dockerfile_test_issue_mz822":                {"--cache=true", "--cache-copy-layers=true"},
 	"Dockerfile_test_digest_retry":               {"--image-fs-extract-retry=2"},
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
@@ -683,87 +682,36 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_mz725": {"--extra-ignore-layer-length-mismatch"},
 }
 
-func checkELFLoaderHint(_ string, out []byte) error {
-	const prefix = "HINT ElfLoaderMissing: /app/missing needs "
-	const suffix = ", which is missing from the image; use a compatible base image or build a static binary"
-	_, after, found := strings.Cut(string(out), prefix)
-	if !found {
-		return fmt.Errorf("output must contain %s", prefix)
-	}
-	loader, _, found := strings.Cut(after, suffix)
-	if !found || !strings.HasPrefix(loader, "/") || strings.ContainsAny(loader, "\r\n") {
-		return fmt.Errorf("output must identify the absolute missing ELF loader and the suggested fix")
-	}
-	if n := strings.Count(string(out), "HINT ElfLoaderMissing:"); n != 1 {
-		return fmt.Errorf("output must contain exactly one ElfLoaderMissing hint, got %d", n)
-	}
-	return nil
-}
-
-func checkELFLoaderHintTrace(_ string, out []byte) error {
-	err := checkELFLoaderHint("", out)
-	if err != nil {
-		return err
-	}
-	i := bytes.Index(out, []byte(`{"resourceSpans"`))
-	if i < 0 {
-		return errors.New("no trace in output")
-	}
-	type attribute struct {
-		Key   string `json:"key"`
-		Value struct {
-			StringValue string `json:"stringValue"`
-		} `json:"value"`
-	}
-	var doc struct {
-		ResourceSpans []struct {
-			ScopeSpans []struct {
-				Spans []struct {
-					Name       string      `json:"name"`
-					Attributes []attribute `json:"attributes"`
-					Events     []struct {
-						Name       string      `json:"name"`
-						Attributes []attribute `json:"attributes"`
-					} `json:"events"`
-				} `json:"spans"`
-			} `json:"scopeSpans"`
-		} `json:"resourceSpans"`
-	}
-	err = json.NewDecoder(bytes.NewReader(out[i:])).Decode(&doc)
-	if err != nil {
-		return fmt.Errorf("unmarshaling trace: %w", err)
-	}
-	for _, resource := range doc.ResourceSpans {
-		for _, scope := range resource.ScopeSpans {
-			for _, span := range scope.Spans {
-				for _, event := range span.Events {
-					if event.Name != "kaniko.hint" {
-						continue
-					}
-					for _, attr := range event.Attributes {
-						if attr.Key != "kaniko.hint.rule" || attr.Value.StringValue != "ElfLoaderMissing" {
-							continue
-						}
-						for _, command := range span.Attributes {
-							if span.Name == "Command" && command.Key == "kaniko.command" && strings.HasPrefix(command.Value.StringValue, "RUN rm /app/removed") {
-								return nil
-							}
-						}
-						return errors.New("ElfLoaderMissing event is not on the final RUN command span")
-					}
-				}
-			}
-		}
-	}
-	return errors.New("trace has no ElfLoaderMissing event")
-}
-
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_arg_secret":         checkArgsNotPrinted,
-	"Dockerfile_test_issue_mz1679":       checkTrace(otlpStatusOK, ""),
-	"Dockerfile_test_elf_loader_hint":    checkELFLoaderHintTrace,
-	"Dockerfile_test_elf_loader_scratch": checkELFLoaderHint,
+	"Dockerfile_test_issue_mz1804": func(_ string, out []byte) error {
+		const prefix = "HINT ElfLoaderMissing: /app/server and 2 more need /"
+		if !strings.Contains(string(out), prefix) {
+			return fmt.Errorf("output must contain %s", prefix)
+		}
+		n := strings.Count(string(out), "HINT ElfLoaderMissing:")
+		if n != 1 {
+			return fmt.Errorf("output must contain exactly one ElfLoaderMissing hint, got %d", n)
+		}
+		return nil
+	},
+	"Dockerfile_test_issue_mz1805": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
+			"HINT ForeignArch: /usr/local/bin/mainframe is built for s390x, but the stage targets arm64, use the arm64 build or cross-compile for arm64",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT ForeignArch:")
+		if n != 2 {
+			return fmt.Errorf("output must contain exactly two ForeignArch hints, got %d", n)
+		}
+		return nil
+	},
+	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
+	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
 		// TestRun has network access, so a wiped cache dir would fall back to the registry.
 		// Planning already hits the cache before any stage runs, so only a hit after the wipe counts.
@@ -931,17 +879,6 @@ var outputChecks = map[string]func(string, []byte) error{
 }
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_elf_loader_scratch": func(_ string, out []byte) error {
-		for _, s := range []string{
-			"Using caching version of cmd: COPY --from=glibc /bin/echo /app/missing",
-			"Extracting cached layer to filesystem",
-		} {
-			if !strings.Contains(string(out), s) {
-				return fmt.Errorf("output must contain %s", s)
-			}
-		}
-		return nil
-	},
 	"Dockerfile_test_cache_shared_base": func(_ string, out []byte) error {
 		if !strings.Contains(string(out), "Eliminating stage") {
 			return fmt.Errorf("output must contain Eliminating stage")
@@ -963,10 +900,6 @@ var cacheHitOutputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
-}
-
-var testRunAndCacheDockerfiles = map[string]struct{}{
-	"Dockerfile_test_elf_loader_scratch": {},
 }
 
 // The annotations a pushed image carries, on the index if the tag resolves to one and on
@@ -1096,8 +1029,7 @@ var expectedWarnings = map[string]string{
 	"Dockerfile_test_issue_mz1713": "Base image config has media type",
 	// mz991: the repro needs a MAINTAINER, which the buildkit linter warns about.
 	// With FF_KANIKO_MAINTAINER off kaniko warns a second time when it skips it.
-	"Dockerfile_test_issue_mz991":     "is deprecated",
-	"Dockerfile_test_elf_loader_hint": "is deprecated",
+	"Dockerfile_test_issue_mz991": "is deprecated",
 	// The buildkit linter warns on every MAINTAINER instruction.
 	"Dockerfile_test_maintainer": "Maintainer instruction is deprecated in favor of using label",
 	// 1599: a fifo COPY into /kaniko must warn and be skipped like any other file.
@@ -1273,7 +1205,6 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 	d := DockerFileBuilder{}
 	d.DockerfilesToIgnore = map[string]struct{}{}
 	d.TestCacheDockerfiles = map[string]struct{}{
-		"Dockerfile_test_elf_loader_scratch": {},
 		"Dockerfile_test_cache":              {},
 		"Dockerfile_test_cache_install":      {},
 		"Dockerfile_test_cache_perm":         {},

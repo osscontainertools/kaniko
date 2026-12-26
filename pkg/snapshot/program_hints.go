@@ -27,10 +27,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/containerd/platforms"
+	securejoin "github.com/cyphar/filepath-securejoin"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	specs "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
@@ -40,7 +43,7 @@ var compat32 = map[string]string{"amd64": "386", "arm64": "arm", "mips64": "mips
 
 var archAliases = map[string][]string{"386": {"i686"}, "amd64": {"x86_64", "x86-64", "x64"}, "arm64": {"aarch64"}}
 
-func ReportForeignArch(cfg v1.Config, target string) {
+func ReportProgramHints(cfg v1.Config, target string) {
 	target = platforms.Normalize(specs.Platform{Architecture: target}).Architecture
 	path := ""
 	for _, env := range cfg.Env {
@@ -57,7 +60,7 @@ func ReportForeignArch(cfg v1.Config, target string) {
 		resolved, err := filepath.EvalSymlinks(dir)
 		if err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
-				logrus.Debugf("Resolving %s for foreign architecture: %v", dir, err)
+				logrus.Debugf("Resolving %s for program hints: %v", dir, err)
 			}
 			continue
 		}
@@ -98,11 +101,12 @@ func ReportForeignArch(cfg v1.Config, target string) {
 	}
 	seen := map[string]bool{}
 	byArch := map[string][]string{}
+	byLoader := map[string][]string{}
 	for _, root := range slices.Concat(programs, dirs) {
 		err := fs.WalkDir(util.FSys, root, func(file string, d fs.DirEntry, err error) error {
 			if err != nil {
 				if !errors.Is(err, fs.ErrNotExist) {
-					logrus.Debugf("Walking %s for foreign architecture: %v", file, err)
+					logrus.Debugf("Walking %s for program hints: %v", file, err)
 				}
 				return nil
 			}
@@ -127,7 +131,7 @@ func ReportForeignArch(cfg v1.Config, target string) {
 			}
 			fi, err := os.Lstat(resolved)
 			if err != nil {
-				logrus.Debugf("Checking %s for foreign architecture: %v", resolved, err)
+				logrus.Debugf("Checking %s for program hints: %v", resolved, err)
 				return nil
 			}
 			if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o111 == 0 || fi.Size() < 20 {
@@ -135,36 +139,66 @@ func ReportForeignArch(cfg v1.Config, target string) {
 			}
 			f, err := util.FSys.Open(resolved)
 			if err != nil {
-				logrus.Debugf("Opening %s for foreign architecture: %v", resolved, err)
+				logrus.Debugf("Opening %s for program hints: %v", resolved, err)
+				return nil
+			}
+			defer func() {
+				err := f.Close()
+				if err != nil {
+					logrus.Debugf("Closing %s after checking it for program hints: %v", resolved, err)
+				}
+			}()
+			r, ok := f.(io.ReaderAt)
+			if !ok {
+				logrus.Debugf("Checking %s for program hints: not seekable", resolved)
 				return nil
 			}
 			var header [20]byte
-			_, readErr := io.ReadFull(f, header[:])
-			closeErr := f.Close()
-			if closeErr != nil {
-				logrus.Debugf("Closing %s after checking foreign architecture: %v", resolved, closeErr)
-			}
-			if readErr != nil {
-				if !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
-					logrus.Debugf("Reading %s for foreign architecture: %v", resolved, readErr)
-				}
+			_, err = r.ReadAt(header[:], 0)
+			if err != nil {
+				logrus.Debugf("Reading %s for program hints: %v", resolved, err)
 				return nil
 			}
 			arch := elfArch(header)
-			if arch == "" || arch == target || compat32[target] == arch {
+			if arch == "" {
 				return nil
 			}
-			name := filepath.Base(file)
-			named := strings.Contains(name, arch) || slices.ContainsFunc(archAliases[arch], func(alias string) bool { return strings.Contains(name, alias) })
-			if named && !slices.Contains(programs, file) {
+			if arch != target && compat32[target] != arch {
+				name := filepath.Base(file)
+				named := strings.Contains(name, arch) || slices.ContainsFunc(archAliases[arch], func(alias string) bool { return strings.Contains(name, alias) })
+				if named && !slices.Contains(programs, file) {
+					return nil
+				}
+				seen[resolved] = true
+				byArch[arch] = append(byArch[arch], file)
 				return nil
 			}
 			seen[resolved] = true
-			byArch[arch] = append(byArch[arch], file)
+			loader, err := elfInterpreter(r)
+			if err != nil {
+				logrus.Debugf("Reading the ELF loader of %s: %v", resolved, err)
+				return nil
+			}
+			if loader == "" {
+				return nil
+			}
+			interpreter, err := securejoin.SecureJoin(config.RootDir, loader)
+			if err != nil {
+				logrus.Debugf("Resolving ELF loader %s: %v", loader, err)
+				return nil
+			}
+			info, err := os.Stat(interpreter)
+			excluded := util.HasFilepathPrefix(interpreter, config.KanikoDir, false)
+			switch {
+			case excluded || errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) || (err == nil && !info.Mode().IsRegular()):
+				byLoader[loader] = append(byLoader[loader], file)
+			case err != nil:
+				logrus.Debugf("Checking ELF loader %s: %v", loader, err)
+			}
 			return nil
 		})
 		if err != nil {
-			logrus.Debugf("Walking %s for foreign architecture: %v", root, err)
+			logrus.Debugf("Walking %s for program hints: %v", root, err)
 		}
 	}
 	for _, arch := range slices.Sorted(maps.Keys(byArch)) {
@@ -175,6 +209,36 @@ func ReportForeignArch(cfg v1.Config, target string) {
 		}
 		hint.Report(hint.ForeignArch, "%s and %d more are built for %s, but the stage targets %s, use the %s build or cross-compile for %s", foreign[0], len(foreign)-1, arch, target, target, target)
 	}
+	for _, loader := range slices.Sorted(maps.Keys(byLoader)) {
+		broken := byLoader[loader]
+		if len(broken) == 1 {
+			hint.Report(hint.ElfLoaderMissing, "%s needs %s, which is missing from the image; use a compatible base image or build a static binary", broken[0], loader)
+			continue
+		}
+		hint.Report(hint.ElfLoaderMissing, "%s and %d more need %s, which is missing from the image; use a compatible base image or build a static binary", broken[0], len(broken)-1, loader)
+	}
+}
+
+func elfInterpreter(r io.ReaderAt) (string, error) {
+	file, err := elf.NewFile(r)
+	if err != nil {
+		return "", err
+	}
+	for _, prog := range file.Progs {
+		if prog.Type != elf.PT_INTERP || prog.Filesz < 2 || prog.Filesz > 4096 {
+			continue
+		}
+		buf := make([]byte, int(prog.Filesz))
+		_, err := io.ReadFull(prog.Open(), buf)
+		if err != nil {
+			return "", err
+		}
+		loader, rest, terminated := strings.Cut(string(buf), "\x00")
+		if terminated && rest == "" && filepath.IsAbs(loader) {
+			return loader, nil
+		}
+	}
+	return "", nil
 }
 
 func elfArch(h [20]byte) string {

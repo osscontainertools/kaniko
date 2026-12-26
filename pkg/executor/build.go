@@ -771,10 +771,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 	initSnapshotTaken := false
 	origins := map[string]snapshot.LayerOrigin{}
-	var elfCandidates map[string]struct{}
-	if s.final && unpacked && config.FF.LayerHints && config.FF.LayerHintsELFLoader {
-		elfCandidates = make(map[string]struct{})
-	}
 	if opts.SingleSnapshot {
 		t := timing.StartCounted("Initial FS snapshot")
 		err := snapshotter.Init()
@@ -803,10 +799,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	// stop on the way out too: an unended span is never exported
 	defer func() { endCmd(retErr) }()
 	for index, command := range s.cmds {
+		endCmd(nil)
 		if command == nil {
 			continue
 		}
-		endCmd(nil)
 
 		copyCmd, isCopy := commands.CastAbstractCopyCommand(command)
 		if isCopy && copyCmd.From() != "" {
@@ -1012,11 +1008,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				if err != nil {
 					return false, fmt.Errorf("extracting fs from image: %w", err)
 				}
-				if elfCandidates != nil {
-					for _, path := range extracted {
-						elfCandidates[path] = struct{}{}
-					}
-				}
 				if config.FF.SnapshotTrackCachedLayers && !opts.SingleSnapshot {
 					err := snapshotter.TrackLayer(extracted, whitedOut)
 					if err != nil {
@@ -1066,11 +1057,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			tarPath, added, whiteouts, err := takeSnapshot(files, command.ShouldDetectDeletedFiles(), deleted, opts, snapshotter)
 			if err != nil {
 				return false, fmt.Errorf("failed to take snapshot: %w", err)
-			}
-			if elfCandidates != nil {
-				for _, path := range added {
-					elfCandidates[path] = struct{}{}
-				}
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from, s.args.ReplacementEnvs(s.cf.Config.Env), s.cf.Config.WorkingDir)
@@ -1182,9 +1168,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}
 	}
-	if elfCandidates != nil {
-		snapshot.ReportMissingELFLoaders(config.RootDir, elfCandidates)
-	}
 	endCmd(nil)
 	if config.FF.LayerHints && s.push && unpacked {
 		platform, err := v1.ParsePlatform(s.platformKey)
@@ -1192,7 +1175,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			return false, fmt.Errorf("invalid platform %q: %w", s.platformKey, err)
 		}
 		if platform.OS == "linux" {
-			snapshot.ReportForeignArch(s.cf.Config, platform.Architecture)
+			snapshot.ReportProgramHints(s.cf.Config, platform.Architecture)
 		}
 	}
 

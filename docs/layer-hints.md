@@ -8,7 +8,8 @@
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
-| `ElfLoaderMissing` | executable ELF programs whose loader is missing from the final image, such as a dynamically linked glibc binary copied into alpine or scratch |
+| `ForeignArch` | programs built for a different CPU architecture than the image, such as a host binary or an `amd64` download in an `arm64` image |
+| `ElfLoaderMissing` | programs whose ELF loader is missing from the image, such as a dynamically linked glibc binary copied into alpine or scratch |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
@@ -20,6 +21,8 @@ HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret 
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
+HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
+HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
 HINT ElfLoaderMissing: /app/server needs /lib64/ld-linux-x86-64.so.2, which is missing from the image; use a compatible base image or build a static binary
 ```
 
@@ -33,6 +36,7 @@ HINT ElfLoaderMissing: /app/server needs /lib64/ld-linux-x86-64.so.2, which is m
 
 `SnapshotMetadataRewrite` needs the full snapshot mode and [`FF_KANIKO_SNAPSHOT_FILE_STATE`](feature-flags.md#flag-ff_kaniko_snapshot_file_state). Files from the base image are skipped, because a `RUN` is the only way to change them.
 
-`ElfLoaderMissing` requires [`FF_KANIKO_LAYER_HINTS_ELF_LOADER`](feature-flags.md#flag-ff_kaniko_layer_hints_elf_loader). It checks executable files added or changed by the final stage after all its commands have run, including extracted cached layers. It does not scan unchanged base-image files or stages whose filesystem is not unpacked. A missing loader can cause a confusing "no such file or directory" at runtime.
+`ForeignArch` and `ElfLoaderMissing` check the programs on `PATH` and the ones `ENTRYPOINT`, `CMD` and `HEALTHCHECK` start, including those from the base image.
+Foreign binaries that are there on purpose, such as `qemu-*`, `tool-linux-amd64` or files in a sysroot, are not reported.
 
-With telemetry on, each hint is a `kaniko.hint` event on the command span, see [Telemetry attributes](telemetry.md).
+With telemetry on, each hint is a `kaniko.hint` event on the command span, or on the stage span for `ForeignArch` and `ElfLoaderMissing`, see [Telemetry attributes](telemetry.md).

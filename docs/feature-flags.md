@@ -38,7 +38,6 @@ FF_KANIKO_GLOBAL_BUILD_ARGS=true
 FF_KANIKO_IGNORE_CACHE_DIR=true
 FF_KANIKO_INHERIT_COMPRESSION=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
-FF_KANIKO_LAYER_HINTS_ELF_LOADER=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
@@ -453,13 +452,6 @@ Becomes default in `v1.30.0`.
 Set this flag to `true` to log [layer hints](../README.md#layer-hints).
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
-
-## Flag `FF_KANIKO_LAYER_HINTS_ELF_LOADER`
-
-kaniko does not check whether dynamically linked programs have their ELF loader in the final image.
-Set this flag to `true` to report missing loaders as a layer hint when layer hints are enabled.
-Defaults to `false`.
-Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_LITERAL_PATH_PREFIX`
 

@@ -786,9 +786,7 @@ func TestRun(t *testing.T) {
 			if _, ok := imageBuilder.DockerfilesToIgnore[dockerfile]; ok {
 				t.SkipNow()
 			}
-			_, cached := imageBuilder.TestCacheDockerfiles[dockerfile]
-			_, alsoRun := testRunAndCacheDockerfiles[dockerfile]
-			if cached && !alsoRun {
+			if _, ok := imageBuilder.TestCacheDockerfiles[dockerfile]; ok {
 				t.SkipNow()
 			}
 			if _, ok := imageBuilder.TestWarmerDockerfiles[dockerfile]; ok {
