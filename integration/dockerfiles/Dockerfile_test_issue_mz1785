@@ -10,4 +10,4 @@ HEALTHCHECK CMD /busybox true
 FROM ${IMAGE_REPO}busybox AS output
 RUN printf '#!/bin/bash\necho start\n' > /start.sh && chmod +x /start.sh
 ENTRYPOINT ["/start.sh"]
-HEALTHCHECK CMD curl -f http://localhost/ || exit 1
+HEALTHCHECK CMD /usr/local/bin/healthcheck || exit 1

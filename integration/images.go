@@ -688,7 +688,7 @@ var outputChecks = map[string]func(string, []byte) error{
 	"Dockerfile_test_issue_mz1785": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line",
-			"HINT EntrypointNotRunnable: HEALTHCHECK curl is not found in PATH, add it to the final stage",
+			"HINT EntrypointNotRunnable: HEALTHCHECK /usr/local/bin/healthcheck does not exist in the image, add it to the final stage",
 			"HINT EntrypointNotRunnable: ENTRYPOINT /busybox is not executable, use COPY --chmod=755 or chmod +x",
 			"HINT EntrypointNotRunnable: HEALTHCHECK uses the shell form, but /bin/sh does not exist in the image, use the exec form",
 		} {

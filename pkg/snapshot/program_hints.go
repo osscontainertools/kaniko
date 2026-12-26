@@ -271,17 +271,6 @@ func modeProblem(fi fs.FileInfo) string {
 	return ""
 }
 
-var shellBuiltins = map[string]bool{
-	".": true, "alias": true, "bg": true, "break": true, "case": true, "cd": true, "command": true,
-	"continue": true, "declare": true, "echo": true, "eval": true, "exec": true, "exit": true,
-	"export": true, "false": true, "fg": true, "for": true, "function": true, "getopts": true,
-	"hash": true, "if": true, "jobs": true, "kill": true, "let": true, "local": true, "printf": true,
-	"pwd": true, "read": true, "readonly": true, "return": true, "set": true, "shift": true,
-	"source": true, "test": true, "time": true, "times": true, "trap": true, "true": true,
-	"type": true, "typeset": true, "ulimit": true, "umask": true, "unalias": true, "unset": true,
-	"until": true, "wait": true, "while": true,
-}
-
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./][A-Za-z0-9_./+-]*$`)
 
 func reportNotRunnable(cfg v1.Config, dirs []string, allSearched bool) {
@@ -313,7 +302,7 @@ func reportNotRunnable(cfg v1.Config, dirs []string, allSearched bool) {
 			if len(words) > 1 && words[0] == "exec" {
 				words = words[1:]
 			}
-			if len(words) > 0 && !shellBuiltins[words[0]] && plainWord.MatchString(words[0]) {
+			if len(words) > 0 && plainWord.MatchString(words[0]) {
 				names = append(names, words[0])
 			}
 		}
@@ -321,7 +310,8 @@ func reportNotRunnable(cfg v1.Config, dirs []string, allSearched bool) {
 			file, fi, err := lookupProgram(name, cfg.WorkingDir, dirs)
 			problem := ""
 			switch {
-			case isMissing(err) && !strings.Contains(name, "/") && !allSearched:
+			// A bare word of a script that is not on PATH may be a shell builtin.
+			case isMissing(err) && !strings.Contains(name, "/") && (i > 0 || !allSearched):
 			case isMissing(err) && shellForm && i == 0:
 				problem = fmt.Sprintf("uses the shell form, but %s does not exist in the image, use the exec form", name)
 			case isMissing(err) && strings.Contains(name, "/"):
