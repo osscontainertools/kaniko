@@ -416,7 +416,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		_, endBuild := timing.Scope("Total Build Time")
 		outputs := make(chan *executor.Output, 1)
-		err := executor.DoBuild(&topts, outputs)
+		err := executor.BuildImages(&topts, outputs)
 		endBuild()
 		if err != nil {
 			return fmt.Errorf("error building image: %w", err)

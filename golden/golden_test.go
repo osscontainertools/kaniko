@@ -268,7 +268,7 @@ func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest)
 
 	var buf bytes.Buffer
 	executor.Out = &buf
-	if err := executor.DoBuild(opts, make(chan *executor.Output, 1)); err != nil {
+	if _, err := executor.DoBuild(opts); err != nil {
 		t.Error(err)
 	}
 	return buf.String()
