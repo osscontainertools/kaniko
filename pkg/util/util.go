@@ -72,61 +72,81 @@ type FileState struct {
 // larger sum would reallocate and leave it zero, so every file would hash the same.
 var _ [highwayhash.Size128 - md5.Size]byte
 
-// Hasher returns a hash function, used in snapshotting to determine if a file has changed
+// Hasher returns a hash function, used in snapshotting to determine if a file has changed.
+// With FF_KANIKO_STAT_HASH_CACHE it remembers the FileState of each regular file under
+// its stat key and only reads the files whose key changed, see statHashCache.
+// The flag is read once, here.
 func Hasher() func(string) (FileState, error) {
 	key := make([]byte, highwayhash.Size)
+	if config.FF.StatHashCache {
+		return newStatHashCache(func(p string, fi os.FileInfo) (FileState, error) {
+			// A cached state must not miss the capability.
+			return hashFileInfo(p, fi, key, &copyBufPool, true)
+		}, time.Now, StatHashCacheRacyWindow).Hash
+	}
 	hasher := func(p string) (FileState, error) {
-		var s FileState
-		h, _ := highwayhash.New128(key)
 		fi, err := os.Lstat(p)
+		if err != nil {
+			return FileState{}, err
+		}
+		return hashFileInfo(p, fi, key, &copyBufPool, false)
+	}
+	return hasher
+}
+
+// hashFileInfo is the FileState of Hasher for p, whose Lstat is fi: mode, mtime,
+// uid and gid from fi, then the security.capability xattr and the content of a
+// regular file, or the target of a symlink. With xattrErrors an error reading the
+// xattr fails the hash, without it the hash goes on without the xattr.
+func hashFileInfo(p string, fi os.FileInfo, key []byte, pool *sync.Pool, xattrErrors bool) (FileState, error) {
+	var s FileState
+	h, _ := highwayhash.New128(key)
+	if config.FF.SnapshotFileState {
+		s.Mode = fi.Mode()
+		s.Mtime = fi.Sys().(*syscall.Stat_t).Mtim
+		s.UID = fi.Sys().(*syscall.Stat_t).Uid
+		s.GID = fi.Sys().(*syscall.Stat_t).Gid
+	} else {
+		h.Write([]byte(fi.Mode().String()))
+		h.Write([]byte(fi.ModTime().String()))
+
+		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Uid), 36)))
+		h.Write([]byte(","))
+		h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
+	}
+
+	if fi.Mode().IsRegular() {
+		capability, err := Lgetxattr(p, "security.capability")
+		if err != nil && xattrErrors {
+			return s, err
+		}
+		if capability != nil {
+			h.Write(capability)
+		}
+		f, err := FSys.Open(p)
 		if err != nil {
 			return s, err
 		}
-		if config.FF.SnapshotFileState {
-			s.Mode = fi.Mode()
-			s.Mtime = fi.Sys().(*syscall.Stat_t).Mtim
-			s.UID = fi.Sys().(*syscall.Stat_t).Uid
-			s.GID = fi.Sys().(*syscall.Stat_t).Gid
-		} else {
-			h.Write([]byte(fi.Mode().String()))
-			h.Write([]byte(fi.ModTime().String()))
-
-			h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Uid), 36)))
-			h.Write([]byte(","))
-			h.Write([]byte(strconv.FormatUint(uint64(fi.Sys().(*syscall.Stat_t).Gid), 36)))
+		defer f.Close()
+		buf := pool.Get().(*[]byte)
+		defer pool.Put(buf)
+		// hide f's WriterTo, otherwise CopyBuffer ignores buf
+		n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf)
+		if err != nil {
+			return s, err
 		}
-
-		if fi.Mode().IsRegular() {
-			capability, _ := Lgetxattr(p, "security.capability")
-			if capability != nil {
-				h.Write(capability)
-			}
-			f, err := FSys.Open(p)
-			if err != nil {
-				return s, err
-			}
-			defer f.Close()
-			buf := copyBufPool.Get().(*[]byte)
-			defer copyBufPool.Put(buf)
-			// hide f's WriterTo, otherwise CopyBuffer ignores buf
-			n, err := io.CopyBuffer(h, struct{ io.Reader }{f}, *buf)
-			if err != nil {
-				return s, err
-			}
-			timing.BytesHashed.Add(n)
-		} else if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
-			linkPath, err := os.Readlink(p)
-			if err != nil {
-				return s, err
-			}
-			h.Write([]byte(linkPath))
+		timing.BytesHashed.Add(n)
+	} else if fi.Mode()&os.ModeSymlink == os.ModeSymlink {
+		linkPath, err := os.Readlink(p)
+		if err != nil {
+			return s, err
 		}
-
-		timing.FilesHashed.Add(1)
-		h.Sum(s.Content[:0])
-		return s, nil
+		h.Write([]byte(linkPath))
 	}
-	return hasher
+
+	timing.FilesHashed.Add(1)
+	h.Sum(s.Content[:0])
+	return s, nil
 }
 
 var blake3Pool = sync.Pool{New: func() any { return blake3.New() }}
