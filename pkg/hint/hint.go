@@ -29,17 +29,18 @@ import (
 type Rule string
 
 const (
-	SnapshotCacheDir        Rule = "SnapshotCacheDir"
-	SnapshotVCSDir          Rule = "SnapshotVCSDir"
-	SnapshotSensitiveFile   Rule = "SnapshotSensitiveFile"
-	SnapshotUnchanged       Rule = "SnapshotUnchanged"
-	SnapshotRemovedLater    Rule = "SnapshotRemovedLater"
-	SnapshotMetadataRewrite Rule = "SnapshotMetadataRewrite"
-	RunApkCacheMount        Rule = "RunApkCacheMount"
-	WorkdirIgnored          Rule = "WorkdirIgnored"
-	EnvSecret               Rule = "EnvSecret"
-	EnvBuildOnly            Rule = "EnvBuildOnly"
-	ArgSecret               Rule = "ArgSecret"
+	SnapshotCacheDir         Rule = "SnapshotCacheDir"
+	SnapshotVCSDir           Rule = "SnapshotVCSDir"
+	SnapshotSensitiveFile    Rule = "SnapshotSensitiveFile"
+	SnapshotUnchanged        Rule = "SnapshotUnchanged"
+	SnapshotRemovedLater     Rule = "SnapshotRemovedLater"
+	SnapshotMetadataRewrite  Rule = "SnapshotMetadataRewrite"
+	RunApkCacheMount         Rule = "RunApkCacheMount"
+	RunPackageUpdateSeparate Rule = "RunPackageUpdateSeparate"
+	WorkdirIgnored           Rule = "WorkdirIgnored"
+	EnvSecret                Rule = "EnvSecret"
+	EnvBuildOnly             Rule = "EnvBuildOnly"
+	ArgSecret                Rule = "ArgSecret"
 )
 
 var ignoredHints map[Rule]struct{}
