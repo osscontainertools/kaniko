@@ -7,6 +7,7 @@
 | `SnapshotSensitiveFile` | credential files such as `~/.netrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.git-credentials` |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
+| `SnapshotBaseDeleted` | files from the base image that this layer deletes, such as `rm -rf /usr/share/doc` or `apt-get purge`, which only adds deletion markers and saves no space |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
@@ -18,6 +19,7 @@ HINT SnapshotVCSDir: 3.2MB in 85 files under /app/.git, exclude it in .dockerign
 HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
+HINT SnapshotBaseDeleted: 12MB in 412 files under /usr/share/doc from the base image are deleted and still take space in the image, use a smaller base image or copy only what you need into a fresh stage
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
 ```
 

@@ -750,11 +750,17 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	unpacked := shouldUnpack || (s.index == 0 && opts.InitialFSUnpacked)
 	needsRootFS := unpacked
 
+	var baseSizes map[string]int64
 	if shouldUnpack {
 		t := timing.StartCounted("FS Unpacking")
 
 		retryFunc := func() error {
-			_, err := getFSFromImage(config.RootDir, s.image, util.ExtractFile)
+			extract := util.ExtractFile
+			if config.FF.LayerHints {
+				baseSizes = map[string]int64{}
+				extract = util.ExtractFileTrackSizes(baseSizes)
+			}
+			_, err := getFSFromImage(config.RootDir, s.image, extract)
 			return err
 		}
 
@@ -1067,7 +1073,11 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				snapshot.ReportMetadataRewrite(snapshotter.MetadataRewritten(added), origins)
 			}
 			if config.FF.LayerHints {
-				snapshot.ReportRemovedLater(snapshotter.RemovedLater(), origins)
+				removed := snapshotter.RemovedLater()
+				snapshot.ReportRemovedLater(removed, origins)
+				if len(removed[""]) > 0 && len(baseSizes) > 0 {
+					snapshot.ReportBaseDeleted(removed[""], baseSizes)
+				}
 				origins[tarPath] = snapshot.LayerOrigin{Source: source, From: from, Line: s.lines[index]}
 			}
 			snapshotted := len(added) + len(whiteouts)

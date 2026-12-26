@@ -421,6 +421,36 @@ func ReportRemovedLater(removed map[string][]string, origins map[string]LayerOri
 	}
 }
 
+func ReportBaseDeleted(files []string, baseSizes map[string]int64) {
+	var size int64
+	count := 0
+	common := ""
+	first := ""
+	for _, file := range files {
+		s, ok := baseSizes[file]
+		if ok {
+			size += s
+			count++
+			if count == 1 {
+				first = file
+				common = filepath.Dir(file)
+			} else {
+				for common != "/" && !strings.HasPrefix(file, common+"/") {
+					common = filepath.Dir(common)
+				}
+			}
+		}
+	}
+	if size > 0 {
+		const fix = "use a smaller base image or copy only what you need into a fresh stage"
+		if count == 1 {
+			hint.Report(hint.SnapshotBaseDeleted, "%s in %s from the base image is deleted and still takes space in the image, %s", units.HumanSize(float64(size)), first, fix)
+		} else {
+			hint.Report(hint.SnapshotBaseDeleted, "%s in %d files under %s from the base image are deleted and still take space in the image, %s", units.HumanSize(float64(size)), count, common, fix)
+		}
+	}
+}
+
 func originText(o LayerOrigin) string {
 	origin := "added"
 	switch o.Source {

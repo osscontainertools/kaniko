@@ -34,6 +34,7 @@ const (
 	SnapshotSensitiveFile   Rule = "SnapshotSensitiveFile"
 	SnapshotUnchanged       Rule = "SnapshotUnchanged"
 	SnapshotRemovedLater    Rule = "SnapshotRemovedLater"
+	SnapshotBaseDeleted     Rule = "SnapshotBaseDeleted"
 	SnapshotMetadataRewrite Rule = "SnapshotMetadataRewrite"
 	RunApkCacheMount        Rule = "RunApkCacheMount"
 	WorkdirIgnored          Rule = "WorkdirIgnored"

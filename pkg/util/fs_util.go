@@ -491,10 +491,20 @@ func UnTar(r io.Reader, dest string, chownOwner *Owner, exclude *patternmatcher.
 }
 
 func ExtractFile(dest string, hdr *tar.Header, cleanedName string, tr io.Reader) error {
-	return ExtractFileWithChown(dest, hdr, cleanedName, tr, nil)
+	return extractFile(dest, hdr, cleanedName, tr, nil, nil)
+}
+
+func ExtractFileTrackSizes(sizes map[string]int64) ExtractFunction {
+	return func(dest string, hdr *tar.Header, cleanedName string, tr io.Reader) error {
+		return extractFile(dest, hdr, cleanedName, tr, nil, sizes)
+	}
 }
 
 func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr io.Reader, chownOwner *Owner) error {
+	return extractFile(dest, hdr, cleanedName, tr, chownOwner, nil)
+}
+
+func extractFile(dest string, hdr *tar.Header, cleanedName string, tr io.Reader, chownOwner *Owner, sizes map[string]int64) error {
 	if cleanedName == ".." || strings.HasPrefix(cleanedName, "../") {
 		return fmt.Errorf("tar entry %q is not allowed: references parent directory", hdr.Name)
 	}
@@ -741,6 +751,15 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 		err = setFileTimes(path, hdr.AccessTime, hdr.ModTime)
 		if err != nil {
 			return err
+		}
+	default:
+		return nil
+	}
+	if sizes != nil {
+		if hdr.Typeflag == tar.TypeReg {
+			sizes[abs] = hdr.Size
+		} else {
+			delete(sizes, abs)
 		}
 	}
 	return nil
