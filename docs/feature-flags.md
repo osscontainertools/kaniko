@@ -784,7 +784,7 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_SKIP_UNREAD_SNAPSHOTS`
 
 Kaniko creates layers for every stage, even for stages whose layers are never used, such as a stage that only provides files to `COPY --from`, or the final stage of a `--no-push` build that writes no output.
-Set this flag to `true` to skip creating these layers, unless they are pushed to a cache.
+Set this flag to `true` to skip creating these layers.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
