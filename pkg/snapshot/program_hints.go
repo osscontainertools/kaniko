@@ -57,7 +57,10 @@ func ReportProgramHints(cfg v1.Config, target string) {
 	}
 	dirs := []string{}
 	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) || util.CheckIgnoreList(dir) {
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join("/", cfg.WorkingDir, dir)
+		}
+		if util.CheckIgnoreList(dir) {
 			continue
 		}
 		resolved, err := filepath.EvalSymlinks(dir)

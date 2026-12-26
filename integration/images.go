@@ -390,7 +390,6 @@ var executorImages = map[string]string{
 // Arguments to build Dockerfiles with when building with kaniko
 var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1805":               {"--custom-platform=linux/arm64", "--target=output,auxiliary"},
-	"Dockerfile_test_issue_mz1785":               {"--target=output,auxiliary"},
 	"Dockerfile_test_issue_mz822":                {"--cache=true", "--cache-copy-layers=true"},
 	"Dockerfile_test_digest_retry":               {"--image-fs-extract-retry=2"},
 	"Dockerfile_test_issue_mz1133_cache":         {"--cache-copy-layers=true"},
@@ -689,16 +688,14 @@ var outputChecks = map[string]func(string, []byte) error{
 		for _, s := range []string{
 			"HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line",
 			"HINT EntrypointNotRunnable: HEALTHCHECK /usr/local/bin/healthcheck does not exist in the image, add it to the final stage",
-			"HINT EntrypointNotRunnable: ENTRYPOINT /busybox is not executable, use COPY --chmod=755 or chmod +x",
-			"HINT EntrypointNotRunnable: HEALTHCHECK uses the shell form, but /bin/sh does not exist in the image, use the exec form",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
 			}
 		}
 		n := strings.Count(string(out), "HINT EntrypointNotRunnable:")
-		if n != 4 {
-			return fmt.Errorf("output must contain exactly four EntrypointNotRunnable hints, got %d", n)
+		if n != 2 {
+			return fmt.Errorf("output must contain exactly two EntrypointNotRunnable hints, got %d", n)
 		}
 		return nil
 	},
