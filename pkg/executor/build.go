@@ -2051,8 +2051,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 	return retErr
 }
 
-// DoBuild executes building the Dockerfile and returns the image to push, nil on a dryrun.
-// It is kept for code that imports kaniko.
+// DoBuild is kept for code that imports kaniko.
 func DoBuild(opts *config.KanikoOptions) (*Output, error) {
 	outputs := make(chan *Output, 1)
 	err := BuildImages(opts, outputs)
@@ -2063,7 +2062,6 @@ func DoBuild(opts *config.KanikoOptions) (*Output, error) {
 	return <-outputs, nil
 }
 
-// BuildImages executes building the Dockerfile and sends each image to push on outputs.
 func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr error) {
 	started := time.Now()
 	stageFinalCacheKeys := make(map[int]string)
