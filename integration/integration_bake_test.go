@@ -42,6 +42,8 @@ var bakefileDirs = map[string]string{
 }
 
 var bakeEnvs = map[string][]string{
+	// volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
+	"test_bake_volume":  {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"test_issue_mz1679": {tracing.EndpointEnv + "=file:///dev/stdout"},
 }
 

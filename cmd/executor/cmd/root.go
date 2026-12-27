@@ -382,6 +382,9 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			// Saved stages are keyed by stage index, so without this the next target
 			// can read the previous target's stage instead of building its own.
 			if !opts.Dryrun {
+				if err := util.ResetVolumes(); err != nil {
+					return fmt.Errorf("resetting volumes before target %q: %w", target.ID, err)
+				}
 				if err := util.DeleteFilesystem(); err != nil {
 					return fmt.Errorf("deleting filesystem before target %q: %w", target.ID, err)
 				}
