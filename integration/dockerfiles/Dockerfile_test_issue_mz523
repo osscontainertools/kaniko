@@ -1,0 +1,15 @@
+# mz523: the filesystem of a stage is kept for a stage built FROM it.
+# Two stages build FROM the same base here.
+# The second one must not see what the first one wrote.
+FROM busybox AS base
+RUN echo base > /base
+
+FROM base AS one
+RUN echo one >> /base && echo one > /one
+
+FROM base AS two
+RUN test ! -e /one && test "$(cat /base)" = base && echo two > /two
+
+FROM busybox
+COPY --from=one /base /one /from-one/
+COPY --from=two /base /two /from-two/

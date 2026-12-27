@@ -38,4 +38,7 @@ type KanikoStage struct {
 	Reset                  []string
 	Unpack                 bool
 	BakeTarget             int
+	// set by planStageReuse in pkg/executor, all false means no reuse
+	InheritFS bool
+	KeepFS    bool
 }

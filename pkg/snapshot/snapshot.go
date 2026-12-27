@@ -58,6 +58,10 @@ func (s *Snapshotter) Reset() {
 	s.synced = false
 }
 
+func (s *Snapshotter) Synced() bool {
+	return s.synced
+}
+
 // TrackLayer records a layer that was extracted onto the filesystem without a snapshot.
 func (s *Snapshotter) TrackLayer(added, whitedOut []string) error {
 	s.l.Snapshot("")

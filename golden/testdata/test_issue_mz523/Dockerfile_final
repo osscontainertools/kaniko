@@ -1,0 +1,8 @@
+FROM debian:12.10 AS base
+RUN touch base
+
+FROM base AS side
+ENV SIDE=1
+
+FROM base AS final
+ENV FINAL=1

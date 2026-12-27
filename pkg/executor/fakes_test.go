@@ -76,6 +76,10 @@ func (f *fakeSnapShotter) TrackLayer(_, _ []string) error {
 
 func (f *fakeSnapShotter) Reset() {}
 
+func (f *fakeSnapShotter) Synced() bool {
+	return false
+}
+
 type MockDockerCommand struct {
 	command             string
 	contextFiles        []string
