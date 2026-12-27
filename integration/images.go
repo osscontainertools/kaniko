@@ -729,6 +729,25 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_issue_mz1806": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT DanglingSymlink: /opt/venv/bin/python points to /build/python,",
+			"HINT DanglingSymlink: /opt/tools/node points to /build/node,",
+			"HINT BrokenShebang: /opt/venv/bin/pip names interpreter /build/venv/bin/python,",
+			"HINT BrokenShebang: /opt/tools/tool names interpreter /build/ruby,",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		for _, rule := range []string{"DanglingSymlink", "BrokenShebang"} {
+			n := strings.Count(string(out), "HINT "+rule+":")
+			if n != 2 {
+				return fmt.Errorf("output must contain exactly two %s hints, got %d", rule, n)
+			}
+		}
+		return nil
+	},
 	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
 	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {

@@ -1,0 +1,27 @@
+# mz1806: symlinks and #! lines that point outside what COPY --from copied and do not resolve are reported
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS build
+RUN mkdir -p /build/venv/bin /build/tools \
+    && touch /build/python /build/node /build/ruby \
+    && ln -s /build/python /build/venv/bin/python \
+    && printf '#!/build/venv/bin/python\n' > /build/venv/bin/pip \
+    && ln -s pip /build/venv/bin/pip3 \
+    && ln -s /proc/self/fd /build/venv/fd \
+    && ln -s missing /build/venv/stale \
+    && printf '#!/bin/sh\n' > /build/venv/bin/works \
+    && chmod +x /build/venv/bin/pip /build/venv/bin/works \
+    && printf '#!/build/venv/bin/python\n' > /build/venv/notes \
+    && ln -s /build/node /build/tools/node \
+    && printf '#!/build/ruby\n' > /build/tools/tool \
+    && chmod +x /build/tools/tool
+
+FROM debian:13.7-slim AS assembled
+COPY --from=build /build/venv /opt/venv
+
+FROM assembled
+# reading assembled a second time keeps it from being squashed into this stage
+COPY --from=assembled /etc/debian_version /tmp/version
+COPY --from=build /build/tools /opt/tools
+RUN ln -s /missing/node /usr/local/bin/node \
+    && printf '#!/missing/perl\n' > /usr/local/bin/script \
+    && chmod +x /usr/local/bin/script

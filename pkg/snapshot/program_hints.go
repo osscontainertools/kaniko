@@ -334,11 +334,13 @@ func reportNotRunnable(cfg v1.Config, dirs []string) {
 	}
 }
 
-func fileProblem(file string, viaShell bool, workdir string, dirs []string) string {
+// The kernel reads at most this much of a #! line.
+const headSize = 256
+
+func readHead(file string) (string, error) {
 	f, err := util.FSys.Open(file)
 	if err != nil {
-		logrus.Debugf("Opening %s for program hints: %v", file, err)
-		return ""
+		return "", err
 	}
 	defer func() {
 		err := f.Close()
@@ -346,14 +348,20 @@ func fileProblem(file string, viaShell bool, workdir string, dirs []string) stri
 			logrus.Debugf("Closing %s after checking it for program hints: %v", file, err)
 		}
 	}()
-	// The kernel reads at most this much of a #! line.
-	var buf [256]byte
+	var buf [headSize]byte
 	n, err := io.ReadFull(f, buf[:])
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", err
+	}
+	return string(buf[:n]), nil
+}
+
+func fileProblem(file string, viaShell bool, workdir string, dirs []string) string {
+	head, err := readHead(file)
+	if err != nil {
 		logrus.Debugf("Reading %s for program hints: %v", file, err)
 		return ""
 	}
-	head := string(buf[:n])
 	shebang, ok := strings.CutPrefix(head, "#!")
 	if !ok {
 		if viaShell || strings.HasPrefix(head, elf.ELFMAG) {
@@ -362,7 +370,7 @@ func fileProblem(file string, viaShell bool, workdir string, dirs []string) stri
 		return "is neither an ELF binary nor a script with a #! line, add a #! line"
 	}
 	line, _, terminated := strings.Cut(shebang, "\n")
-	if !terminated && n == len(buf) {
+	if !terminated && len(head) == headSize {
 		return ""
 	}
 	if strings.HasSuffix(line, "\r") {

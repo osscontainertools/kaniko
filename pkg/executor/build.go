@@ -719,7 +719,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 	return finalCacheKey, ci, cfg, nil
 }
 
-func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo) (_ bool, retErr error) {
+func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo, copied snapshot.PathRefs) (_ bool, retErr error) {
 	assert.Assert("executor.stagebuilder.config-nonnull", s.cf != nil, "stageBuilder (index %d) has nil config file", s.index)
 	// Unpack file system to root if we need to.
 	shouldUnpack := false
@@ -958,6 +958,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			s.cf.Author = maintainerCmd.Maintainer()
 		}
 		var layer v1.Layer
+		var extracted []string
 		if isCacheCommand {
 			logrus.Infof("Found cached layer")
 			layer, err = command.(commands.Cached).CachedLayer()
@@ -1003,7 +1004,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				}
 				logrus.Infof("Extracting cached layer to filesystem")
 				t := timing.StartCounted("Extracting cached layer")
-				extracted, whitedOut, err := util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
+				var whitedOut []string
+				extracted, whitedOut, err = util.GetFSFromLayers(config.RootDir, []v1.Layer{layer}, util.ExtractFunc(util.ExtractFile), util.IncludeWhiteout())
 				t.End()
 				if err != nil {
 					return false, fmt.Errorf("extracting fs from image: %w", err)
@@ -1017,6 +1019,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 		}
 		files = command.FilesToSnapshot()
+
+		if config.FF.LayerHints && isCopy && copyCmd.From() != "" {
+			maps.Copy(copied, snapshot.OutwardPathRefs(slices.Concat(files, extracted), copyCmd.Instruction().DestPath, s.cf.Config.WorkingDir, s.args.ReplacementEnvs(s.cf.Config.Env)))
+		}
 
 		isLastCommand := index == lastRunnableIdx
 		if !shouldTakeSnapshot(command.MetadataOnly(), isLastCommand, opts) {
@@ -1176,6 +1182,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 		if platform.OS == "linux" {
 			snapshot.ReportProgramHints(s.cf.Config, platform.Architecture)
+			snapshot.ReportBrokenPaths(copied)
 		}
 	}
 
@@ -2385,6 +2392,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	}
 
 	endPlanning()
+	copied := map[int]snapshot.PathRefs{}
 	var pushImage v1.Image
 	var pushIndex v1.ImageIndex
 	// the stage whose remote base sits at the bottom of each stage's chain of local bases
@@ -2501,7 +2509,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 		stageArgs[stage.Index] = sb.args
 		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
-		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi)
+		copied[stage.Index] = snapshot.PathRefs{}
+		if stage.BaseImageStoredLocally {
+			maps.Copy(copied[stage.Index], copied[stage.BaseImageIndex])
+		}
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index])
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
