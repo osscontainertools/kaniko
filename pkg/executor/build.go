@@ -2133,7 +2133,6 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 
 	var kanikoStages []config.KanikoStage
 	externalImages := make([][]string, len(bakeTargets))
-	pushed := map[string]bool{}
 	offset := 0
 	for i, bakeTarget := range bakeTargets {
 		t := timing.Start("Parsing Dockerfile")
@@ -2147,36 +2146,13 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			return err
 		}
 
-		// all pushes happen after the last bake target is built
-		reads := slices.Clone(external)
-		for _, s := range own {
-			if !s.BaseImageStoredLocally && s.BaseName != constants.NoBaseImage {
-				reads = append(reads, s.BaseName)
-			}
-		}
-		for _, image := range reads {
-			ref, err := name.ParseReference(image, name.WeakValidation)
-			if err == nil && pushed[ref.Name()] {
-				return fmt.Errorf("%s is pushed by an earlier target, which FF_KANIKO_BAKE_SINGLE_PASS does not support", image)
-			}
-		}
-		if !bakeTarget.NoPush {
-			for _, destination := range bakeTarget.Destinations {
-				ref, err := name.ParseReference(destination, name.WeakValidation)
-				if err != nil {
-					return err
-				}
-				pushed[ref.Name()] = true
-			}
-		}
-
 		externalImages[i] = external
 		kanikoStages = append(kanikoStages, offsetStages(own, i, offset)...)
 		offset = kanikoStages[len(kanikoStages)-1].Index + 1
 		if i < len(bakeTargets)-1 {
 			last := &kanikoStages[len(kanikoStages)-1]
 			last.Final = false
-			// nothing depends on the last stage of a bake target
+			// MakeKanikoStages sets SaveStage on every push stage and relies on Final to skip it
 			last.SaveStage = false
 		}
 	}
