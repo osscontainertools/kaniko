@@ -1,0 +1,7 @@
+# mz523: with --single-snapshot a stage handed to its only child takes no snapshot of its own.
+FROM busybox AS base
+RUN echo base > /base
+
+FROM base
+RUN test "$(cat /base)" = base && echo child > /child
+COPY --from=base /base /copied

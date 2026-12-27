@@ -1,0 +1,12 @@
+FROM debian:12.10 AS base
+  FETCH debian:12.10
+  UNPACK debian:12.10
+RUN touch base
+SAVE FILES [/base] /kaniko/deps/0
+
+FROM base
+RUN touch child
+COPY --from=base /base /copied
+PUSH [example.com/img:latest]
+  UPLOAD sha256:cf05a52c02353f0b2b6f9be0549ac916c3fb1dc8d4bacd405eac7f28562ec9f2
+  UPLOAD COPY --from=base /base /copied

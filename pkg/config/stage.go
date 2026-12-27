@@ -48,4 +48,5 @@ type KanikoStage struct {
 	BakeTarget             int
 	InheritFS              bool
 	KeepFS                 bool
+	DeferSnapshot          bool // the child snapshots the changes of this stage
 }

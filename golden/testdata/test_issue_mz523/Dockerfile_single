@@ -1,0 +1,6 @@
+FROM debian:12.10 AS base
+RUN touch base
+
+FROM base
+RUN touch child
+COPY --from=base /base /copied

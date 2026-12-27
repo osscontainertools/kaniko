@@ -439,6 +439,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_run_redo":                   {"--snapshot-mode=redo"},
 	"Dockerfile_test_scratch":                    {"--single-snapshot"},
 	"Dockerfile_test_maintainer":                 {"--single-snapshot"},
+	"Dockerfile_test_issue_mz523_single":         {"--single-snapshot"},
 	"Dockerfile_test_target":                     {"--target=second"},
 	"Dockerfile_test_issue_mz1567":               {"--target=app"},
 	"Dockerfile_test_snapshotter_ignorelist":     {"--use-new-run=true", "-v=trace"},

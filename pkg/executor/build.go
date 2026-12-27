@@ -118,6 +118,8 @@ type stageBuilder struct {
 	saveStage       config.SaveStage
 	dirtyFS         bool
 	inheritFS       bool
+	deferSnapshot   bool
+	unsnapshotted   bool
 	// zero unless the stage's layers are hinted for --reproducible
 	reproducibleSince time.Time
 }
@@ -870,6 +872,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			break
 		}
 	}
+	if s.unsnapshotted {
+		assert.Assert("executor.build.deferred-snapshot", reuseFS && lastRunnableIdx >= 0, "stage %d must snapshot the changes its base stage left on disk", s.index)
+	}
 
 	untrackedLayer := false
 	cacheGroup := &errgroup.Group{}
@@ -1127,7 +1132,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 
 		isLastCommand := index == lastRunnableIdx
-		if skipSnapshots || !shouldTakeSnapshot(command.MetadataOnly(), isLastCommand, opts) {
+		if s.deferSnapshot || skipSnapshots || !shouldTakeSnapshot(command.MetadataOnly(), isLastCommand, opts) {
 			logrus.Debugf("Build: skipping snapshot for [%v]", command.String())
 			continue
 		}
@@ -2085,7 +2090,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			}
 			printf("%s\n", command)
 			action := layerActions[s.Index][jdx]
-			snapshots := shouldTakeSnapshot(command.MetadataOnly(), jdx == len(s.Commands)-1, opts)
+			snapshots := !s.DeferSnapshot && shouldTakeSnapshot(command.MetadataOnly(), jdx == len(s.Commands)-1, opts)
 			var key v1.Hash
 			var origin *name.Repository
 			if opts.Cache && opts.CacheCopyLayers && config.FF.InferCrossStageCacheKey && config.FF.CacheLookahead {
@@ -2582,7 +2587,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		kanikoStages[i].Unpack = unpacks[kanikoStages[i].Index]
 	}
 	if config.FF.SkipInterstageCleanup && config.FF.ImageStages {
-		kanikoStages = planStageReuse(kanikoStages, opts)
+		kanikoStages = planStageReuse(kanikoStages, bakeTargets)
 	}
 
 	var sharedRemote map[string]bool
@@ -2789,6 +2794,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		sb.dirtyFS = heldStage >= 0
 		// a planned cache hit can leave a stage off the filesystem, then nothing is inherited from it
 		sb.inheritFS = stage.InheritFS && heldStage == stage.BaseImageIndex
+		sb.deferSnapshot = stage.DeferSnapshot
+		sb.unsnapshotted = i > 0 && kanikoStages[i-1].DeferSnapshot
 		logrus.Infof("Building stage '%v' [idx: '%v', base-idx: '%v']",
 			stage.BaseName, stage.Index, stage.BaseImageIndex)
 
@@ -3424,8 +3431,9 @@ func sharedRemoteImages(stages []config.KanikoStage, externalImageDigests map[st
 	return shared, nil
 }
 
-// sync with the filesystem reuse in stageBuilder.build and BuildImages
-func planStageReuse(stages []config.KanikoStage, opts *config.KanikoOptions) []config.KanikoStage {
+// sync with the filesystem reuse and snapshot taking in stageBuilder.build and BuildImages
+func planStageReuse(stages []config.KanikoStage, bakeTargets []*config.KanikoOptions) []config.KanikoStage {
+	opts := bakeTargets[0]
 	planned := slices.Clone(stages)
 	held := -1
 	// writes below an ignored volume survive cleanups and never reach the image, so a later filesystem can't be trusted
@@ -3457,6 +3465,14 @@ func planStageReuse(stages []config.KanikoStage, opts *config.KanikoOptions) []c
 		}
 		if len(children) == 1 && (!children[0].Unpack || children[0].InheritFS) {
 			planned[i].SaveStage = config.SaveStageRootFS
+			child := children[0]
+			runs := slices.ContainsFunc(child.Commands, func(c instructions.Command) bool {
+				_, ok := c.(*instructions.MaintainerCommand)
+				return !ok
+			})
+			baseOpts := bakeTargets[base.BakeTarget]
+			// with --cache a stage has to push its own layers
+			planned[i].DeferSnapshot = baseOpts.SingleSnapshot && !baseOpts.Cache && child.Index == planned[i+1].Index && !base.Push && child.InheritFS && runs
 		}
 	}
 	return planned
