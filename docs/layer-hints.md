@@ -2,13 +2,13 @@
 
 | Hint | Layer contains |
 | --- | --- |
-| `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`, or wherever a variable such as `PIP_CACHE_DIR`, `GOCACHE` or `CARGO_HOME` moves them, and generated output, such as `__pycache__`, `.pytest_cache` |
+| `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`, or wherever a variable such as `PIP_CACHE_DIR`, `GOCACHE` or `CARGO_HOME` moves them, directories the layer tags with a `CACHEDIR.TAG`, and generated output, such as `__pycache__`, `.pytest_cache` |
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
 | `SnapshotSensitiveFile` | credential files such as `~/.netrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.git-credentials` |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
-| `FinalStageTempDir` | entries remaining under `/tmp` or `/var/tmp` in the final image |
+| `SnapshotTempDir` | files under `/tmp` or `/var/tmp` |
 
 A hint names the directory and its size, or the file, and ends with a fix for how the files got into the layer:
 
@@ -20,10 +20,8 @@ HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret 
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
-HINT FinalStageTempDir: 31MB in 2 entries under /tmp remain in the final image, remove them in the command that adds them or use a separate stage
+HINT SnapshotTempDir: 31MB in 2 files under /tmp, remove it in the same RUN
 ```
-
-With `FF_KANIKO_LAYER_HINTS_CACHE_TMP=true`, `SnapshotCacheDir` also detects directories containing a `CACHEDIR.TAG` with the standard signature, conda, NuGet, Ivy, Coursier, ccache, Bazel, `node_modules/.cache`, zypper and pacman caches. It reports files added in the current layer, including files added beneath an existing tag. `FinalStageTempDir` examines the final image, including inherited and cached layers, and ignores files deleted by later layers. This reads the image's layers and can take extra time.
 
 | Hint | Reported when |
 | --- | --- |

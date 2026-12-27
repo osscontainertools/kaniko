@@ -29,8 +29,6 @@ import (
 	"strings"
 
 	units "github.com/docker/go-units"
-	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -100,6 +98,14 @@ var (
 		SourceRun:       "set ARG PYTHONDONTWRITEBYTECODE=1",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
+	tempAdvice = advice{
+		SourceUnknown:   "remove it in the same RUN",
+		SourceContext:   "use RUN --mount=type=bind",
+		SourceStage:     "use RUN --mount=type=bind,from=<stage>",
+		SourceImage:     "use RUN --mount=type=bind,from=<image>",
+		SourceRun:       "remove it in the same RUN",
+		SourceRemoteAdd: "download it in the RUN that uses it",
+	}
 	sensitiveAdvice = advice{
 		SourceUnknown:   "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceContext:   "exclude it in .dockerignore or provide it with RUN --mount=type=secret",
@@ -147,12 +153,6 @@ var pathRules = []pathRule{
 	{hint.SnapshotCacheDir, "/.cache/composer/", false, cacheAdvice},
 	{hint.SnapshotCacheDir, "/__pycache__/", false, pycacheAdvice},
 	{hint.SnapshotCacheDir, "/.pytest_cache/", false, buildOutputAdvice},
-	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
-	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice},
-	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
-}
-
-var extraCacheRules = []pathRule{
 	{hint.SnapshotCacheDir, "/opt/conda/pkgs/", true, cacheAdvice},
 	{hint.SnapshotCacheDir, "/.nuget/packages/", false, cacheAdvice},
 	{hint.SnapshotCacheDir, "/.ivy2/cache/", false, cacheAdvice},
@@ -162,6 +162,11 @@ var extraCacheRules = []pathRule{
 	{hint.SnapshotCacheDir, "/node_modules/.cache/", false, cacheAdvice},
 	{hint.SnapshotCacheDir, "/var/cache/zypp/", true, cacheAdvice},
 	{hint.SnapshotCacheDir, "/var/cache/pacman/pkg/", true, cacheAdvice},
+	{hint.SnapshotTempDir, "/tmp/", true, tempAdvice},
+	{hint.SnapshotTempDir, "/var/tmp/", true, tempAdvice},
+	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
+	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice},
+	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
 }
 
 // The variables move a tool's cache, sub is the cache inside the directory they name.
@@ -214,7 +219,7 @@ func cacheEnvRules(env []string, workdir string) []pathRule {
 			dir = target
 		}
 		r := pathRule{hint.SnapshotCacheDir, dir + "/", true, cacheAdvice}
-		known := func(d pathRule) bool { return matchDir(r.dir, &d) != "" }
+		known := func(d pathRule) bool { return d.rule == r.rule && matchDir(r.dir, &d) != "" }
 		if dir == "/" || slices.ContainsFunc(pathRules, known) || slices.ContainsFunc(rules, known) {
 			continue
 		}
@@ -224,6 +229,45 @@ func cacheEnvRules(env []string, workdir string) []pathRule {
 		rules = append(rules, r)
 	}
 	return rules
+}
+
+const cacheTagSignature = "Signature: 8a477f597d28d172789f06886806bc55"
+
+func cacheTagRules(files []string, rules []pathRule) []pathRule {
+	for _, file := range files {
+		if filepath.Base(file) == "CACHEDIR.TAG" {
+			covered := func(d pathRule) bool { return d.rule == hint.SnapshotCacheDir && matchDir(file, &d) != "" }
+			dir := filepath.Dir(file)
+			if dir != "/" && !slices.ContainsFunc(rules, covered) && isCacheTag(file) {
+				rules = append(rules, pathRule{hint.SnapshotCacheDir, dir + "/", true, cacheAdvice})
+			}
+		}
+	}
+	return rules
+}
+
+func isCacheTag(path string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		logrus.Debugf("Checking %s for hints: %v", path, err)
+		return false
+	}
+	if !fi.Mode().IsRegular() || fi.Size() < int64(len(cacheTagSignature)) {
+		return false
+	}
+	f, err := util.FSys.Open(path)
+	if err != nil {
+		logrus.Debugf("Checking %s for hints: %v", path, err)
+		return false
+	}
+	defer f.Close()
+	signature := make([]byte, len(cacheTagSignature))
+	_, err = io.ReadFull(f, signature)
+	if err != nil {
+		logrus.Debugf("Checking %s for hints: %v", path, err)
+		return false
+	}
+	return string(signature) == cacheTagSignature
 }
 
 var sensitivePaths = []string{
@@ -259,44 +303,20 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 	case SourceRemoteAdd:
 		origin = "added from a remote URL, "
 	}
-	rules := append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...)
-	if config.FF.LayerHintsCacheTmp {
-		rules = append(rules, extraCacheRules...)
-	}
+	rules := cacheTagRules(files, append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...))
 	usage := make([]ruleUsage, len(rules))
-	tagged := map[string]string{}
-	tagUsage := map[string]*ruleUsage{}
 	for _, file := range files {
-		cacheMatched := false
 		for i := range rules {
 			r := &rules[i]
 			dir := matchDir(file, r)
 			if dir != "" {
 				fi, err := os.Lstat(file)
 				if err == nil && fi.Mode().IsRegular() {
-					if r.rule == hint.SnapshotCacheDir {
-						cacheMatched = true
-					}
 					u := &usage[i]
 					if u.dirs == nil {
 						u.dirs = map[string]bool{}
 					}
 					u.dirs[dir] = true
-					u.bytes += fi.Size()
-					u.files++
-				}
-			}
-		}
-		if config.FF.LayerHintsCacheTmp && !cacheMatched {
-			fi, err := os.Lstat(file)
-			if err == nil && fi.Mode().IsRegular() {
-				dir := taggedCacheDir(filepath.Dir(file), tagged)
-				if dir != "" {
-					u := tagUsage[dir]
-					if u == nil {
-						u = &ruleUsage{}
-						tagUsage[dir] = u
-					}
 					u.bytes += fi.Size()
 					u.files++
 				}
@@ -328,89 +348,6 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 				where = fmt.Sprintf("%d %s directories in %s", len(dirs), strings.Trim(r.dir, "/"), common)
 			}
 			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
-		}
-	}
-	for _, dir := range slices.Sorted(maps.Keys(tagUsage)) {
-		u := tagUsage[dir]
-		if u.bytes > 0 {
-			hint.Report(hint.SnapshotCacheDir, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, dir, origin, cacheAdvice[source])
-		}
-	}
-}
-
-const cacheTagSignature = "Signature: 8a477f597d28d172789f06886806bc55"
-
-func taggedCacheDir(dir string, checked map[string]string) string {
-	var pending []string
-	match := ""
-	for {
-		if found, ok := checked[dir]; ok {
-			match = found
-			break
-		}
-		pending = append(pending, dir)
-		tag := filepath.Join(dir, "CACHEDIR.TAG")
-		fi, err := os.Lstat(tag)
-		if err == nil && fi.Mode().IsRegular() {
-			f, err := os.Open(tag)
-			if err != nil {
-				logrus.Debugf("Reading cache tag %s: %v", tag, err)
-			} else {
-				var signature [len(cacheTagSignature)]byte
-				_, err = io.ReadFull(f, signature[:])
-				if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-					logrus.Debugf("Reading cache tag %s: %v", tag, err)
-				}
-				closeErr := f.Close()
-				if closeErr != nil {
-					logrus.Debugf("Closing cache tag %s: %v", tag, closeErr)
-				}
-				if err == nil && string(signature[:]) == cacheTagSignature {
-					match = dir
-					break
-				}
-			}
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			logrus.Debugf("Checking cache tag %s: %v", tag, err)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			break
-		}
-		dir = parent
-	}
-	for _, dir := range pending {
-		checked[dir] = match
-	}
-	return match
-}
-
-func ReportFinalTempDirs(image v1.Image) {
-	reader := mutate.Extract(image)
-	defer reader.Close()
-	tr := tar.NewReader(reader)
-	dirs := []string{"/tmp", "/var/tmp"}
-	usage := make([]ruleUsage, len(dirs))
-	for {
-		hdr, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			logrus.Warnf("Checking final image temporary directories: %v", err)
-			return
-		}
-		name := "/" + strings.TrimPrefix(filepath.Clean(hdr.Name), "/")
-		for i, dir := range dirs {
-			if strings.HasPrefix(name, dir+"/") {
-				usage[i].files++
-				usage[i].bytes += hdr.Size
-			}
-		}
-	}
-	for i, u := range usage {
-		if u.files > 0 {
-			hint.Report(hint.FinalStageTempDir, "%s in %d entries under %s remain in the final image, remove them in the command that adds them or use a separate stage", units.HumanSize(float64(u.bytes)), u.files, dirs[i])
 		}
 	}
 }

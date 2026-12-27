@@ -1,6 +1,3 @@
-FROM debian:13.7 AS build
-RUN echo intermediate > /tmp/intermediate
-
 FROM debian:13.7
 RUN mkdir -p /opt/conda/pkgs /root/.nuget/packages /root/.ivy2/cache \
         /root/.cache/coursier /root/.ccache /root/.cache/bazel \
@@ -19,8 +16,5 @@ RUN mkdir -p /opt/conda/pkgs /root/.nuget/packages /root/.ivy2/cache \
     && ln -s /custom/tagged/CACHEDIR.TAG /custom/link/CACHEDIR.TAG \
     && echo cache > /custom/link/index \
     && echo cache > /custom/not-a-cache/index \
-    && echo removed > /tmp/removed
-RUN rm /tmp/removed \
-    && echo cache > /custom/tagged/later \
     && printf tmp > /tmp/final \
     && printf temp > /var/tmp/final
