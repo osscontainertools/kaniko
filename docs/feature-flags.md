@@ -13,6 +13,7 @@ FF_KANIKO_ADD_RESOLVE_ONCE=true
 FF_KANIKO_ALIGN_HISTORY=true
 FF_KANIKO_ARG_LITERAL_NAME=true
 FF_KANIKO_BAKE_DEFAULT_LAST_STAGE=true
+FF_KANIKO_BAKE_RESET_VOLUMES=true
 FF_KANIKO_CACHE_ADD_SOURCES=true
 FF_KANIKO_CACHE_COPY_FROM=true
 FF_KANIKO_CACHE_IMAGE_INDEX=true
@@ -142,6 +143,13 @@ Becomes default in `v1.30.0`.
 
 A bakefile target without `target` builds the stage named after the block, and fails if there is none.
 Set this flag to `true` to build the last stage instead.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_BAKE_RESET_VOLUMES`
+
+With several bakefile targets, files in a `VOLUME` of one target can remain on disk for the next one.
+Set this flag to `true` to delete them between targets.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
