@@ -1,6 +1,5 @@
 # mz523: the filesystem of a stage is kept for a stage built FROM it.
-# Two stages build FROM the same base here.
-# The second one must not see what the first one wrote.
+# A second stage FROM the same base must not see what the first one wrote.
 FROM busybox AS base
 RUN echo base > /base
 

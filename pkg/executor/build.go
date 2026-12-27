@@ -2707,9 +2707,6 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		)
 		endStage = closeStage
 
-		// a planned cache hit can leave a stage off the filesystem, then nothing is inherited from it
-		inheritFS := stage.InheritFS && heldStage == stage.BaseImageIndex
-
 		baseImage, err := retrieveBaseImage(stage, opts, sharedRemote[stage.BaseImageDigest])
 		if err != nil {
 			return fmt.Errorf("failed to get baseImage: %w", err)
@@ -2759,7 +2756,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		}
 		sb.layerActions = layerActions[stage.Index]
 		sb.dirtyFS = heldStage >= 0
-		sb.inheritFS = inheritFS
+		// a planned cache hit can leave a stage off the filesystem, then nothing is inherited from it
+		sb.inheritFS = stage.InheritFS && heldStage == stage.BaseImageIndex
 		logrus.Infof("Building stage '%v' [idx: '%v', base-idx: '%v']",
 			stage.BaseName, stage.Index, stage.BaseImageIndex)
 
@@ -3383,21 +3381,16 @@ func sharedRemoteImages(stages []config.KanikoStage, externalImageDigests map[st
 	return shared, nil
 }
 
-func declaresVolume(stage config.KanikoStage) bool {
-	return slices.ContainsFunc(stage.Commands, func(c instructions.Command) bool {
-		_, ok := c.(*instructions.VolumeCommand)
-		return ok
-	})
-}
-
 // sync with the filesystem reuse in stageBuilder.build and BuildImages
 func planStageReuse(stages []config.KanikoStage, opts *config.KanikoOptions) []config.KanikoStage {
 	planned := slices.Clone(stages)
 	held := -1
 	for i, s := range planned {
 		if !s.Unpack && !(s.Index == 0 && opts.InitialFSUnpacked) {
-			// VOLUME changes what a later cleanup keeps, so the held filesystem has to go before it runs
-			if declaresVolume(s) {
+			if slices.ContainsFunc(s.Commands, func(c instructions.Command) bool {
+				_, ok := c.(*instructions.VolumeCommand)
+				return ok
+			}) {
 				held = -1
 			}
 			continue
