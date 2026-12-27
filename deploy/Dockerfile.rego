@@ -69,4 +69,12 @@ deny_msg contains msg if {
   msg := sprintf("download %s must include a checksum (--checksum=sha256:...)", [input.http.url])
 }
 
+deny_msg contains msg if {
+  not allow
+  input.image
+  input.image.ref != "scratch"
+  not input.image.hasProvenance
+  msg := sprintf("image %s must have a provenance attestation", [input.image.ref])
+}
+
 decision := {"allow": allow, "deny_msg": deny_msg}
