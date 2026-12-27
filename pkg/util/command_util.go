@@ -520,6 +520,10 @@ func getGID(groupStr string) (uint32, error) {
 func getGIDFromName(groupStr string) (uint32, error) {
 	group, err := user.LookupGroup(groupStr)
 	if err != nil {
+		// BuildKit resolves root even on a base without /etc/group, such as scratch
+		if groupStr == "root" {
+			return 0, nil
+		}
 		// unknown group error could relate to a non existing group
 		_, ok := errors.AsType[user.UnknownGroupError](err)
 		if ok {
