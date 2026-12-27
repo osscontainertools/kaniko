@@ -2199,8 +2199,33 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		}
 	}
 	stageNames := map[int]string{}
+	targetOf := map[int]int{}
 	for _, s := range kanikoStages {
 		stageNames[s.Index] = s.Name
+		targetOf[s.Index] = s.BakeTarget
+
+		var froms []string
+		if s.BaseImageStoredLocally {
+			froms = append(froms, strconv.Itoa(s.BaseImageIndex))
+		}
+		for _, cmd := range s.Commands {
+			switch c := cmd.(type) {
+			case *instructions.CopyCommand:
+				froms = append(froms, c.From)
+			case *instructions.RunCommand:
+				for _, m := range dockerfile.CrossStageMounts(c) {
+					froms = append(froms, m.From)
+				}
+			}
+		}
+		for _, from := range froms {
+			index, err := strconv.Atoi(from)
+			if err != nil {
+				continue
+			}
+			target, ok := targetOf[index]
+			assert.Assert("executor.build.ref-same-target", ok && target == s.BakeTarget, "stage %d of bake target %d refers to stage %d, which is not one of its own", s.Index, s.BakeTarget, index)
+		}
 	}
 
 	fileContexts := make([]util.FileContext, len(bakeTargets))
