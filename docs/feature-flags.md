@@ -161,7 +161,7 @@ Becomes default in `v1.30.0`.
 `kaniko bake` builds its targets one after the other and pushes each image before building the next.
 Set this flag to `true` to build all targets in one pass and push the images once all of them are built.
 This applies when all targets share one build context and either all or none use the layer cache.
-A target then cannot use an image that an earlier target of the same run pushes, and the build fails with an error.
+A target that uses an image an earlier target of the same run pushes gets what the registry held before that push.
 Defaults to `false`.
 
 ## Flag `FF_KANIKO_CACHE_ADD_SOURCES`
