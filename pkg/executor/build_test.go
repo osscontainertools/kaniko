@@ -41,6 +41,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/commands"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/dockerfile"
+	"github.com/osscontainertools/kaniko/pkg/snapshot"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/testutil"
 	"go.opentelemetry.io/otel/trace"
@@ -1604,7 +1605,7 @@ RUN foobar
 			if err != nil {
 				t.Errorf("failed to optimize instructions: %v", err)
 			}
-			_, err = sb.build(*compositeKey, tc.opts, util.FileContext{}, snap, tc.crossStageDeps, nil, map[int]string{}, nil, lc, ci)
+			_, err = sb.build(*compositeKey, tc.opts, util.FileContext{}, snap, tc.crossStageDeps, nil, map[int]string{}, nil, lc, ci, snapshot.PathRefs{})
 			if err != nil {
 				t.Errorf("Expected error to be nil but was %v", err)
 			}

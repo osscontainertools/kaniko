@@ -1,0 +1,8 @@
+# mz1804: programs the image runs whose ELF loader is missing are reported
+FROM debian:13.7 AS glibc
+
+FROM alpine:3.23
+COPY --from=glibc /bin/echo /usr/local/bin/missing
+COPY --from=glibc /bin/echo /usr/local/bin/also-missing
+COPY --from=glibc /bin/echo /app/server
+ENTRYPOINT ["/app/server"]

@@ -34,6 +34,7 @@ type FeatureFlags struct {
 	AddUnpack                      bool
 	AlignHistory                   bool
 	ArgLiteralName                 bool
+	BakeDefaultLastStage           bool
 	CacheAddSources                bool
 	CacheCopyFrom                  bool
 	CacheHashBlake3                bool
@@ -183,6 +184,7 @@ func InitFeatureFlags() {
 		AddUnpack:                      featureFlag("FF_KANIKO_ADD_UNPACK", true),
 		AlignHistory:                   featureFlag("FF_KANIKO_ALIGN_HISTORY", false),
 		ArgLiteralName:                 featureFlag("FF_KANIKO_ARG_LITERAL_NAME", false),
+		BakeDefaultLastStage:           featureFlag("FF_KANIKO_BAKE_DEFAULT_LAST_STAGE", false),
 		CacheAddSources:                featureFlag("FF_KANIKO_CACHE_ADD_SOURCES", false),
 		CacheCopyFrom:                  featureFlag("FF_KANIKO_CACHE_COPY_FROM", false),
 		CacheHashBlake3:                featureFlag("FF_KANIKO_CACHE_HASH_BLAKE3", true),

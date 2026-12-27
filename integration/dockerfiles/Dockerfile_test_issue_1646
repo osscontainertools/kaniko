@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+
+# 1646: the base has layers but no history entries. With --cache the lookahead precompute
+# must align the base like the build does, or its cache key differs from the built one.
+FROM ${IMAGE_REPO}test-issue-mz1469-base:latest
+RUN echo aligned > /aligned

@@ -36,11 +36,16 @@ const (
 	SnapshotRemovedLater    Rule = "SnapshotRemovedLater"
 	SnapshotMetadataRewrite Rule = "SnapshotMetadataRewrite"
 	SnapshotTempDir         Rule = "SnapshotTempDir"
+	ForeignArch             Rule = "ForeignArch"
+	ElfLoaderMissing        Rule = "ElfLoaderMissing"
+	EntrypointNotRunnable   Rule = "EntrypointNotRunnable"
 	RunApkCacheMount        Rule = "RunApkCacheMount"
 	WorkdirIgnored          Rule = "WorkdirIgnored"
 	EnvSecret               Rule = "EnvSecret"
 	EnvBuildOnly            Rule = "EnvBuildOnly"
 	ArgSecret               Rule = "ArgSecret"
+	DanglingSymlink         Rule = "DanglingSymlink"
+	BrokenShebang           Rule = "BrokenShebang"
 )
 
 var ignoredHints map[Rule]struct{}
