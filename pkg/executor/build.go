@@ -49,6 +49,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/moby/buildkit/frontend/dockerfile/command"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
+	"github.com/moby/sys/user"
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/assert"
@@ -113,7 +114,6 @@ type stageBuilder struct {
 	layerActions    map[int]layerAction
 	push            bool
 	saveStage       bool
-	accountHints    bool
 }
 
 type layerAction int
@@ -1097,8 +1097,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			reread := false
 			switch {
 			case !config.FF.SkipUnreadLayerCache:
-				reread = true
-			case s.accountHints:
 				reread = true
 			case s.saveStage && !s.final:
 				reread = true
@@ -2477,13 +2475,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 
 		// Apply optimizations to the instructions.
 		precomputedKey := stageFinalCacheKeys[stage.Index]
-		finalCacheKey, buildCi, plannedConfig, err := sb.optimize(compositeKey, sb.cf.Config, sb.args.Clone(), opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, true)
+		finalCacheKey, buildCi, _, err := sb.optimize(compositeKey, sb.cf.Config, sb.args.Clone(), opts, fileContext, layerCache, stageFinalCacheKeys, externalImageDigests, true)
 		if err != nil {
 			return nil, fmt.Errorf("failed to optimize instructions: %w", err)
-		}
-		if config.FF.LayerHints && stage.Push {
-			user, group := namedAccounts(plannedConfig.User)
-			sb.accountHints = user != "" || group != ""
 		}
 		if opts.Cache && precomputedKey != "" {
 			assert.Assert("executor.build.cache-lookahead", precomputedKey == finalCacheKey, "precomputed finalCacheKey %q != built finalCacheKey %q for stage %d", precomputedKey, finalCacheKey, stage.Index)
@@ -2561,12 +2555,23 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		logrus.Debugf("Mapping stage idx %v to cachekey %v", stage.Index, finalCacheKey)
 
 		if stage.Push {
-			if config.FF.LayerHints {
-				user, group := namedAccounts(sb.cf.Config.User)
-				if user != "" || group != "" {
-					err := reportAccountHints(sourceImage, user, group)
-					if err != nil {
-						logrus.Warnf("Unable to check image user and group: %v", err)
+			// Only an unpacked stage has its account files on disk, and a mounted one is not the image's.
+			if config.FF.LayerHints && needsRootFS {
+				userName, groupName, _ := strings.Cut(sb.cf.Config.User, ":")
+				passwdPath := filepath.Join(config.RootDir, "etc/passwd")
+				_, err = strconv.Atoi(userName)
+				if userName != "" && errors.Is(err, strconv.ErrSyntax) && !util.CheckIgnoreList(passwdPath) {
+					users, lookupErr := user.ParsePasswdFileFilter(passwdPath, func(u user.User) bool { return u.Name == userName })
+					if len(users) == 0 && (lookupErr == nil || os.IsNotExist(lookupErr)) {
+						hint.Report(hint.UserUnknown, "user %q is not in the final /etc/passwd, create it in the image or use a numeric UID", userName)
+					}
+				}
+				groupPath := filepath.Join(config.RootDir, "etc/group")
+				_, err = strconv.Atoi(groupName)
+				if groupName != "" && errors.Is(err, strconv.ErrSyntax) && !util.CheckIgnoreList(groupPath) {
+					groups, lookupErr := user.ParseGroupFileFilter(groupPath, func(g user.Group) bool { return g.Name == groupName })
+					if len(groups) == 0 && (lookupErr == nil || os.IsNotExist(lookupErr)) {
+						hint.Report(hint.GroupUnknown, "group %q is not in the final /etc/group, create it in the image or use a numeric GID", groupName)
 					}
 				}
 			}

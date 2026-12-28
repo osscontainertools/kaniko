@@ -65,15 +65,8 @@ func init() {
 	}
 }
 
-func Enabled(rule Rule) bool {
-	if _, ignored := ignoredHints[rule]; ignored {
-		return false
-	}
-	return true
-}
-
 func Report(rule Rule, format string, args ...any) {
-	if !Enabled(rule) {
+	if _, ignored := ignoredHints[rule]; ignored {
 		return
 	}
 	msg := fmt.Sprintf(format, args...)
