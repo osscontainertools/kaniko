@@ -17,12 +17,19 @@ allow if {
   input.image.ref == "docker.io/docker/buildkit-syft-scanner:stable-1"
 }
 
-# Require base images from Docker Hub, pinned by digest, with provenance
+# Require base images from Docker Hub, pinned by digest, with SLSA provenance
 allow if {
   input.image
   input.image.host == "docker.io"
   input.image.isCanonical
-  input.image.hasProvenance
+  input.image.provenance.predicateType
+}
+
+# The official busybox image only ships an SBOM attestation
+allow if {
+  input.image
+  input.image.fullRepo == "docker.io/library/busybox"
+  input.image.isCanonical
 }
 
 # Allow remote downloads only over HTTPS, from trusted hosts, with a checksum
@@ -74,7 +81,7 @@ deny_msg contains msg if {
   not allow
   input.image
   input.image.ref != "scratch"
-  not input.image.hasProvenance
+  not input.image.provenance.predicateType
   msg := sprintf("image %s must have a provenance attestation", [input.image.ref])
 }
 

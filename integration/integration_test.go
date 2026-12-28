@@ -324,7 +324,8 @@ func buildRequiredImages() error {
 	}
 
 	fmt.Println("Building images")
-	cmd := exec.Command("docker", "buildx", "bake", "--allow=fs.read=..", "-f", "docker-bake.hcl")
+	// Parallel provenance lookups for the base image policy fail with "commit failed: blob exists".
+	cmd := exec.Command("docker", "buildx", "bake", "--allow=fs.read=..", "--policy=disabled=true", "-f", "docker-bake.hcl")
 	cmd.Env = append(os.Environ(), "IMAGE_REPO="+config.imageRepo, "COVER="+cover)
 	out, err := RunCommandWithoutTest(cmd)
 	if err != nil {
