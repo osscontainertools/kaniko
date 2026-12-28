@@ -2,7 +2,7 @@
 
 kaniko loads its trusted root certificates once at process startup using Go's `crypto/x509` system cert pool. The official images ship a default CA bundle at `/kaniko/ssl/certs/ca-certificates.crt` and set `SSL_CERT_DIR=/kaniko/ssl/certs`.
 
-You can add or replace trusted root CAs for each new kaniko run with volume mounts and environment variables, without rebuilding the kaniko image. Because the system cert pool is built once at startup, changes to a mounted certificate file or directory do not affect an already-running kaniko process.
+You can add or replace trusted root CAs for each new kaniko run with volume mounts and environment variables, without rebuilding the kaniko image. Because the system cert pool is built once at startup, changing these root certificates does not affect an already-running kaniko process.
 
 ## Adding root certificates
 
@@ -140,7 +140,8 @@ For registries requiring mutual TLS (mTLS), pass a client certificate and key wi
 
 ## Rotating or revoking root certificates
 
-Because kaniko reads the certificate store once at startup, any change to a mounted certificate file, directory or Kubernetes `ConfigMap` takes effect only when a new kaniko process starts.
+A running kaniko process does not reliably pick up certificate changes.
+Start a new run after changing any certificate file, directory or Kubernetes `ConfigMap`.
 
 ### Rotating a CA
 
@@ -152,6 +153,8 @@ Because kaniko reads the certificate store once at startup, any change to a moun
 
 - If the compromised CA is one you added, remove it from the mounted file, directory or `ConfigMap`, cancel any in-flight kaniko runs that loaded it, and start a new run.
 - If the compromised CA is in the image's bundled `/kaniko/ssl/certs/ca-certificates.crt`, adding files or using `--registry-certificate` cannot remove it, since both only append to the system cert pool. Switch to [Replacing root certificates](#replacing-root-certificates) with a curated CA bundle that omits the compromised CA (on the `alpine` image, set both `SSL_CERT_FILE` and `SSL_CERT_DIR` so `/etc/ssl/certs/ca-certificates.crt` is also excluded), cancel any in-flight runs, and start a new run.
+- Also remove the compromised CA from every file passed with `--registry-certificate`, since these are trusted on top of the root certificates.
+  If a file has no certificate left, supply a replacement or drop the flag, otherwise the build fails.
 
 ## Scope and isolation
 
