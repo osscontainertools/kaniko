@@ -56,11 +56,17 @@ func (l *LayeredMap) Snapshot(tar string) {
 	l.tars = append(l.tars, tar)
 }
 
-// RemovedLater groups the files the current layer deletes by the tarball of the layer that added them.
+// RemovedLater groups the files the current layer deletes by the tarball of the layer that added them,
+// and puts deletions from before the stage under "".
 func (l *LayeredMap) RemovedLater() map[string][]string {
 	assert.Assert("layeredmap.removedlater-after-snapshot", len(l.deletes) > 0, "LayeredMap.RemovedLater called before Snapshot()")
 	current := len(l.deletes) - 1
-	return l.addedBy(maps.Clone(l.deletes[current]), current)
+	open := maps.Clone(l.deletes[current])
+	added := l.addedBy(open, current)
+	for f := range open {
+		added[""] = append(added[""], f)
+	}
+	return added
 }
 
 // Consumes open.
