@@ -1,0 +1,15 @@
+FROM registry.example.com/base AS a
+  STREAM registry.example.com/base
+RUN echo shared > /shared
+  CACHE MISS: 9933925db34d2ca2c355e483f96572093051d4b0e3ce1bd9a4809991cefbdd2d
+  UPLOAD example.com/cache:9933925db34d2ca2c355e483f96572093051d4b0e3ce1bd9a4809991cefbdd2d
+  STORE /kaniko/layers/9933925db34d2ca2c355e483f96572093051d4b0e3ce1bd9a4809991cefbdd2d
+PUSH [registry.example.com/a:latest registry.example.com/b:latest]
+  MOUNT sha256:b83f361fc79e041804fea636a4cb2ff7c7ceb15c5d42c17b5ebbc04e646030ef FROM registry.example.com/base
+  UPLOAD RUN echo shared > /shared
+CLEAN
+
+FROM registry.example.com/base AS b
+  STREAM registry.example.com/base
+RUN echo shared > /shared
+  LOAD /kaniko/layers/9933925db34d2ca2c355e483f96572093051d4b0e3ce1bd9a4809991cefbdd2d
