@@ -1894,7 +1894,6 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 		}
 	}
 	for _, s := range stages {
-		needsRootFS := len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0 || (s.Index == 0 && opts.InitialFSUnpacked)
 		resetFlag := ""
 		if len(s.Reset) > 0 {
 			resetFlag = "--reset=" + strings.Join(s.Reset, ",") + " "
@@ -1979,10 +1978,6 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			}
 			printf("%s\n", command)
 			action := layerActions[s.Index][jdx]
-			cached := opts.Cache && config.FF.CacheLookahead && cacheInfo[s.Index].cacheHits[jdx]
-			if !cached && action != layerLoad && command.RequiresUnpackedFS() {
-				needsRootFS = true
-			}
 			snapshots := shouldTakeSnapshot(command.MetadataOnly(), jdx == len(s.Commands)-1, opts)
 			var key v1.Hash
 			var origin *name.Repository
@@ -2094,7 +2089,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 		if len(filesToSave) > 0 {
 			printf("SAVE FILES %v %s%d\n", filesToSave, config.KanikoInterStageDepsDir, s.Index)
 		}
-		if !config.FF.ImageStages || needsRootFS {
+		if !config.FF.ImageStages || s.Unpack || (s.Index == 0 && opts.InitialFSUnpacked) {
 			printf("CLEAN\n")
 		}
 		printf("\n")
@@ -2346,14 +2341,17 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 		}
 	}
 
+	unpacks, err := needsUnpack(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, layerActions, opts, fileContext)
+	if err != nil {
+		return err
+	}
+	for i := range kanikoStages {
+		kanikoStages[i].Unpack = unpacks[kanikoStages[i].Index]
+	}
+
 	var sharedRemote map[string]bool
-	var plannedUnpack map[int]bool
 	if config.FF.SharedBaseCache {
-		plannedUnpack, err = needsUnpack(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, layerActions, opts, fileContext)
-		if err != nil {
-			return err
-		}
-		sharedRemote, err = sharedRemoteImages(kanikoStages, plannedUnpack, fetchedImageDigests, opts)
+		sharedRemote, err = sharedRemoteImages(kanikoStages, fetchedImageDigests, opts)
 		if err != nil {
 			return err
 		}
@@ -2520,9 +2518,8 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 		if config.FF.LayerHints && opts.Reproducible && inImage[stage.Index] {
 			sb.reproducibleSince = started
 		}
-		planned, ok := plannedUnpack[stage.Index]
-		if ok {
-			sb.plannedUnpack = &planned
+		if config.FF.SharedBaseCache {
+			sb.plannedUnpack = &stage.Unpack
 		}
 		sb.layerActions = layerActions[stage.Index]
 		logrus.Infof("Building stage '%v' [idx: '%v', base-idx: '%v']",
@@ -3096,7 +3093,7 @@ func loadSharedBase(digest string) (v1.Image, error) {
 
 // sharedRemoteImages returns the digests of remote images that are read more than once,
 // by several unpacking stages, by a COPY --from, or by a re-read on push or save.
-func sharedRemoteImages(stages []config.KanikoStage, plannedUnpack map[int]bool, externalImageDigests map[string]string, opts *config.KanikoOptions) (map[string]bool, error) {
+func sharedRemoteImages(stages []config.KanikoStage, externalImageDigests map[string]string, opts *config.KanikoOptions) (map[string]bool, error) {
 	shared := map[string]bool{}
 	reads := map[string]int{}
 	retried := config.FF.VerifyLayerDigest && opts.ImageFSExtractRetry > 0
@@ -3104,7 +3101,7 @@ func sharedRemoteImages(stages []config.KanikoStage, plannedUnpack map[int]bool,
 		if s.BaseImageDigest == "" {
 			continue
 		}
-		if plannedUnpack[s.Index] {
+		if s.Unpack {
 			reads[s.BaseImageDigest]++
 			// a streamed layer is verified only after its files are written, so a retried extraction
 			// must read the base from the store, where layers are verified before they are kept
