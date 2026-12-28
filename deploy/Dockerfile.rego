@@ -17,11 +17,12 @@ allow if {
   input.image.ref == "docker.io/docker/buildkit-syft-scanner:stable-1"
 }
 
-# Require base images from Docker Hub, pinned by digest
+# Require base images from Docker Hub, pinned by digest, with provenance
 allow if {
   input.image
   input.image.host == "docker.io"
   input.image.isCanonical
+  input.image.hasProvenance
 }
 
 # Allow remote downloads only over HTTPS, from trusted hosts, with a checksum
