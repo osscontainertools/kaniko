@@ -958,7 +958,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 
 		runText := ""
-		// a single snapshot caches no RUN on its own, so no index can go stale
+		// a single snapshot puts an earlier RUN's refresh in the same layer as this install
 		if config.FF.LayerHints && !opts.SingleSnapshot {
 			runText = commands.RunText(command)
 		}
