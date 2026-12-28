@@ -922,9 +922,9 @@ var outputChecks = map[string]func(string, []byte) error{
 	},
 	"Dockerfile_test_run_package_update_separate_hint": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT RunPackageUpdateSeparate: apt packages are installed with the package index from line 4, which goes stale with --cache, run apt-get update in the same RUN",
-			"HINT RunPackageUpdateSeparate: apk packages are installed with the package index from line 4, which goes stale with --cache, use apk add --no-cache",
-			"HINT RunPackageUpdateSeparate: pacman packages are installed with the package index from line 4, which goes stale with --cache, run pacman -Sy in the same RUN",
+			"HINT RunPackageUpdateSeparate: apt packages are installed with a package index that this RUN did not refresh, which goes stale with --cache, run apt-get update in the same RUN",
+			"HINT RunPackageUpdateSeparate: apk packages are installed with a package index that this RUN did not refresh, which goes stale with --cache, use apk add --no-cache",
+			"HINT RunPackageUpdateSeparate: pacman packages are installed with a package index that this RUN did not refresh, which goes stale with --cache, run pacman -Sy in the same RUN",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)

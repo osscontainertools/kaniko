@@ -111,7 +111,6 @@ type stageBuilder struct {
 	stageNames      map[int]string
 	plannedUnpack   *bool
 	layerActions    map[int]layerAction
-	pkgIndexes      snapshot.PkgIndexes
 	push            bool
 	saveStage       bool
 	// zero unless the stage's layers are hinted for --reproducible
@@ -958,6 +957,16 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			cmdTimer.SetAttributes(attrs...)
 		}
 
+		runText := ""
+		// a single snapshot caches no RUN on its own, so no index can go stale
+		if config.FF.LayerHints && !opts.SingleSnapshot {
+			runText = commands.RunText(command)
+		}
+		pkgRefreshTimes := snapshot.PkgRefreshTimes{}
+		if runText != "" {
+			pkgRefreshTimes = snapshot.StatPkgRefreshDirs()
+		}
+
 		execTimer := timing.Start("Execute")
 		switch command.(type) {
 		case *commands.RunCommand, *commands.RunMarkerCommand:
@@ -1034,15 +1043,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 		files = command.FilesToSnapshot()
 
-		runText := ""
-		// a single snapshot caches no RUN on its own, so no index can go stale
-		if config.FF.LayerHints && !opts.SingleSnapshot {
-			runText = commands.RunText(command)
-		}
-		if runText != "" && isCacheCommand {
-			s.pkgIndexes = snapshot.ReportStalePkgIndex(extracted, runText, s.lines[index], s.pkgIndexes)
-		}
-
 		if config.FF.LayerHints && isCopy && copyCmd.From() != "" {
 			maps.Copy(copied, snapshot.OutwardPathRefs(slices.Concat(files, extracted), copyCmd.Instruction().DestPath, s.cf.Config.WorkingDir, s.args.ReplacementEnvs(s.cf.Config.Env)))
 		}
@@ -1090,7 +1090,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from, s.args.ReplacementEnvs(s.cf.Config.Env), s.cf.Config.WorkingDir)
 			if runText != "" {
-				s.pkgIndexes = snapshot.ReportStalePkgIndex(added, runText, s.lines[index], s.pkgIndexes)
+				snapshot.ReportStalePkgIndex(added, runText, pkgRefreshTimes)
 			}
 			if !s.reproducibleSince.IsZero() && source == snapshot.SourceRun {
 				snapshot.ReportNonReproducible(added, s.reproducibleSince)
@@ -2448,7 +2448,6 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 			inImage[stage.BaseImageIndex] = true
 		}
 	}
-	pkgIndexes := make([]snapshot.PkgIndexes, lastStage.Index+1)
 	for _, stage := range kanikoStages {
 		remoteBase[stage.Index] = stage
 		if stage.BaseImageStoredLocally {
@@ -2566,13 +2565,11 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		copied[stage.Index] = snapshot.PathRefs{}
 		if stage.BaseImageStoredLocally {
 			maps.Copy(copied[stage.Index], copied[stage.BaseImageIndex])
-			sb.pkgIndexes = pkgIndexes[stage.BaseImageIndex]
 		}
 		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index])
 		if err != nil {
 			return nil, fmt.Errorf("error building stage: %w", err)
 		}
-		pkgIndexes[stage.Index] = sb.pkgIndexes
 
 		reviewConfig(stage, &sb.cf.Config)
 

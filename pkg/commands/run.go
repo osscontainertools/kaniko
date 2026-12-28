@@ -717,7 +717,6 @@ func MountSources(command DockerCommand) []string {
 	return sources
 }
 
-// RunText is the RUN instruction with its heredocs, empty for other commands.
 func RunText(command DockerCommand) string {
 	run, ok := command.(runInstruction)
 	if !ok || run.instruction() == nil {

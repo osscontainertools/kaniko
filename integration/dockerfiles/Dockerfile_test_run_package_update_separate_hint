@@ -1,10 +1,11 @@
 ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox AS base
-RUN mkdir -p /var/lib/apt/lists /var/lib/dpkg/info /var/cache/apk /lib/apk/db /var/lib/pacman/sync /var/lib/pacman/local
+RUN mkdir -p /var/lib/apt/lists/partial /var/lib/dpkg/info /var/cache/apk /lib/apk/db /var/lib/pacman/sync /var/lib/pacman/local
 RUN touch /var/lib/apt/lists/deb.example_Packages /var/cache/apk/APKINDEX.1234.tar.gz /var/lib/pacman/sync/core.db
-RUN echo update > /var/lib/dpkg/info/fresh.list
+RUN touch /var/lib/apt/lists/partial/refresh /var/lib/dpkg/info/fresh.list
 RUN touch /var/lib/dpkg/info/curl.list
 RUN echo jq > /lib/apk/db/installed
 RUN echo --no-cache >> /lib/apk/db/installed
+RUN chmod 0600 /var/lib/dpkg/info/curl.list
 FROM base
 RUN mkdir /var/lib/pacman/local/curl && touch /var/lib/pacman/local/curl/desc
