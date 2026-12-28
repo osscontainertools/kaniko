@@ -753,6 +753,14 @@ var outputChecks = map[string]func(string, []byte) error{
 	},
 	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
 	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
+	"Dockerfile_test_account_hint": func(_ string, out []byte) error {
+		for _, rule := range []string{"HINT UserUnknown:", "HINT GroupUnknown:"} {
+			if !strings.Contains(string(out), rule) {
+				return fmt.Errorf("output must contain %s", rule)
+			}
+		}
+		return nil
+	},
 	"Dockerfile_test_issue_mz1462": func(_ string, out []byte) error {
 		// TestRun has network access, so a wiped cache dir would fall back to the registry.
 		// Planning already hits the cache before any stage runs, so only a hit after the wipe counts.

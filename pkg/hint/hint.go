@@ -46,6 +46,8 @@ const (
 	ArgSecret               Rule = "ArgSecret"
 	DanglingSymlink         Rule = "DanglingSymlink"
 	BrokenShebang           Rule = "BrokenShebang"
+	UserUnknown             Rule = "UserUnknown"
+	GroupUnknown            Rule = "GroupUnknown"
 )
 
 var ignoredHints map[Rule]struct{}

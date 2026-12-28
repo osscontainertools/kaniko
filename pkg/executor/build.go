@@ -2576,6 +2576,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		logrus.Debugf("Mapping stage idx %v to cachekey %v", stage.Index, finalCacheKey)
 
 		if stage.Push {
+			if config.FF.LayerHints && needsRootFS {
+				reportAccountHints(config.RootDir, sb.cf.Config.User)
+			}
 			created := time.Now()
 			sourceImage, err = mutate.CreatedAt(sourceImage, v1.Time{Time: created})
 			if err != nil {
