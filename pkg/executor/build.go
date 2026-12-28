@@ -115,6 +115,7 @@ type stageBuilder struct {
 	saveStage       bool
 	// zero unless the stage's layers are hinted for --reproducible
 	reproducibleSince time.Time
+	reproducible      *reproducibleLayers
 }
 
 type layerAction int
@@ -1057,6 +1058,12 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				if err != nil {
 					return false, fmt.Errorf("failed to save layer: %w", err)
 				}
+				if s.reproducible != nil && s.reproducible.cache {
+					err := s.reproducible.recordKey(appended, ck)
+					if err != nil {
+						return false, err
+					}
+				}
 				if timing.TracingEnabled() {
 					size, serr := appended.Size()
 					if serr == nil {
@@ -1134,12 +1141,14 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 					}
 				}
 			}
+			pushedToCache := false
 			if opts.Cache {
 				logrus.Debugf("Build: composite key for command %v %v", command.String(), compositeKey)
 				logrus.Debugf("Build: cache key for command %v %v", command.String(), ck)
 
 				// Push layer to cache (in parallel) now along with new config file
 				if command.ShouldCacheOutput() && len(opts.CacheTo) > 0 {
+					pushedToCache = true
 					memo, ok := layerCache.(*memoizedLayerCache)
 					if s.layerActions[index] == layerStore && ok {
 						stored := filepath.Join(config.KanikoLayersDir, ck)
@@ -1176,6 +1185,26 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				s.image, appended, err = saveSnapshotToImage(s.image, command.String(), tarPath, opts, reread)
 				if err != nil {
 					return false, fmt.Errorf("failed to save snapshot to image: %w", err)
+				}
+			}
+			if s.reproducible != nil && s.reproducible.cache && pushedToCache && appended != nil {
+				err := s.reproducible.recordKey(appended, ck)
+				if err != nil {
+					return false, err
+				}
+			}
+			if s.reproducible != nil && s.reproducible.inline && s.reproducible.inPushed[s.index] && appended != nil {
+				format := defaultCanonicalFormat
+				if config.FF.ReproduciblePreserveFormat {
+					format = canonicalLayerFormat(imageMediaType, opts)
+				}
+				key := ""
+				if s.reproducible.cache && pushedToCache {
+					key = reproducibleCacheKey(ck, format)
+				}
+				err := s.reproducible.rewriteSnapshot(appended, tarPath, config.KanikoLayersDir, format, key, opts, s.span)
+				if err != nil {
+					return false, err
 				}
 			}
 			if appended != nil && timing.TracingEnabled() {
@@ -2151,6 +2180,15 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	cacheInfo := make([]*stageCacheInfo, lastStage.Index+1)
 	stageBuilders := make([]*stageBuilder, lastStage.Index+1)
 	layerCache := newMemoizedLayerCache(NewLayerCache(opts))
+	var reproducible *reproducibleLayers
+	if opts.Reproducible && (opts.Cache && config.FF.ReproducibleCache || config.FF.ReproducibleInline) {
+		reproducible = newReproducibleLayers(opts, kanikoStages)
+		defer func() {
+			if retErr != nil {
+				reproducible.abandon()
+			}
+		}()
+	}
 	if opts.Cache && config.FF.CacheLookahead {
 		images := make([]v1.Image, lastStage.Index+1)
 		stageConfigs := make([]v1.Config, lastStage.Index+1)
@@ -2486,6 +2524,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if config.FF.LayerHints && opts.Reproducible && inImage[stage.Index] {
 			sb.reproducibleSince = started
 		}
+		sb.reproducible = reproducible
 		planned, ok := plannedUnpack[stage.Index]
 		if ok {
 			sb.plannedUnpack = &planned
@@ -2624,10 +2663,14 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 					skipBaseRewrite = skippable
 				}
 				switch {
-				case config.FF.AlignHistory && config.FF.ReproducibleStream:
+				case config.FF.AlignHistory && (config.FF.ReproducibleStream || config.FF.ReproducibleCache || config.FF.ReproducibleInline):
 					format := defaultCanonicalFormat
 					if config.FF.ReproduciblePreserveFormat {
 						format = canonicalLayerFormat(outMediaType, stageOpts)
+					}
+					canonical := image_util.StreamLayers(config.KanikoLayersDir, format)
+					if reproducible != nil {
+						canonical = reproducible.canonicalLayers(config.KanikoLayersDir, format, opts, layerCache, sb.span)
 					}
 					baseHistory := 0
 					if skipBaseRewrite {
@@ -2638,7 +2681,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 						}
 						baseHistory = len(baseCfg.History)
 					}
-					sourceImage, err = image_util.CanonicalStream(sourceImage, baseHistory, image_util.StreamLayers(config.KanikoLayersDir, format))
+					sourceImage, err = image_util.CanonicalStream(sourceImage, baseHistory, canonical)
 				case skipBaseRewrite && config.FF.ReproduciblePreserveFormat:
 					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, stageOpts)...)
 				case skipBaseRewrite:
