@@ -72,6 +72,8 @@ docker run --rm \
 
 Replacing certificates removes the bundled default CAs so kaniko trusts only the certificates you supply.
 
+Set both `SSL_CERT_FILE` and `SSL_CERT_DIR` on every image, otherwise a credential helper can still trust the CA file of the image you are building.
+
 ### Scratch-based images (`latest`, `debug`, `bootstrap`, `slim`, `slim-fips`, `warmer`)
 
 These images do not contain `/etc/ssl/certs`, so `/kaniko/ssl/certs/` is the only default certificate source.
