@@ -18,6 +18,7 @@ package snapshot
 
 import (
 	"archive/tar"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +28,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	units "github.com/docker/go-units"
 	"github.com/osscontainertools/kaniko/pkg/config"
@@ -104,30 +106,6 @@ var (
 		SourceStage:     "leave it out of the copy and use RUN --mount=type=secret",
 		SourceImage:     "leave it out of the copy and use RUN --mount=type=secret",
 		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
-		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
-	}
-	reproducibleAdvice = advice{
-		SourceUnknown:   "exclude it in .dockerignore for COPY or remove it in the same RUN",
-		SourceContext:   "exclude it in .dockerignore",
-		SourceStage:     "remove it in that stage or copy a narrower path",
-		SourceImage:     "copy a narrower path",
-		SourceRun:       "remove it in the same RUN",
-		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
-	}
-	reproduciblePluralAdvice = advice{
-		SourceUnknown:   "exclude them in .dockerignore for COPY or remove them in the same RUN",
-		SourceContext:   "exclude them in .dockerignore",
-		SourceStage:     "remove them in that stage or copy a narrower path",
-		SourceImage:     "copy a narrower path",
-		SourceRun:       "remove them in the same RUN",
-		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
-	}
-	wgetHstsAdvice = advice{
-		SourceUnknown:   "use wget --no-hsts or remove it in the same RUN",
-		SourceContext:   "exclude it in .dockerignore",
-		SourceStage:     "remove it in that stage or copy a narrower path",
-		SourceImage:     "copy a narrower path",
-		SourceRun:       "use wget --no-hsts or remove it in the same RUN",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
 )
@@ -256,24 +234,19 @@ type ruleUsage struct {
 	files int
 }
 
-func hintOrigin(source HintSource, from string) string {
-	switch source {
-	case SourceStage:
-		return "copied from stage " + from + ", "
-	case SourceImage:
-		return "copied from image " + from + ", "
-	case SourceRemoteAdd:
-		return "added from a remote URL, "
-	default:
-		return ""
-	}
-}
-
 func ReportHints(files []string, source HintSource, from string, env []string, workdir string) {
 	if !config.FF.LayerHints {
 		return
 	}
-	origin := hintOrigin(source, from)
+	origin := ""
+	switch source {
+	case SourceStage:
+		origin = "copied from stage " + from + ", "
+	case SourceImage:
+		origin = "copied from image " + from + ", "
+	case SourceRemoteAdd:
+		origin = "added from a remote URL, "
+	}
 	rules := append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...)
 	usage := make([]ruleUsage, len(rules))
 	for _, file := range files {
@@ -520,77 +493,83 @@ func ReportMetadataRewrite(rewritten map[string]Rewritten, origins map[string]La
 	}
 }
 
-type fileRule struct {
-	path     string
-	anchored bool
-	advice   advice
+const (
+	buildTimePyc = iota
+	buildTimeGzip
+	buildTimeLog
+	buildTimeWgetHsts
+	buildTimeCount
+)
+
+var buildTimeAdvice = [buildTimeCount]string{
+	buildTimePyc:      "set ARG PYTHONDONTWRITEBYTECODE=1 and SOURCE_DATE_EPOCH=0",
+	buildTimeGzip:     "compress with gzip -n",
+	buildTimeLog:      "remove the log in the same RUN",
+	buildTimeWgetHsts: "use wget --no-hsts or remove .wget-hsts in the same RUN",
 }
 
-var reproducibleFiles = []fileRule{
-	{"/.bash_history", false, reproducibleAdvice},
-	{"/.python_history", false, reproducibleAdvice},
-	{"/.wget-hsts", false, wgetHstsAdvice},
-	{"/var/log/dpkg.log", true, reproducibleAdvice},
-}
-
-var reproducibleDirs = []string{
-	"/var/log/apt/",
-}
-
-func matchFile(file string, r *fileRule) bool {
-	if r.anchored {
-		return file == r.path
-	}
-	return strings.HasSuffix(file, r.path)
-}
-
-func ReportNonReproducible(files []string, source HintSource, from string) {
-	origin := hintOrigin(source, from)
-	type dirCount struct {
-		count int
+// ReportNonReproducible hints at files of a RUN which record a time of this build.
+func ReportNonReproducible(files []string, started time.Time) {
+	var found [buildTimeCount]struct {
 		first string
+		count int
 	}
-	dirs := make([]dirCount, len(reproducibleDirs))
+	since := started.Unix()
 	for _, file := range files {
-		matched := false
-		for i := range reproducibleDirs {
-			if strings.HasPrefix(file, reproducibleDirs[i]) {
-				matched = true
-				fi, err := os.Lstat(file)
-				if err != nil {
-					logrus.Debugf("Checking %s for hints: %v", file, err)
-				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
-					d := &dirs[i]
-					if d.count == 0 {
-						d.first = file
-					}
-					d.count++
-				}
-				break
-			}
-		}
-		if matched {
+		var kind int
+		switch {
+		case strings.HasSuffix(file, ".pyc"):
+			kind = buildTimePyc
+		case strings.HasSuffix(file, ".gz"), strings.HasSuffix(file, ".tgz"):
+			kind = buildTimeGzip
+		case file == "/var/log/dpkg.log", file == "/var/log/alternatives.log", file == "/var/log/apt/history.log", file == "/var/log/apt/term.log":
+			kind = buildTimeLog
+		case strings.HasSuffix(file, "/.wget-hsts"):
+			kind = buildTimeWgetHsts
+		default:
 			continue
 		}
-		for i := range reproducibleFiles {
-			r := &reproducibleFiles[i]
-			if matchFile(file, r) {
-				fi, err := os.Lstat(file)
-				if err != nil {
-					logrus.Debugf("Checking %s for hints: %v", file, err)
-				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
-					hint.Report(hint.SnapshotNonReproducible, "%s, %s%s", file, origin, r.advice[source])
-				}
-				break
+		fi, err := os.Lstat(file)
+		if err != nil {
+			logrus.Debugf("Checking %s for hints: %v", file, err)
+			continue
+		}
+		if !fi.Mode().IsRegular() || fi.Size() == 0 || fi.ModTime().Unix() < since {
+			continue
+		}
+		if kind == buildTimePyc || kind == buildTimeGzip {
+			var header [12]byte
+			f, err := util.FSys.Open(file)
+			if err != nil {
+				logrus.Debugf("Checking %s for hints: %v", file, err)
+				continue
+			}
+			_, err = io.ReadFull(f, header[:])
+			if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+				logrus.Debugf("Checking %s for hints: %v", file, err)
+			}
+			err = f.Close()
+			if err != nil {
+				logrus.Debugf("Closing %s for hints: %v", file, err)
+			}
+			// A .pyc with zero flags holds the mtime of its source, gzip holds the mtime of its input.
+			if kind == buildTimePyc && (header[2] != '\r' || header[3] != '\n' || binary.LittleEndian.Uint32(header[4:]) != 0 || int64(binary.LittleEndian.Uint32(header[8:])) < since) {
+				continue
+			}
+			if kind == buildTimeGzip && (header[0] != 0x1f || header[1] != 0x8b || int64(binary.LittleEndian.Uint32(header[4:])) < since) {
+				continue
 			}
 		}
+		if found[kind].count == 0 {
+			found[kind].first = file
+		}
+		found[kind].count++
 	}
-	for i, d := range dirs {
-		if d.count == 1 {
-			hint.Report(hint.SnapshotNonReproducible, "%s, %s%s", d.first, origin, reproducibleAdvice[source])
-		} else if d.count > 1 {
-			dir := strings.TrimSuffix(reproducibleDirs[i], "/")
-			hint.Report(hint.SnapshotNonReproducible, "%d files under %s, %s%s", d.count, dir, origin, reproduciblePluralAdvice[source])
+	for kind, f := range found {
+		if f.count == 1 {
+			hint.Report(hint.SnapshotNonReproducible, "%s records the build time, %s", f.first, buildTimeAdvice[kind])
+		} else if f.count > 1 {
+			hint.Report(hint.SnapshotNonReproducible, "%s and %d more record the build time, %s", f.first, f.count-1, buildTimeAdvice[kind])
 		}
 	}
 }

@@ -1,0 +1,21 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS base
+RUN mkdir -p /var/log/apt \
+    && printf 'history\n' > /var/log/apt/history.log \
+    && printf 'term\n' > /var/log/apt/term.log \
+    && printf 'example.com\n' > /root/.wget-hsts \
+    && : > /var/log/dpkg.log
+
+FROM base AS builder
+RUN printf 'alternatives\n' > /var/log/alternatives.log
+
+# pyc and gzip headers are written by hand, busybox gzip records no mtime
+FROM base
+RUN le=$(printf '%08x' "$(date +%s)" | sed 's/\(..\)\(..\)\(..\)\(..\)/\\x\4\\x\3\\x\2\\x\1/') \
+    && mkdir -p /app \
+    && printf "\x52\x0e\r\n\0\0\0\0$le" > /app/a.pyc \
+    && printf "\x52\x0e\r\n\0\0\0\0$le" > /app/b.pyc \
+    && printf "\x52\x0e\r\n\3\0\0\0$le" > /app/hashed.pyc \
+    && printf "\x1f\x8b\x08\0$le\0\3" > /app/a.gz \
+    && printf 'mtimeless\n' | gzip > /app/mtimeless.gz
+COPY --from=builder /var/log/alternatives.log /var/log/alternatives.log

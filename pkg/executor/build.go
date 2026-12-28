@@ -113,6 +113,8 @@ type stageBuilder struct {
 	layerActions    map[int]layerAction
 	push            bool
 	saveStage       bool
+	// zero unless the stage's layers are hinted for --reproducible
+	reproducibleSince time.Time
 }
 
 type layerAction int
@@ -1066,8 +1068,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from, s.args.ReplacementEnvs(s.cf.Config.Env), s.cf.Config.WorkingDir)
-			if config.FF.LayerHints && opts.Reproducible {
-				snapshot.ReportNonReproducible(added, source, from)
+			if !s.reproducibleSince.IsZero() && source == snapshot.SourceRun {
+				snapshot.ReportNonReproducible(added, s.reproducibleSince)
 			}
 			if config.FF.LayerHints && opts.SnapshotMode == constants.SnapshotModeFull && (source == snapshot.SourceContext || source == snapshot.SourceStage || source == snapshot.SourceImage || source == snapshot.SourceRemoteAdd) {
 				snapshot.ReportUnchanged(snapshotter.Unchanged(added), source, from)
@@ -2401,6 +2403,16 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 	// the stage whose remote base sits at the bottom of each stage's chain of local bases
 	remoteBase := make([]config.KanikoStage, lastStage.Index+1)
 	remoteBaseImage := make([]v1.Image, lastStage.Index+1)
+	// the layers of these stages are part of the pushed image
+	inImage := map[int]bool{}
+	for _, stage := range slices.Backward(kanikoStages) {
+		if stage.Push {
+			inImage[stage.Index] = true
+		}
+		if inImage[stage.Index] && stage.BaseImageStoredLocally {
+			inImage[stage.BaseImageIndex] = true
+		}
+	}
 	for _, stage := range kanikoStages {
 		remoteBase[stage.Index] = stage
 		if stage.BaseImageStoredLocally {
@@ -2449,6 +2461,9 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		}
 		sb.span = stageSpan
 		sb.stageNames = stageNames
+		if config.FF.LayerHints && opts.Reproducible && inImage[stage.Index] {
+			sb.reproducibleSince = started
+		}
 		planned, ok := plannedUnpack[stage.Index]
 		if ok {
 			sb.plannedUnpack = &planned
