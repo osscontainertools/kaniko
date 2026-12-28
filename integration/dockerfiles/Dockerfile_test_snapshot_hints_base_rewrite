@@ -1,0 +1,31 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}alpine
+
+# Metadata-only change on base-image files totaling over 5MB must not fire.
+RUN find /usr/lib -type f -exec chmod a-w {} +
+
+# Content rewrite on 10 base-image files below the 5MB threshold must not fire.
+RUN for f in /etc/alpine-release /etc/issue /etc/motd /etc/fstab /etc/inittab /etc/modules /etc/protocols /etc/securetty /etc/shells /etc/sysctl.conf; do printf 'x' > "$f"; done
+
+# Large content rewrite on fewer than 10 base-image files must not fire.
+RUN dd if=/dev/zero of=/etc/profile.d/README bs=1000000 count=3 2>/dev/null \
+    && dd if=/dev/zero of=/etc/profile.d/color_prompt.sh.disabled bs=1000000 count=3 2>/dev/null
+
+# Large content rewrite on stage-added files must not fire.
+RUN mkdir -p /app && for i in 1 2 3 4 5 6 7 8 9 10; do dd if=/dev/zero of=/app/f$i bs=500000 count=1 2>/dev/null; done
+RUN for i in 1 2 3 4 5 6 7 8 9 10; do printf 'x' >> /app/f$i; done
+
+# Rewriting 10 base-image files under one directory totaling 5MB fires with that directory.
+RUN for f in $(find /usr/share/apk/keys -type f | sort | head -n 10); do \
+        dd if=/dev/zero of="$f" bs=500000 count=1 2>/dev/null; \
+    done
+
+# Rewriting the same files in a later RUN must not fire again.
+RUN for f in $(find /usr/share/apk/keys -type f | sort | head -n 10); do \
+        printf 'y' >> "$f"; \
+    done
+
+# Rewriting 10 base-image files across top-level directories totaling 5MB omits the directory.
+RUN for f in $(find /usr/share/apk/keys -type f | sort | tail -n 8) /etc/secfixes.d/alpine /etc/logrotate.d/acpid; do \
+        dd if=/dev/zero of="$f" bs=500000 count=1 2>/dev/null; \
+    done

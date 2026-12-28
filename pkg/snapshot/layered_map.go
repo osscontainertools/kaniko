@@ -29,6 +29,7 @@ type LayeredMap struct {
 	adds    []map[string]util.FileState // All layers with added files.
 	deletes []map[string]struct{}       // All layers with deleted files.
 	tars    []string                    // The tarball of each layer, empty for the initial scan.
+	base    int                         // Layer index of the initial base-image scan, or -1 before Init.
 
 	currentImage        map[string]util.FileState // All files and hashes in the current image (up to the last layer).
 	isCurrentImageValid bool                      // If the currentImage is not out-of-date.
@@ -39,6 +40,7 @@ type LayeredMap struct {
 // NewLayeredMap creates a new layered map which keeps track of adds and deletes.
 func NewLayeredMap(h func(string) (util.FileState, error)) *LayeredMap {
 	l := LayeredMap{
+		base:   -1,
 		hasher: h,
 	}
 
@@ -180,6 +182,39 @@ func (l *LayeredMap) MetadataRewritten(files []string) map[string]Rewritten {
 		fs, ok := added[l.tars[i]]
 		if ok {
 			rewritten[l.tars[i]] = Rewritten{Files: fs, AllOfLayer: len(fs) == len(l.adds[i])}
+		}
+	}
+	return rewritten
+}
+
+func (l *LayeredMap) BaseRewritten(files []string) []string {
+	assert.Assert("layeredmap.base-rewritten-after-snapshot", len(l.adds) > 0, "LayeredMap.BaseRewritten called before Snapshot()")
+	current := len(l.adds) - 1
+	if l.base < 0 || l.base >= current {
+		return nil
+	}
+	base := l.adds[l.base]
+	var rewritten []string
+	for _, f := range files {
+		oldV, ok := l.currentImage[f]
+		newV := l.adds[current][f]
+		if !ok || !oldV.Mode.IsRegular() || !newV.Mode.IsRegular() || oldV.Content == newV.Content {
+			continue
+		}
+		_, inBase := base[f]
+		if !inBase {
+			continue
+		}
+		overwritten := false
+		for i := l.base + 1; i < current; i++ {
+			_, ok := l.adds[i][f]
+			if ok {
+				overwritten = true
+				break
+			}
+		}
+		if !overwritten {
+			rewritten = append(rewritten, f)
 		}
 	}
 	return rewritten
