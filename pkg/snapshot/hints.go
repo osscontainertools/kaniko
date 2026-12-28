@@ -18,6 +18,7 @@ package snapshot
 
 import (
 	"archive/tar"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -27,6 +28,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	units "github.com/docker/go-units"
 	"github.com/osscontainertools/kaniko/pkg/config"
@@ -496,6 +498,87 @@ func ReportMetadataRewrite(rewritten map[string]Rewritten, origins map[string]La
 			} else if count > 1 {
 				hint.Report(hint.SnapshotMetadataRewrite, "%s in %d files under %s %s had their metadata (mode/owner) rewritten, %s", units.HumanSize(float64(size)), count, common, originText(o), fmt.Sprintf(fix, "them"))
 			}
+		}
+	}
+}
+
+const (
+	buildTimePyc = iota
+	buildTimeGzip
+	buildTimeLog
+	buildTimeWgetHsts
+	buildTimeCount
+)
+
+var buildTimeAdvice = [buildTimeCount]string{
+	buildTimePyc:      "set ARG PYTHONDONTWRITEBYTECODE=1 and SOURCE_DATE_EPOCH=0",
+	buildTimeGzip:     "compress with gzip -n",
+	buildTimeLog:      "remove the log in the same RUN",
+	buildTimeWgetHsts: "use wget --no-hsts or remove .wget-hsts in the same RUN",
+}
+
+// ReportNonReproducible hints at files of a RUN which record a time of this build.
+func ReportNonReproducible(files []string, started time.Time) {
+	var found [buildTimeCount]struct {
+		first string
+		count int
+	}
+	since := started.Unix()
+	for _, file := range files {
+		var kind int
+		switch {
+		case strings.HasSuffix(file, ".pyc"):
+			kind = buildTimePyc
+		case strings.HasSuffix(file, ".gz"), strings.HasSuffix(file, ".tgz"):
+			kind = buildTimeGzip
+		case file == "/var/log/dpkg.log", file == "/var/log/alternatives.log", file == "/var/log/apt/history.log", file == "/var/log/apt/term.log":
+			kind = buildTimeLog
+		case strings.HasSuffix(file, "/.wget-hsts"):
+			kind = buildTimeWgetHsts
+		default:
+			continue
+		}
+		fi, err := fs.Lstat(util.FSys, file)
+		if err != nil {
+			logrus.Debugf("Checking %s for hints: %v", file, err)
+			continue
+		}
+		if !fi.Mode().IsRegular() || fi.Size() == 0 || fi.ModTime().Unix() < since {
+			continue
+		}
+		if kind == buildTimePyc || kind == buildTimeGzip {
+			var header [12]byte
+			f, err := util.FSys.Open(file)
+			if err != nil {
+				logrus.Debugf("Checking %s for hints: %v", file, err)
+				continue
+			}
+			_, err = io.ReadFull(f, header[:])
+			if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+				logrus.Debugf("Checking %s for hints: %v", file, err)
+			}
+			err = f.Close()
+			if err != nil {
+				logrus.Debugf("Closing %s for hints: %v", file, err)
+			}
+			// A .pyc with zero flags holds the mtime of its source, gzip holds the mtime of its input.
+			if kind == buildTimePyc && (header[2] != '\r' || header[3] != '\n' || binary.LittleEndian.Uint32(header[4:]) != 0 || int64(binary.LittleEndian.Uint32(header[8:])) < since) {
+				continue
+			}
+			if kind == buildTimeGzip && (header[0] != 0x1f || header[1] != 0x8b || int64(binary.LittleEndian.Uint32(header[4:])) < since) {
+				continue
+			}
+		}
+		if found[kind].count == 0 {
+			found[kind].first = file
+		}
+		found[kind].count++
+	}
+	for kind, f := range found {
+		if f.count == 1 {
+			hint.Report(hint.SnapshotNonReproducible, "%s records the build time, %s", f.first, buildTimeAdvice[kind])
+		} else if f.count > 1 {
+			hint.Report(hint.SnapshotNonReproducible, "%s and %d more record the build time, %s", f.first, f.count-1, buildTimeAdvice[kind])
 		}
 	}
 }

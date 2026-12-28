@@ -497,6 +497,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"issue-mz1374": {"-c", "/workspace/../workspace"},
 	"Dockerfile_test_issue_mz1469_surplus_reproducible": {"--reproducible"},
 	"Dockerfile_test_issue_mz1480":                      {"--reproducible"},
+	"Dockerfile_test_issue_mz1814":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1565":                      {"-c", "/ctx[1]"},
 	"Dockerfile_test_issue_cg574":                       {"-c", `/vol[1]/ctx\x`},
 	"Dockerfile_test_issue_mz1644":                      {"-c", "/ctx dir"},
@@ -841,6 +842,22 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		if n := strings.Count(string(out), "HINT SnapshotMetadataRewrite:"); n != 1 {
 			return fmt.Errorf("output must contain exactly one SnapshotMetadataRewrite hint, got %d", n)
+		}
+		return nil
+	},
+	"Dockerfile_test_issue_mz1814": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT SnapshotNonReproducible: /var/log/apt/history.log and 1 more record the build time, remove the log in the same RUN",
+			"HINT SnapshotNonReproducible: /root/.wget-hsts records the build time, use wget --no-hsts or remove .wget-hsts in the same RUN",
+			"HINT SnapshotNonReproducible: /app/a.pyc and 1 more record the build time, set ARG PYTHONDONTWRITEBYTECODE=1 and SOURCE_DATE_EPOCH=0",
+			"HINT SnapshotNonReproducible: /app/a.gz records the build time, compress with gzip -n",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		if n := strings.Count(string(out), "HINT SnapshotNonReproducible:"); n != 4 {
+			return fmt.Errorf("output must contain exactly 4 SnapshotNonReproducible hints, got %d", n)
 		}
 		return nil
 	},
