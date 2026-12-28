@@ -88,6 +88,19 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 			switch {
 			// https://docs.docker.com/reference/dockerfile/#run---mounttypecache
 			case m.Type == instructions.MountTypeCache:
+				if m.Target == "" {
+					return errors.New("cache mount target must be specified")
+				}
+				if kConfig.FF.ConfineRunMountTarget {
+					err = util.CheckDest(m.Target)
+					if err != nil {
+						return err
+					}
+					err = checkNoSymlinkOnPath(m.Target, true)
+					if err != nil {
+						return err
+					}
+				}
 				cacheId := m.CacheID
 				if cacheId == "" {
 					cacheId = filepath.Clean(m.Target)
@@ -137,15 +150,8 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 						return os.Chmod(m.Target, os.FileMode(0o755))
 					})
 				}
-				if m.UID != nil || m.GID != nil {
-					uid := 0
-					if m.UID != nil {
-						uid = int(*m.UID)
-					}
-					gid := 0
-					if m.GID != nil {
-						gid = int(*m.GID)
-					}
+				uid, gid, ok := mountOwner(m.UID, m.GID)
+				if ok {
 					err = os.Chown(m.Target, uid, gid)
 					if err != nil {
 						return err
@@ -200,6 +206,16 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 					if target == "" {
 						target = "/run/secrets/" + secretId
 					}
+					if kConfig.FF.ConfineRunMountTarget {
+						err = util.CheckDest(target)
+						if err != nil {
+							return err
+						}
+						err = checkNoSymlinkOnPath(target, false)
+						if err != nil {
+							return err
+						}
+					}
 					parent := filepath.Dir(target)
 					created, err := ensureDir(parent)
 					if err != nil {
@@ -214,25 +230,28 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 					if m.Mode != nil {
 						mode = os.FileMode(*m.Mode)
 					}
-					err = os.WriteFile(target, secretData, mode)
-					if err != nil {
-						return err
-					}
-					defer assignIfNil(&reterr, func() error {
-						return os.Remove(target)
-					})
-					if m.UID != nil || m.GID != nil {
-						uid := 0
-						if m.UID != nil {
-							uid = int(*m.UID)
-						}
-						gid := 0
-						if m.GID != nil {
-							gid = int(*m.GID)
-						}
-						err = os.Chown(target, uid, gid)
+					if kConfig.FF.ConfineRunMountTarget {
+						err = writeSecretConfined(target, secretData, mode, m.UID, m.GID)
 						if err != nil {
 							return err
+						}
+						defer assignIfNil(&reterr, func() error {
+							return os.Remove(target)
+						})
+					} else {
+						err = os.WriteFile(target, secretData, mode)
+						if err != nil {
+							return err
+						}
+						defer assignIfNil(&reterr, func() error {
+							return os.Remove(target)
+						})
+						uid, gid, ok := mountOwner(m.UID, m.GID)
+						if ok {
+							err = os.Chown(target, uid, gid)
+							if err != nil {
+								return err
+							}
 						}
 					}
 				}
@@ -241,6 +260,16 @@ func runCommandWithFlags(config *v1.Config, buildArgs *dockerfile.BuildArgs, cmd
 				target := m.Target
 				if target == "" {
 					return errors.New("tmpfs mount target must be specified")
+				}
+				if kConfig.FF.ConfineRunMountTarget {
+					err = util.CheckDest(target)
+					if err != nil {
+						return err
+					}
+					err = checkNoSymlinkOnPath(target, true)
+					if err != nil {
+						return err
+					}
 				}
 
 				_, err := os.Lstat(target)
@@ -820,4 +849,80 @@ func assignIfNil(dst *error, fn func() error) {
 	if err := fn(); err != nil && *dst == nil {
 		*dst = err
 	}
+}
+
+func mountOwner(uidPtr, gidPtr *uint64) (int, int, bool) {
+	if uidPtr == nil && gidPtr == nil {
+		return 0, 0, false
+	}
+	uid, gid := 0, 0
+	if uidPtr != nil {
+		uid = int(*uidPtr)
+	}
+	if gidPtr != nil {
+		gid = int(*gidPtr)
+	}
+	return uid, gid, true
+}
+
+func writeSecretConfined(target string, secretData []byte, mode os.FileMode, uidPtr, gidPtr *uint64) (reterr error) {
+	fi, lerr := os.Lstat(target)
+	switch {
+	case lerr == nil && util.IsSymlink(fi):
+		err := os.Remove(target)
+		if err != nil {
+			return fmt.Errorf("removing symlink at secret target %s: %w", target, err)
+		}
+	case lerr != nil && !os.IsNotExist(lerr):
+		return fmt.Errorf("stat secret target %s: %w", target, lerr)
+	}
+	f, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, mode)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if reterr != nil {
+			f.Close()
+			os.Remove(target)
+		}
+	}()
+	_, err = f.Write(secretData)
+	if err != nil {
+		return err
+	}
+	uid, gid, ok := mountOwner(uidPtr, gidPtr)
+	if ok {
+		err = f.Chown(uid, gid)
+		if err != nil {
+			return err
+		}
+	}
+	err = f.Chmod(mode)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+func checkNoSymlinkOnPath(path string, checkLeaf bool) error {
+	cleaned := filepath.Clean(path)
+	if !filepath.IsAbs(cleaned) {
+		var err error
+		cleaned, err = filepath.Abs(cleaned)
+		if err != nil {
+			return fmt.Errorf("resolving mount target %s: %w", path, err)
+		}
+	}
+	limit := cleaned
+	if !checkLeaf {
+		limit = filepath.Dir(cleaned)
+	}
+	link, err := util.SymlinkOnPath(string(filepath.Separator), strings.TrimPrefix(limit, string(filepath.Separator)))
+	if err != nil {
+		return fmt.Errorf("checking mount target %s: %w", path, err)
+	}
+	if link != "" {
+		return fmt.Errorf("mount target %s traverses symlink at %s", path, link)
+	}
+	return nil
 }

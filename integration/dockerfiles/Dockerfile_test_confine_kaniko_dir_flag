@@ -1,0 +1,5 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+RUN --mount=type=secret,id=kaniko test -s /run/secrets/kaniko
+COPY context/foo /kaniko2/planted
+RUN test ! -e /kaniko2/planted

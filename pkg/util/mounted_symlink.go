@@ -26,6 +26,7 @@ import (
 	"syscall"
 
 	securejoin "github.com/cyphar/filepath-securejoin"
+	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sys/unix"
 )
@@ -34,6 +35,43 @@ import (
 // mount travels with it. That frees the name for the base image symlink, and since the two are one
 // directory the mount stays reachable at the path the runtime gave it.
 func relocateMountedPaths(dest, path, linkname string) (bool, error) {
+	cleanedPath := filepath.Clean(path)
+	mountPoints, err := readMountPoints(config.MountInfoPath)
+	if err != nil {
+		return false, fmt.Errorf("reading mountinfo before relocating %s: %w", path, err)
+	}
+	mountSet := make(map[string]bool, len(mountPoints))
+	hasMountUnderPath := false
+	for _, mp := range mountPoints {
+		mountSet[mp] = true
+		if HasFilepathPrefix(mp, cleanedPath, false) {
+			hasMountUnderPath = true
+		}
+	}
+	if !hasMountUnderPath {
+		logrus.Warnf("Not moving paths under %s to %s: no mounted filesystem resides under %s", path, linkname, path)
+		return false, nil
+	}
+	for _, entry := range defaultIgnoreList {
+		if HasFilepathPrefix(entry.Path, cleanedPath, false) {
+			logrus.Warnf("Not moving paths under %s to %s: contains a non-mount ignored path %s", path, linkname, entry.Path)
+			return false, nil
+		}
+	}
+	for _, v := range volumes {
+		if HasFilepathPrefix(filepath.Clean(v), cleanedPath, false) {
+			logrus.Warnf("Not moving paths under %s to %s: contains a non-mount ignored path %s", path, linkname, v)
+			return false, nil
+		}
+	}
+	for _, entry := range ignorelist {
+		entryPath := filepath.Clean(entry.Path)
+		if HasFilepathPrefix(entryPath, cleanedPath, false) && !mountSet[entryPath] {
+			logrus.Warnf("Not moving paths under %s to %s: contains a non-mount ignored path %s", path, linkname, entry.Path)
+			return false, nil
+		}
+	}
+
 	name := linkname
 	if !filepath.IsAbs(linkname) {
 		rel, err := filepath.Rel(dest, filepath.Dir(path))
@@ -63,8 +101,14 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 			protected = true
 			return filepath.SkipAll
 		}
-		if d.IsDir() && CheckCleanedPathAgainstIgnoreList(p) {
-			return filepath.SkipDir
+		if CheckCleanedPathAgainstIgnoreList(p) {
+			if !mountSet[filepath.Clean(p)] {
+				protected = true
+				return filepath.SkipAll
+			}
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
 		}
 		return nil
 	})
