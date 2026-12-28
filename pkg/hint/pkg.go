@@ -78,13 +78,17 @@ const maxShellDepth = 4
 
 func AnalyzePkgShell(script string) [PkgManagerCount]PkgAction {
 	var actions [PkgManagerCount]PkgAction
-	analyzePkgShell(script, &actions, 0)
+	if !analyzePkgShell(script, &actions, 0) {
+		return [PkgManagerCount]PkgAction{}
+	}
 	return actions
 }
 
 func AnalyzePkgExec(args []string) [PkgManagerCount]PkgAction {
 	var actions [PkgManagerCount]PkgAction
-	analyzePkgCommand(args, &actions, 0)
+	if !analyzePkgCommand(args, &actions, 0) {
+		return [PkgManagerCount]PkgAction{}
+	}
 	return actions
 }
 
@@ -111,17 +115,17 @@ func HasPosixShebang(script string) bool {
 	return IsPosixShell(fields[0])
 }
 
-func analyzePkgCommand(words []string, actions *[PkgManagerCount]PkgAction, depth int) {
+func analyzePkgCommand(words []string, actions *[PkgManagerCount]PkgAction, depth int) bool {
 	words = unwrapCommand(words)
 	if len(words) == 0 {
-		return
+		return true
 	}
 	cmd := filepath.Base(words[0])
 	switch {
 	case IsPosixShell(cmd):
 		nested, ok := shellDashC(words[1:])
 		if ok {
-			analyzePkgShell(nested, actions, depth+1)
+			return analyzePkgShell(nested, actions, depth+1)
 		}
 	case cmd == "apt-get" || cmd == "apt":
 		analyzeApt(cmd, words[1:], &actions[PkgApt])
@@ -130,6 +134,7 @@ func analyzePkgCommand(words []string, actions *[PkgManagerCount]PkgAction, dept
 	case cmd == "pacman":
 		analyzePacman(words[1:], &actions[PkgPacman])
 	}
+	return true
 }
 
 func analyzeApt(cmd string, args []string, a *PkgAction) {
@@ -326,9 +331,11 @@ func shellDashC(args []string) (string, bool) {
 	return "", false
 }
 
-func analyzePkgShell(s string, actions *[PkgManagerCount]PkgAction, depth int) {
+// analyzePkgShell returns false if the script may not run its commands as written:
+// heredocs, functions, if and case.
+func analyzePkgShell(s string, actions *[PkgManagerCount]PkgAction, depth int) bool {
 	if depth >= maxShellDepth {
-		return
+		return false
 	}
 	var cmd []string
 	var word strings.Builder
@@ -348,13 +355,20 @@ func analyzePkgShell(s string, actions *[PkgManagerCount]PkgAction, depth int) {
 		word.Reset()
 		hasWord = false
 	}
-	flushCmd := func() {
+	flushCmd := func() bool {
 		flushWord()
-		if len(cmd) > 0 {
-			analyzePkgCommand(cmd, actions, depth)
-			cmd = cmd[:0]
+		for _, w := range cmd {
+			if w == "if" || w == "case" || w == "function" {
+				return false
+			}
+			if !shellPrefixes[w] {
+				break
+			}
 		}
+		readable := analyzePkgCommand(cmd, actions, depth)
+		cmd = cmd[:0]
 		skipNextWord = false
+		return readable
 	}
 
 	for i := 0; i < len(s); {
@@ -434,6 +448,9 @@ func analyzePkgShell(s string, actions *[PkgManagerCount]PkgAction, depth int) {
 			}
 			skipNextWord = true
 		case c == '>' || c == '<':
+			if strings.HasPrefix(s[i:], "<<") && !strings.HasPrefix(s[i:], "<<<") {
+				return false
+			}
 			if hasWord && word.Len() > 0 && strings.Trim(word.String(), "0123456789") == "" {
 				word.Reset()
 				hasWord = false
@@ -443,13 +460,18 @@ func analyzePkgShell(s string, actions *[PkgManagerCount]PkgAction, depth int) {
 			i++
 			if i < len(s) && strings.ContainsRune("><&|", rune(s[i])) {
 				i++
-				if c == '<' && i < len(s) && (s[i] == '-' || s[i] == '<') {
+				if c == '<' && i < len(s) && s[i] == '<' {
 					i++
 				}
 			}
 			skipNextWord = true
 		case c == ';' || c == '&' || c == '|' || c == '\n' || c == '(' || c == ')':
-			flushCmd()
+			if c == '(' && strings.HasPrefix(strings.TrimLeft(s[i+1:], " \t"), ")") {
+				return false
+			}
+			if !flushCmd() {
+				return false
+			}
 			i++
 		default:
 			word.WriteByte(c)
@@ -457,5 +479,5 @@ func analyzePkgShell(s string, actions *[PkgManagerCount]PkgAction, depth int) {
 			i++
 		}
 	}
-	flushCmd()
+	return flushCmd()
 }

@@ -20,5 +20,13 @@ RUN pacman -Scc --noconfirm
 RUN pacman -r /mnt -S --overwrite '*' --noconfirm curl
 RUN pacman -Syu --noconfirm jq
 RUN apt update
+RUN <<EOF
+cat <<'TEXT' > /tmp/script
+apt-get install -y x
+TEXT
+EOF
+RUN f() { apt-get install -y x; }
+RUN if false; then apt-get install -y x; fi
+RUN case x in y) apt-get install -y x ;; esac
 FROM base
 RUN ["apt", "install", "-y", "vim"]
