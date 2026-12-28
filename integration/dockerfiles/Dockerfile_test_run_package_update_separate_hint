@@ -7,5 +7,6 @@ RUN touch /var/lib/dpkg/info/curl.list
 RUN echo jq > /lib/apk/db/installed
 RUN echo --no-cache >> /lib/apk/db/installed
 RUN chmod 0600 /var/lib/dpkg/info/curl.list
+RUN rm /var/lib/dpkg/info/curl.list && echo curl > /lib/apk/db/installed
 FROM base
 RUN mkdir /var/lib/pacman/local/curl && touch /var/lib/pacman/local/curl/desc

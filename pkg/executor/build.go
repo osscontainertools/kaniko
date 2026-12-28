@@ -1089,7 +1089,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from, s.args.ReplacementEnvs(s.cf.Config.Env), s.cf.Config.WorkingDir)
-			if runText != "" {
+			// removing a package rewrites the package database too
+			if runText != "" && len(whiteouts) == 0 {
 				snapshot.ReportStalePkgIndex(added, runText, pkgRefreshTimes)
 			}
 			if !s.reproducibleSince.IsZero() && source == snapshot.SourceRun {
