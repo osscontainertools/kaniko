@@ -688,42 +688,6 @@ var diffArgsMap = map[string][]string{
 
 // output check to do when building with kaniko
 var outputChecks = map[string]func(string, []byte) error{
-	"Dockerfile_test_cache_tmp_hints": func(_ string, out []byte) error {
-		for _, s := range []string{
-			"6B in 1 files under /opt/conda/pkgs,",
-			"6B in 1 files under /root/.nuget/packages,",
-			"6B in 1 files under /root/.ivy2/cache,",
-			"6B in 1 files under /root/.cache/coursier,",
-			"6B in 1 files under /root/.cache/bazel,",
-			"6B in 1 files under /app/node_modules/.cache,",
-			"6B in 1 files under /var/cache/zypp,",
-			"6B in 1 files under /var/cache/pacman/pkg,",
-			"50B in 2 files under /root/.ccache,",
-			"50B in 2 files under /custom/tagged,",
-		} {
-			want := "HINT SnapshotCacheDir: " + s
-			if !strings.Contains(string(out), want) {
-				return fmt.Errorf("output must contain %s", want)
-			}
-		}
-		for _, s := range []string{
-			"HINT SnapshotTempDir: 3B in 1 files under /tmp,",
-			"HINT SnapshotTempDir: 4B in 1 files under /var/tmp,",
-		} {
-			if !strings.Contains(string(out), s) {
-				return fmt.Errorf("output must contain %s", s)
-			}
-		}
-		if n := strings.Count(string(out), "under /root/.ccache,"); n != 1 {
-			return fmt.Errorf("output must contain one hint for /root/.ccache, got %d", n)
-		}
-		for _, s := range []string{"under /custom/invalid,", "under /custom/link,", "under /custom/not-a-cache,"} {
-			if strings.Contains(string(out), s) {
-				return fmt.Errorf("output must not contain %s", s)
-			}
-		}
-		return nil
-	},
 	"Dockerfile_test_issue_mz1785": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line",
@@ -843,10 +807,19 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/composer, use RUN --mount=type=cache or remove it in the same RUN",
 			"HINT SnapshotCacheDir: 12B in 2 files under 2 __pycache__ directories in /app, set ARG PYTHONDONTWRITEBYTECODE=1",
 			"HINT SnapshotCacheDir: 6B in 1 files under /.pytest_cache, remove it in the same RUN or build it in a separate stage",
+			"HINT SnapshotCacheDir: 6B in 1 files under /opt/conda/pkgs, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.nuget/packages, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.ivy2/cache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/coursier, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.ccache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/bazel, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /app/node_modules/.cache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/zypp, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/pacman/pkg, use RUN --mount=type=cache or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.git-credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.ssh/id_rsa, use RUN --mount=type=secret or remove it in the same RUN",
-			"HINT SnapshotMetadataRewrite: 2.097MB in /app/metadata-rewrite.bin added on line 46 had its metadata (mode/owner) rewritten, set ownership and permissions in the RUN that creates it",
+			"HINT SnapshotMetadataRewrite: 2.097MB in /app/metadata-rewrite.bin added on line 64 had its metadata (mode/owner) rewritten, set ownership and permissions in the RUN that creates it",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)

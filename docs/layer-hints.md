@@ -2,13 +2,12 @@
 
 | Hint | Layer contains |
 | --- | --- |
-| `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`, or wherever a variable such as `PIP_CACHE_DIR`, `GOCACHE` or `CARGO_HOME` moves them, directories the layer tags with a `CACHEDIR.TAG`, and generated output, such as `__pycache__`, `.pytest_cache` |
+| `SnapshotCacheDir` | package manager or build caches, such as `~/.cache/pip`, `~/.npm`, `~/.m2/repository`, `/var/lib/apt/lists`, or wherever a variable such as `PIP_CACHE_DIR`, `GOCACHE` or `CARGO_HOME` moves them, and generated output, such as `__pycache__`, `.pytest_cache` |
 | `SnapshotVCSDir` | `.git`, `.hg` or `.svn` directories |
 | `SnapshotSensitiveFile` | credential files such as `~/.netrc`, `~/.aws/credentials`, `~/.ssh/id_rsa` or `~/.git-credentials` |
 | `SnapshotUnchanged` | files a `COPY` or `ADD` wrote over identical ones, such as a directory copied back from a stage that shares the base |
 | `SnapshotRemovedLater` | files an earlier layer of the stage added, which this layer deletes, so they still take space in the image |
 | `SnapshotMetadataRewrite` | files a `RUN` re-tarred in full because only their ownership/permissions changed, such as `chown -R`/`chmod -R` after a `COPY` |
-| `SnapshotTempDir` | files under `/tmp` or `/var/tmp` |
 | `ForeignArch` | programs built for a different CPU architecture than the image, such as a host binary or an `amd64` download in an `arm64` image |
 | `ElfLoaderMissing` | programs whose ELF loader is missing from the image, such as a dynamically linked glibc binary copied into alpine or scratch |
 | `EntrypointNotRunnable` | programs `ENTRYPOINT`, `CMD` or `HEALTHCHECK` cannot start, such as a missing or non-executable file or a script whose interpreter is missing |
@@ -25,7 +24,6 @@ HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret 
 HINT SnapshotRemovedLater: 31MB in /tmp/app.deb added on line 4 is deleted again and still takes space in the image, use RUN --mount=type=bind if only one RUN needs it, or exclude it in .dockerignore
 HINT SnapshotRemovedLater: 38MB in /tmp/agent.tar.gz downloaded on line 7 is deleted again and still takes space in the image, use ADD --unpack or download it in the RUN that uses it
 HINT SnapshotMetadataRewrite: 2.1MB in 412 files under /app added on line 3 had their metadata (mode/owner) rewritten, use COPY --chown and --chmod
-HINT SnapshotTempDir: 31MB in 2 files under /tmp, remove it in the same RUN
 HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
 HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
 HINT ElfLoaderMissing: /app/server needs /lib64/ld-linux-x86-64.so.2, which is missing from the image; use a compatible base image or build a static binary

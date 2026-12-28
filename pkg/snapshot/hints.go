@@ -98,14 +98,6 @@ var (
 		SourceRun:       "set ARG PYTHONDONTWRITEBYTECODE=1",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
-	tempAdvice = advice{
-		SourceUnknown:   "remove it in the same RUN",
-		SourceContext:   "use RUN --mount=type=bind",
-		SourceStage:     "use RUN --mount=type=bind,from=<stage>",
-		SourceImage:     "use RUN --mount=type=bind,from=<image>",
-		SourceRun:       "remove it in the same RUN",
-		SourceRemoteAdd: "download it in the RUN that uses it",
-	}
 	sensitiveAdvice = advice{
 		SourceUnknown:   "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceContext:   "exclude it in .dockerignore or provide it with RUN --mount=type=secret",
@@ -162,8 +154,6 @@ var pathRules = []pathRule{
 	{hint.SnapshotCacheDir, "/node_modules/.cache/", false, cacheAdvice},
 	{hint.SnapshotCacheDir, "/var/cache/zypp/", true, cacheAdvice},
 	{hint.SnapshotCacheDir, "/var/cache/pacman/pkg/", true, cacheAdvice},
-	{hint.SnapshotTempDir, "/tmp/", true, tempAdvice},
-	{hint.SnapshotTempDir, "/var/tmp/", true, tempAdvice},
 	{hint.SnapshotVCSDir, "/.git/", false, gitAdvice},
 	{hint.SnapshotVCSDir, "/.hg/", false, vcsAdvice},
 	{hint.SnapshotVCSDir, "/.svn/", false, vcsAdvice},
@@ -219,7 +209,7 @@ func cacheEnvRules(env []string, workdir string) []pathRule {
 			dir = target
 		}
 		r := pathRule{hint.SnapshotCacheDir, dir + "/", true, cacheAdvice}
-		known := func(d pathRule) bool { return d.rule == r.rule && matchDir(r.dir, &d) != "" }
+		known := func(d pathRule) bool { return matchDir(r.dir, &d) != "" }
 		if dir == "/" || slices.ContainsFunc(pathRules, known) || slices.ContainsFunc(rules, known) {
 			continue
 		}
@@ -229,45 +219,6 @@ func cacheEnvRules(env []string, workdir string) []pathRule {
 		rules = append(rules, r)
 	}
 	return rules
-}
-
-const cacheTagSignature = "Signature: 8a477f597d28d172789f06886806bc55"
-
-func cacheTagRules(files []string, rules []pathRule) []pathRule {
-	for _, file := range files {
-		if filepath.Base(file) == "CACHEDIR.TAG" {
-			covered := func(d pathRule) bool { return d.rule == hint.SnapshotCacheDir && matchDir(file, &d) != "" }
-			dir := filepath.Dir(file)
-			if dir != "/" && !slices.ContainsFunc(rules, covered) && isCacheTag(file) {
-				rules = append(rules, pathRule{hint.SnapshotCacheDir, dir + "/", true, cacheAdvice})
-			}
-		}
-	}
-	return rules
-}
-
-func isCacheTag(path string) bool {
-	fi, err := os.Lstat(path)
-	if err != nil {
-		logrus.Debugf("Checking %s for hints: %v", path, err)
-		return false
-	}
-	if !fi.Mode().IsRegular() || fi.Size() < int64(len(cacheTagSignature)) {
-		return false
-	}
-	f, err := util.FSys.Open(path)
-	if err != nil {
-		logrus.Debugf("Checking %s for hints: %v", path, err)
-		return false
-	}
-	defer f.Close()
-	signature := make([]byte, len(cacheTagSignature))
-	_, err = io.ReadFull(f, signature)
-	if err != nil {
-		logrus.Debugf("Checking %s for hints: %v", path, err)
-		return false
-	}
-	return string(signature) == cacheTagSignature
 }
 
 var sensitivePaths = []string{
@@ -303,7 +254,7 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 	case SourceRemoteAdd:
 		origin = "added from a remote URL, "
 	}
-	rules := cacheTagRules(files, append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...))
+	rules := append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...)
 	usage := make([]ruleUsage, len(rules))
 	for _, file := range files {
 		for i := range rules {
