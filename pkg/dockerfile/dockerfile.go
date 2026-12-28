@@ -419,8 +419,6 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		// can be squashed together, we don't care.
 		buildTargets[x] = true
 	}
-	// push stage cannot be squashed
-	stagesDependencies[pushStage] = 1
 	allStages := opts.WarmerMode && len(opts.Target) == 0
 	for i := finalStage; i >= 0; i-- {
 		if !allStages && !buildTargets[i] && stagesDependencies[i] == 0 && copyDependencies[i] == 0 {
@@ -540,7 +538,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			if s.BaseImageStoredLocally {
 				kanikoStages[i].Platform = kanikoStages[s.BaseImageIndex].Platform
 			}
-			if s.BaseImageStoredLocally && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && len(s.Reset) == 0 {
+			if s.BaseImageStoredLocally && s.BaseImageIndex != pushStage && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && len(s.Reset) == 0 {
 				sb := kanikoStages[s.BaseImageIndex]
 				// squash stages[i] into stages[i].BaseName
 				logrus.Infof("Squashing stages: %s into %s", s.Name, sb.Name)
