@@ -345,8 +345,6 @@ func WithoutLayerAnnotations(img v1.Image) (v1.Image, error) {
 	return mutate.ConfigFile(rebuilt, cfg)
 }
 
-// withLayerMediaType also hides the layer's own descriptor.
-// The MountableLayer stays outermost, push needs it to mount the blob across repositories.
 func withLayerMediaType(l v1.Layer, mt types.MediaType) v1.Layer {
 	ml, ok := l.(*remote.MountableLayer)
 	if ok {
