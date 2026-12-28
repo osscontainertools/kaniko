@@ -115,11 +115,11 @@ We thank Siemens for their generous support, and especially the team behind [ope
 
 ### In kind
 
-- **[Anthropic](https://www.anthropic.com)**: Claude subscription and security scanning
 - **[Docker](https://www.docker.com)**: Docker-Sponsored Open Source programme
-- **[GitLab](https://about.gitlab.com)**: CI minutes through GitLab for Open Source
 - **[CodeRabbit](https://www.coderabbit.ai)**: code reviews
+- **[GitLab](https://about.gitlab.com)**: CI minutes through GitLab for Open Source
 - **[Firn](https://firnlayers.com)**: team plan (run by kaniko maintainers)
+- **[Anthropic](https://www.anthropic.com)**: Claude subscription and security scanning
 
 ### Individuals
 <table>
