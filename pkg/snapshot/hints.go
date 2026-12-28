@@ -529,7 +529,7 @@ func ReportNonReproducible(files []string, started time.Time) {
 		default:
 			continue
 		}
-		fi, err := os.Lstat(file)
+		fi, err := fs.Lstat(util.FSys, file)
 		if err != nil {
 			logrus.Debugf("Checking %s for hints: %v", file, err)
 			continue
