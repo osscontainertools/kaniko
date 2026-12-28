@@ -80,10 +80,10 @@ func ContainsToken(s string) bool {
 
 func IsSecretValue(s string) bool {
 	s = strings.TrimSpace(s)
-	if s == "" || strings.HasPrefix(s, "$") {
+	if s == "" || strings.HasPrefix(s, "$") || strings.HasPrefix(s, "<") {
 		return false
 	}
-	return ContainsToken(s) || shannonEntropy(s) >= minTokenEntropy
+	return ContainsToken(s) || (strings.ContainsAny(s, "0123456789") && shannonEntropy(s) >= minTokenEntropy)
 }
 
 func RedactTokens(s string) string {
