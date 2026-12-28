@@ -723,10 +723,7 @@ func resolveSourceContext(opts *config.KanikoOptions) error {
 	if opts.SrcContext == "" && opts.Bucket == "" {
 		return errors.New("please specify a path to the build context with the --context flag or a bucket with the --bucket flag")
 	}
-	if config.FF.LocalContextSubPath && opts.Bucket == "" && !strings.Contains(opts.SrcContext, "://") {
-		opts.SrcContext = constants.LocalDirBuildContextPrefix + opts.SrcContext
-	}
-	if opts.SrcContext != "" && !strings.Contains(opts.SrcContext, "://") {
+	if (!config.FF.LocalContextSubPath || opts.Bucket != "") && opts.SrcContext != "" && !strings.Contains(opts.SrcContext, "://") {
 		if config.FF.ConfineContextRoot {
 			return checkLocalContext(opts.SrcContext)
 		}
