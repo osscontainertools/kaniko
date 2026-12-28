@@ -30,6 +30,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1136,9 +1137,15 @@ var expectedWarnings = map[string]string{
 
 func checkNoWarnings(dockerfile string, out []byte) error {
 	expected, hasExpected := expectedWarnings[dockerfile]
+	disablesFlag := slices.ContainsFunc(envsMap[dockerfile], func(env string) bool {
+		return strings.HasPrefix(env, "FF_KANIKO_") && strings.HasSuffix(env, "=0")
+	})
 	found := false
 	for line := range strings.SplitSeq(string(out), "\n") {
 		if !strings.Contains(line, "WARN") {
+			continue
+		}
+		if disablesFlag && strings.Contains(line, "feature flags explicitly disabled") {
 			continue
 		}
 		if hasExpected && strings.Contains(line, expected) {

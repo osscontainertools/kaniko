@@ -2723,7 +2723,12 @@ func TestPushFromArtifact(t *testing.T) {
 				testutil.CheckDeepEqual(t, []string{"", "attestation-manifest"}, types)
 				pushedImage = ref.Context().Digest(manifest.Manifests[0].Digest.String()).String()
 			}
-			diffoci(t, directImage, pushedImage)
+			var diffFlags []string
+			if outFlag == "tar-path" {
+				// a docker-archive cannot carry the OCI mediatypes of the base image
+				diffFlags = []string{"--semantic"}
+			}
+			diffoci(t, directImage, pushedImage, diffFlags...)
 		})
 	}
 }
