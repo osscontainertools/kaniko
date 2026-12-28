@@ -551,7 +551,7 @@ func fakeWarmerSources(t *testing.T, test types.GoldenTest) {
 	origRemote, origLocal := warmer.RemoteSource, warmer.LocalSource
 	origLookup := warmer.AddSourceLookup
 	origGetImage := kremote.GetImage
-	// Resolving ADD sources reads every base image, the warmer plans show none of their content.
+	// resolving ADD sources reads every base image
 	kremote.GetImage = fakeRegistryImage
 	warmer.RemoteSource = fakeRemoteImage
 	warmer.LocalSource = func(_ *config.CacheOptions, key, _ string) (v1.Image, error) {

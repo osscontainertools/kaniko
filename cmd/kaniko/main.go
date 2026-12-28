@@ -14,10 +14,6 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package main is a single kaniko binary that changes its behaviour based on
-// the name it was invoked as (busybox style). Create a hardlink or symlink
-// named `executor` to run a build, or `warmer` to warm the layer cache.
-// Invoked as anything else (including `kaniko`) it prints usage and exits.
 package main
 
 import (

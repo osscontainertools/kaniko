@@ -2671,6 +2671,10 @@ func TestPushFromArtifact(t *testing.T) {
 				t.Helper()
 				flags := []string{"run", "--rm", "--net=host", "-v", outFlag + ":/out", "-v", contextDir + ":/workspace:ro"}
 				flags = addKanikoEnvFlags(flags, t.Name())
+				if outFlag == "tar-path" {
+					// a docker-archive cannot carry OCI mediatypes, so both builds must produce docker ones
+					flags = append(flags, "-e", "FF_KANIKO_OCI_SCRATCH_BASE=0")
+				}
 				flags = addAuthFlags(flags)
 				flags = addCoverageFlags(flags)
 				flags = append(flags, ExecutorImage)
@@ -2681,9 +2685,14 @@ func TestPushFromArtifact(t *testing.T) {
 				}
 			}
 
+			dockerfile := "/workspace/Dockerfile.trivial"
+			if outFlag == "tar-path" {
+				dockerfile = "/workspace/Dockerfile.scratch"
+			}
+
 			// Reference: direct kaniko build & push, reproducible.
 			runExecutor(
-				"-f", "/workspace/Dockerfile.trivial",
+				"-f", dockerfile,
 				"-c", "/workspace",
 				"-d", directImage,
 				"--reproducible",
@@ -2691,7 +2700,7 @@ func TestPushFromArtifact(t *testing.T) {
 
 			// Two-step: build to an artifact (no push), then push from it.
 			runExecutor(append([]string{
-				"-f", "/workspace/Dockerfile.trivial",
+				"-f", dockerfile,
 				"-c", "/workspace",
 				"--no-push",
 				artifactFlags[0], "/out/image",
@@ -2723,12 +2732,7 @@ func TestPushFromArtifact(t *testing.T) {
 				testutil.CheckDeepEqual(t, []string{"", "attestation-manifest"}, types)
 				pushedImage = ref.Context().Digest(manifest.Manifests[0].Digest.String()).String()
 			}
-			var diffFlags []string
-			if outFlag == "tar-path" {
-				// a docker-archive cannot carry the OCI mediatypes of the base image
-				diffFlags = []string{"--semantic"}
-			}
-			diffoci(t, directImage, pushedImage, diffFlags...)
+			diffoci(t, directImage, pushedImage)
 		})
 	}
 }
