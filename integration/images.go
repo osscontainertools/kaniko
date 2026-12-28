@@ -263,6 +263,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_ISOLATE_CACHE_PUSH=1",
 	"FF_KANIKO_LAYER_HINTS=1",
 	"FF_KANIKO_LITERAL_PATH_PREFIX=1",
+	"FF_KANIKO_LOCAL_CONTEXT_SUB_PATH=1",
 	"FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=1",
 	"FF_KANIKO_MAINTAINER=1",
 	"FF_KANIKO_NATIVE_COPY=1",
@@ -1682,7 +1683,8 @@ func (d *DockerFileBuilder) buildRelativePathsImage(t *testing.T, config *integr
 	dockerRunFlags = append(dockerRunFlags, executorImage,
 		"-f", dockerfile,
 		"-d", kanikoImage,
-		"-c", buildContextPath)
+		"-c", ".",
+		"--context-sub-path", buildContextPath)
 
 	kanikoCmd := exec.Command("docker", dockerRunFlags...)
 

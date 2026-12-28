@@ -53,6 +53,9 @@ type BuildContext interface {
 // GetBuildContext parses srcContext for the prefix and returns related buildcontext
 // parser
 func GetBuildContext(srcContext string, opts BuildOptions) (BuildContext, error) {
+	if !strings.Contains(srcContext, "://") {
+		return &Dir{context: srcContext}, nil
+	}
 	split := strings.SplitAfter(srcContext, "://")
 	if len(split) > 1 {
 		prefix := split[0]
