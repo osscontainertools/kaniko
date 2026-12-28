@@ -17,4 +17,5 @@ CLEAN
 
 FROM base AS final
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 COPY --from=build output output
