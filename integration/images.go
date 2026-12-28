@@ -1612,7 +1612,8 @@ func (d *DockerFileBuilder) buildRelativePathsImage(t *testing.T, config *integr
 	dockerRunFlags = append(dockerRunFlags, executorImage,
 		"-f", dockerfile,
 		"-d", kanikoImage,
-		"-c", buildContextPath)
+		"-c", ".",
+		"--context-sub-path", buildContextPath)
 
 	kanikoCmd := exec.Command("docker", dockerRunFlags...)
 

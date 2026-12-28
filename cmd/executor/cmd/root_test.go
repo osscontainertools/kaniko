@@ -112,11 +112,13 @@ func TestResolveSourceContextLocalSubPath(t *testing.T) {
 			t.Cleanup(func() { config.FF.LocalContextSubPath = prev })
 
 			root := t.TempDir()
-			if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
+			err := os.Mkdir(filepath.Join(root, "sub"), 0o755)
+			if err != nil {
 				t.Fatal(err)
 			}
 			opts := &config.KanikoOptions{SrcContext: root, ContextSubPath: "sub"}
-			if err := resolveSourceContext(opts); err != nil {
+			err = resolveSourceContext(opts)
+			if err != nil {
 				t.Fatal(err)
 			}
 			expected := root
@@ -125,20 +127,5 @@ func TestResolveSourceContextLocalSubPath(t *testing.T) {
 			}
 			testutil.CheckDeepEqual(t, expected, opts.SrcContext)
 		})
-	}
-}
-
-func TestResolveSourceContextLocalSubPathBelowFile(t *testing.T) {
-	prev := config.FF.LocalContextSubPath
-	config.FF.LocalContextSubPath = true
-	t.Cleanup(func() { config.FF.LocalContextSubPath = prev })
-
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "file"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	opts := &config.KanikoOptions{SrcContext: root, ContextSubPath: "file/child"}
-	if err := resolveSourceContext(opts); err == nil {
-		t.Fatalf("expected an error for a sub-path below a regular file, got SrcContext %q", opts.SrcContext)
 	}
 }

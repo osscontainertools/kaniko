@@ -122,7 +122,8 @@ with an out of memory error. Defaults to true.
 
 ## Flag `--context-sub-path`
 
-Set a sub path within the given remote `--context`. A local `--context` ignores it.
+Set a sub path within the given `--context`.
+A local directory `--context` ignores it unless [`FF_KANIKO_LOCAL_CONTEXT_SUB_PATH`](feature-flags.md#flag-ff_kaniko_local_context_sub_path) is set.
 
 Its particularly useful when your context is, for example, a git repository, and
 you want to build one of its subfolders instead of the root folder.

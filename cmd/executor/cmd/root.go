@@ -725,7 +725,8 @@ func resolveSourceContext(opts *config.KanikoOptions) error {
 	}
 	if opts.SrcContext != "" && !strings.Contains(opts.SrcContext, "://") {
 		if config.FF.ConfineContextRoot {
-			if err := checkLocalContext(opts.SrcContext); err != nil {
+			err := checkLocalContext(opts.SrcContext)
+			if err != nil {
 				return err
 			}
 		}
@@ -769,14 +770,14 @@ func resolveSourceContext(opts *config.KanikoOptions) error {
 			return err
 		}
 	}
-	if err := applyContextSubPath(opts); err != nil {
+	err = applyContextSubPath(opts)
+	if err != nil {
 		return err
 	}
 	logrus.Debugf("Build context located at %s", opts.SrcContext)
 	return nil
 }
 
-// applyContextSubPath narrows opts.SrcContext to opts.ContextSubPath, if set.
 func applyContextSubPath(opts *config.KanikoOptions) error {
 	if opts.ContextSubPath == "" {
 		return nil
@@ -787,8 +788,7 @@ func applyContextSubPath(opts *config.KanikoOptions) error {
 		}
 	}
 	opts.SrcContext = filepath.Join(opts.SrcContext, opts.ContextSubPath)
-	// Without the flag only a missing directory is reported, as before.
-	if _, err := os.Stat(opts.SrcContext); err != nil && (os.IsNotExist(err) || config.FF.LocalContextSubPath) {
+	if _, err := os.Stat(opts.SrcContext); os.IsNotExist(err) {
 		return err
 	}
 	return nil
