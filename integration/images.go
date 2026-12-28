@@ -809,10 +809,19 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/composer, use RUN --mount=type=cache or remove it in the same RUN",
 			"HINT SnapshotCacheDir: 12B in 2 files under 2 __pycache__ directories in /app, set ARG PYTHONDONTWRITEBYTECODE=1",
 			"HINT SnapshotCacheDir: 6B in 1 files under /.pytest_cache, remove it in the same RUN or build it in a separate stage",
+			"HINT SnapshotCacheDir: 6B in 1 files under /opt/conda/pkgs, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.nuget/packages, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.ivy2/cache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/coursier, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.ccache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /root/.cache/bazel, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /app/node_modules/.cache, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/zypp, use RUN --mount=type=cache or remove it in the same RUN",
+			"HINT SnapshotCacheDir: 6B in 1 files under /var/cache/pacman/pkg, use RUN --mount=type=cache or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.git-credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.ssh/id_rsa, use RUN --mount=type=secret or remove it in the same RUN",
-			"HINT SnapshotMetadataRewrite: 2.097MB in /app/metadata-rewrite.bin added on line 46 had its metadata (mode/owner) rewritten, set ownership and permissions in the RUN that creates it",
+			"HINT SnapshotMetadataRewrite: 2.097MB in /app/metadata-rewrite.bin added on line 64 had its metadata (mode/owner) rewritten, set ownership and permissions in the RUN that creates it",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)

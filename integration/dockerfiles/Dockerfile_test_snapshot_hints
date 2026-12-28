@@ -17,6 +17,15 @@ RUN mkdir -p \
         /app/a/__pycache__ \
         /app/b/__pycache__ \
         /.pytest_cache \
+        /opt/conda/pkgs \
+        /root/.nuget/packages \
+        /root/.ivy2/cache \
+        /root/.cache/coursier \
+        /root/.ccache \
+        /root/.cache/bazel \
+        /app/node_modules/.cache \
+        /var/cache/zypp \
+        /var/cache/pacman/pkg \
     && for d in \
         /root/.cache/ty \
         /root/.mypy_cache \
@@ -35,6 +44,15 @@ RUN mkdir -p \
         /app/a/__pycache__ \
         /app/b/__pycache__ \
         /.pytest_cache \
+        /opt/conda/pkgs \
+        /root/.nuget/packages \
+        /root/.ivy2/cache \
+        /root/.cache/coursier \
+        /root/.ccache \
+        /root/.cache/bazel \
+        /app/node_modules/.cache \
+        /var/cache/zypp \
+        /var/cache/pacman/pkg \
     ; do echo cache > "$d/index"; done
 
 # Credential files, including a zero-byte one that must not be reported.
