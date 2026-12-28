@@ -49,7 +49,6 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/types"
 	"github.com/moby/buildkit/frontend/dockerfile/command"
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
-	"github.com/moby/sys/user"
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/addcache"
 	"github.com/osscontainertools/kaniko/pkg/assert"
@@ -2557,23 +2556,7 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		if stage.Push {
 			// Only an unpacked stage has its account files on disk, and a mounted one is not the image's.
 			if config.FF.LayerHints && needsRootFS {
-				userName, groupName, _ := strings.Cut(sb.cf.Config.User, ":")
-				passwdPath := filepath.Join(config.RootDir, "etc/passwd")
-				_, err = strconv.Atoi(userName)
-				if userName != "" && errors.Is(err, strconv.ErrSyntax) && !util.CheckIgnoreList(passwdPath) {
-					users, lookupErr := user.ParsePasswdFileFilter(passwdPath, func(u user.User) bool { return u.Name == userName })
-					if len(users) == 0 && (lookupErr == nil || os.IsNotExist(lookupErr)) {
-						hint.Report(hint.UserUnknown, "user %q is not in the final /etc/passwd, create it in the image or use a numeric UID", userName)
-					}
-				}
-				groupPath := filepath.Join(config.RootDir, "etc/group")
-				_, err = strconv.Atoi(groupName)
-				if groupName != "" && errors.Is(err, strconv.ErrSyntax) && !util.CheckIgnoreList(groupPath) {
-					groups, lookupErr := user.ParseGroupFileFilter(groupPath, func(g user.Group) bool { return g.Name == groupName })
-					if len(groups) == 0 && (lookupErr == nil || os.IsNotExist(lookupErr)) {
-						hint.Report(hint.GroupUnknown, "group %q is not in the final /etc/group, create it in the image or use a numeric GID", groupName)
-					}
-				}
+				reportAccountHints(config.RootDir, sb.cf.Config.User)
 			}
 			created := time.Now()
 			sourceImage, err = mutate.CreatedAt(sourceImage, v1.Time{Time: created})
