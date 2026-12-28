@@ -76,6 +76,26 @@ const (
 // can be removed once buildkit releases this fix
 // https://github.com/moby/buildkit/issues/6712
 var imageChecks = map[string]func(*testing.T, string){
+	"Dockerfile_test_run_secret_hint": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		img, err := getImage(kanikoImage)
+		if err != nil {
+			t.Fatalf("getImage %s: %v", kanikoImage, err)
+		}
+		cfg, err := img.ConfigFile()
+		if err != nil {
+			t.Fatalf("config of %s: %v", kanikoImage, err)
+		}
+		count := 0
+		for _, entry := range cfg.History {
+			if strings.Contains(entry.CreatedBy, "01234567"+"89ABCDEF") || strings.Contains(entry.CreatedBy, "FEDCBA98"+"76543210") {
+				count++
+			}
+		}
+		if count != 2 {
+			t.Errorf("history must contain both literal-token RUN instructions, got %d", count)
+		}
+	},
 	"Dockerfile_test_issue_mz334": func(t *testing.T, kanikoImage string) {
 		t.Helper()
 		// inspect reads the daemon, the build only pushed to the registry

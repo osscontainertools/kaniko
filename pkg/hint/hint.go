@@ -39,6 +39,7 @@ const (
 	ElfLoaderMissing        Rule = "ElfLoaderMissing"
 	EntrypointNotRunnable   Rule = "EntrypointNotRunnable"
 	RunApkCacheMount        Rule = "RunApkCacheMount"
+	RunSecret               Rule = "RunSecret"
 	WorkdirIgnored          Rule = "WorkdirIgnored"
 	EnvSecret               Rule = "EnvSecret"
 	EnvBuildOnly            Rule = "EnvBuildOnly"
