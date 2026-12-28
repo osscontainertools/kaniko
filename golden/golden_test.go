@@ -228,6 +228,7 @@ var previewEnv = map[string]string{
 	"FF_KANIKO_RUN_NETWORK_NONE":             "1",
 	"FF_KANIKO_SHARED_LAYER_CACHE":           "1",
 	"FF_KANIKO_SKIP_CACHED_SOURCES":          "1",
+	"FF_KANIKO_SKIP_UNREAD_SNAPSHOTS":        "1",
 	"FF_KANIKO_SKIP_UNSET_BUILD_ARGS":        "1",
 	"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS": "1",
 	"FF_KANIKO_WARMER_BUILD_ARGS":            "1",

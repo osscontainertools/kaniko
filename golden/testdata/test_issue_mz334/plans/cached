@@ -15,6 +15,7 @@ SAVE STAGE /kaniko/stages/1
 
 FROM second AS third
   UNPACK /kaniko/stages/1
+  SKIP SNAPSHOTS
 RUN touch /bli
   CACHE HIT: 3a267e9eab738aef490c14130100de22f72cb59f27d1944ea7a156b04243d00c
 SAVE FILES [/bli] /kaniko/deps/2
@@ -22,6 +23,7 @@ CLEAN
 
 FROM second AS final
   UNPACK /kaniko/stages/1
+  SKIP SNAPSHOTS
 COPY --from=first /blubb /blubb
   CACHE REDIRECT MISS: 08cbb69fc33c0f8e866dca205f31f87d7b64e3a558ff4025b90c422ded171f1d
 COPY --from=third /bli /bli

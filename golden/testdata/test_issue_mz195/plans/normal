@@ -4,10 +4,12 @@ SAVE STAGE /kaniko/stages/0
 
 FROM first-stage AS third-stage
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 RUN touch test
 SAVE FILES [test] /kaniko/deps/2
 CLEAN
 
 FROM first-stage AS fifth-stage
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 COPY --from=third-stage test test

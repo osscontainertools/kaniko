@@ -8,11 +8,13 @@ CLEAN
 
 FROM build AS variant
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 RUN --mount=type=bind,from=build,source=/out-${VARIANT},target=/value cp /value /variant
 SAVE FILES [/variant] /kaniko/deps/1
 CLEAN
 
 FROM scratch
+  SKIP SNAPSHOTS
 ARG TARGETARCH
 RUN --mount=type=bind,from=build,source=/out-${TARGETARCH},target=/arch cat /arch
 COPY --from=variant /variant /variant

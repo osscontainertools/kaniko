@@ -7,6 +7,7 @@ CLEAN
 
 FROM base AS build
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 RUN install more
 RUN compile
 SAVE FILES [output] /kaniko/deps/2
@@ -14,4 +15,5 @@ CLEAN
 
 FROM base AS final
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 COPY --from=build output output
