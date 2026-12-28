@@ -1582,6 +1582,7 @@ RUN foobar
 				args:  dockerfile.NewBuildArgs([]string{}), // required or code will panic
 				image: _image,
 				cf:    cf,
+				push:  true,
 			}
 			originalPushCache := pushCache
 			defer func() { pushCache = originalPushCache }()
