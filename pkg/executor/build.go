@@ -851,7 +851,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 		logrus.Info(command.String())
 
-		if config.FF.LayerHints {
+		if config.FF.LayerHints && (!opts.SingleSnapshot || index == lastRunnableIdx) {
 			switch command.(type) {
 			case *commands.RunCommand, *commands.RunMarkerCommand, *commands.CachingRunCommand:
 				if hint.ContainsToken(command.String()) {
