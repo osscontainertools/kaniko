@@ -2178,6 +2178,9 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 			if err != nil {
 				return fmt.Errorf("precompute: %w", err)
 			}
+			if config.FF.StripLayerAnnotations {
+				baseImage = image_util.WithoutLayerAnnotations(baseImage)
+			}
 			if config.FF.AlignHistory {
 				baseImage, err = image_util.AlignHistory(baseImage)
 				if err != nil {
@@ -2464,6 +2467,9 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 		if err != nil {
 			return err
 		}
+		if config.FF.StripLayerAnnotations {
+			baseImage = image_util.WithoutLayerAnnotations(baseImage)
+		}
 		if config.FF.AlignHistory {
 			baseImage, err = image_util.AlignHistory(baseImage)
 			if err != nil {
@@ -2680,9 +2686,6 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 				if err != nil {
 					return err
 				}
-			}
-			if config.FF.StripLayerAnnotations {
-				sourceImage = image_util.WithoutLayerAnnotations(sourceImage)
 			}
 			pushImage := sourceImage
 			var pushIndex v1.ImageIndex

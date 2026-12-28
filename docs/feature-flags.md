@@ -71,7 +71,6 @@ FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
 FF_KANIKO_STRICT_WHITEOUTS=true
-FF_KANIKO_STRIP_LAYER_ANNOTATIONS=true
 FF_KANIKO_TAR_IMPLICIT_DIR_MODE=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
 FF_KANIKO_UNPACK_XZ=true
@@ -91,6 +90,7 @@ FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_SNAPSHOT_VOLUMES=true
+FF_KANIKO_STRIP_LAYER_ANNOTATIONS=true
 FF_KANIKO_USER_DEFAULT_ROOT_GROUP=true
 ```
 
@@ -862,9 +862,10 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_STRIP_LAYER_ANNOTATIONS`
 
 The built image's manifest keeps the annotations of the base image's layers.
-Set this flag to `true` to remove them, except `containerd.io/snapshot/*`, `io.containers.estargz.uncompressed-size` and `org.opencontainers.image.enc.*`. Annotations of the base image's config are removed too.
+Set this flag to `true` to remove them, and the annotations of the base image's config, when the base image is loaded.
+`containerd.io/snapshot/*`, `io.containers.estargz.uncompressed-size` and `org.opencontainers.image.enc.*` stay, as they are needed to pull or decrypt the layers.
 Defaults to `false`.
-Becomes default in `v1.30.0`.
+Currently no plans to activate.
 
 ## Flag `FF_KANIKO_TAR_IMPLICIT_DIR_MODE`
 
