@@ -117,8 +117,8 @@ We thank Siemens for their generous support, and especially the team behind [ope
 
 - **[Docker](https://www.docker.com)**: Docker-Sponsored Open Source programme
 - **[CodeRabbit](https://www.coderabbit.ai)**: code reviews
-- **[GitLab](https://about.gitlab.com)**: CI minutes through GitLab for Open Source
 - **[Firn](https://firnlayers.com)**: team plan (run by kaniko maintainers)
+- **[GitLab](https://about.gitlab.com)**: CI minutes through GitLab for Open Source
 - **[Anthropic](https://www.anthropic.com)**: Claude subscription and security scanning
 
 ### Individuals
