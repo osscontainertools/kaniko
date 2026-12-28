@@ -717,32 +717,17 @@ func MountSources(command DockerCommand) []string {
 	return sources
 }
 
-func RunPkgUsage(command DockerCommand, shell []string) [hint.PkgManagerCount]hint.PkgAction {
+// RunText is the RUN instruction with its heredocs, empty for other commands.
+func RunText(command DockerCommand) string {
 	run, ok := command.(runInstruction)
-	if !ok {
-		return [hint.PkgManagerCount]hint.PkgAction{}
+	if !ok || run.instruction() == nil {
+		return ""
 	}
-	cmdRun := run.instruction()
-	if cmdRun == nil {
-		return [hint.PkgManagerCount]hint.PkgAction{}
+	parts := []string{command.String()}
+	for _, f := range run.instruction().Files {
+		parts = append(parts, f.Data)
 	}
-	switch {
-	case !cmdRun.PrependShell:
-		return hint.AnalyzePkgExec(cmdRun.CmdLine)
-	case len(shell) > 0 && !hint.IsPosixShell(shell[0]):
-		return [hint.PkgManagerCount]hint.PkgAction{}
-	}
-	script := strings.Join(cmdRun.CmdLine, " ")
-	if len(cmdRun.Files) == 1 && parser.MustParseHeredoc(script) != nil {
-		script = cmdRun.Files[0].Data
-		if cmdRun.Files[0].Chomp {
-			script = parser.ChompHeredocContent(script)
-		}
-		if !hint.HasPosixShebang(script) {
-			return [hint.PkgManagerCount]hint.PkgAction{}
-		}
-	}
-	return hint.AnalyzePkgShell(script)
+	return strings.Join(parts, "\n")
 }
 
 type runInstruction interface {

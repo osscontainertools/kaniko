@@ -1,32 +1,10 @@
 ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox AS base
-RUN mkdir -p /usr/local/bin && printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/apt-get && chmod +x /usr/local/bin/apt-get && for b in apt apk pacman; do cp /usr/local/bin/apt-get /usr/local/bin/$b; done
-RUN echo "apt-get update" # apt-get update
-RUN apt-get -qq -o Acquire::Retries=3 >/dev/null 2>&1 update
-RUN DEBIAN_FRONTEND=noninteractive env /usr/local/bin/apt-get -y --no-install-recommends install curl
-RUN apt-get update && apt-get install -y jq
-RUN sh -ec "apt-get update && apt-get install -y git"
-RUN <<EOF
-apt-get update
-apt-get install -y wget
-EOF
-RUN apk -X http://example.invalid/repo update
-RUN apk add --no-cache git
-RUN apk add --virtual .build-deps curl
-RUN apk update && apk add jq
-RUN apk add -U bash
-RUN pacman -Sy
-RUN pacman -Scc --noconfirm
-RUN pacman -r /mnt -S --overwrite '*' --noconfirm curl
-RUN pacman -Syu --noconfirm jq
-RUN apt update
-RUN <<EOF
-cat <<'TEXT' > /tmp/script
-apt-get install -y x
-TEXT
-EOF
-RUN f() { apt-get install -y x; }
-RUN if false; then apt-get install -y x; fi
-RUN case x in y) apt-get install -y x ;; esac
+RUN mkdir -p /var/lib/apt/lists /var/lib/dpkg/info /var/cache/apk /lib/apk/db /var/lib/pacman/sync /var/lib/pacman/local
+RUN touch /var/lib/apt/lists/deb.example_Packages /var/cache/apk/APKINDEX.1234.tar.gz /var/lib/pacman/sync/core.db
+RUN echo update > /var/lib/dpkg/info/fresh.list
+RUN touch /var/lib/dpkg/info/curl.list
+RUN echo jq > /lib/apk/db/installed
+RUN echo --no-cache >> /lib/apk/db/installed
 FROM base
-RUN ["apt", "install", "-y", "vim"]
+RUN mkdir /var/lib/pacman/local/curl && touch /var/lib/pacman/local/curl/desc
