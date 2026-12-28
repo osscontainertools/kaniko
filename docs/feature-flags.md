@@ -861,9 +861,9 @@ Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_STRIP_LAYER_ANNOTATIONS`
 
-The built image's manifest keeps the annotations of the base image's layers.
-Set this flag to `true` to remove them, and the annotations of the base image's config, when the base image is loaded.
-`containerd.io/snapshot/*`, `io.containers.estargz.uncompressed-size` and `org.opencontainers.image.enc.*` stay, as they are needed to pull or decrypt the layers.
+The image you build keeps the annotations of your base image's layers.
+Set this flag to `true` to remove them.
+Annotations that are needed to pull or decrypt a layer are kept.
 Defaults to `false`.
 Currently no plans to activate.
 
