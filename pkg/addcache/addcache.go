@@ -30,6 +30,8 @@ import (
 
 	"github.com/opencontainers/go-digest"
 	"github.com/osscontainertools/kaniko/pkg/assert"
+	"github.com/osscontainertools/kaniko/pkg/config"
+	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 )
 
@@ -100,7 +102,11 @@ func Store(cacheDir, src string, checksum digest.Digest, force bool) (string, er
 		return "", fmt.Errorf("creating ADD cache directory: %w", err)
 	}
 
-	resp, err := http.Get(src) //nolint:noctx
+	client := http.DefaultClient
+	if config.FF.BlockLocalFetch {
+		client = util.SafeHTTPClient()
+	}
+	resp, err := client.Get(src) //nolint:noctx
 	if err != nil {
 		return "", err
 	}

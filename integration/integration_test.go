@@ -1891,6 +1891,7 @@ func TestAddCache(t *testing.T) {
 		for _, envVariable := range WarmerEnv {
 			cmdArgs = append(cmdArgs, "-e", envVariable)
 		}
+		cmdArgs = append(cmdArgs, "-e", "FF_KANIKO_BLOCK_LOCAL_FETCH=0")
 		cmdArgs = addAuthFlags(cmdArgs)
 		cmdArgs = addCoverageFlags(cmdArgs)
 		cmdArgs = append(cmdArgs, WarmerImage,
@@ -1919,6 +1920,7 @@ func TestAddCache(t *testing.T) {
 			"-v", cacheDir+":/cache",
 		)
 		cmdArgs = addKanikoEnvFlags(cmdArgs, t.Name())
+		cmdArgs = append(cmdArgs, "-e", "FF_KANIKO_BLOCK_LOCAL_FETCH=0")
 		cmdArgs = addAuthFlags(cmdArgs)
 		cmdArgs = addCoverageFlags(cmdArgs)
 		cmdArgs = append(cmdArgs,
