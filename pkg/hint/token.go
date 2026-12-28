@@ -78,14 +78,6 @@ func ContainsToken(s string) bool {
 	return len(tokenSecrets(s)) > 0
 }
 
-func IsSecretValue(s string) bool {
-	s = strings.TrimSpace(s)
-	if s == "" || strings.HasPrefix(s, "$") || strings.HasPrefix(s, "<") {
-		return false
-	}
-	return ContainsToken(s) || (strings.ContainsAny(s, "0123456789") && shannonEntropy(s) >= minTokenEntropy)
-}
-
 func RedactTokens(s string) string {
 	spans := tokenSecrets(s)
 	if len(spans) == 0 {

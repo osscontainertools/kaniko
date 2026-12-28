@@ -18,10 +18,8 @@ package snapshot
 
 import (
 	"archive/tar"
-	"cmp"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -254,6 +252,8 @@ var sensitiveTokenPaths = []string{
 
 const maxSensitiveFileBytes = 1 << 20
 
+var base64Run = regexp.MustCompile(`[A-Za-z0-9+/]{32,}`)
+
 func isSensitiveFile(file string, source HintSource) bool {
 	hasSuffix := func(p string) bool { return strings.HasSuffix(file, p) }
 	always := false
@@ -293,81 +293,10 @@ func isSensitiveFile(file string, source HintSource) bool {
 	if hint.ContainsToken(string(data)) {
 		return true
 	}
-	switch {
-	case strings.HasSuffix(file, "/.docker/config.json"):
-		return dockerConfigHasSecret(data)
-	case strings.HasSuffix(file, "/.kube/config"):
-		return kubeConfigHasSecret(data)
-	default:
-		return false
-	}
-}
-
-func decodeBase64(s string) (string, error) {
-	s = strings.TrimSpace(s)
-	b, err := base64.StdEncoding.DecodeString(s)
-	if err != nil {
-		b, err = base64.RawStdEncoding.DecodeString(s)
-	}
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
-}
-
-func dockerConfigHasSecret(data []byte) bool {
-	var cfg struct {
-		Auths map[string]struct {
-			Auth          string `json:"auth"`
-			Password      string `json:"password"`
-			IdentityToken string `json:"identitytoken"`
-			RegistryToken string `json:"registrytoken"`
-		} `json:"auths"`
-	}
-	err := json.Unmarshal(data, &cfg)
-	if err != nil {
-		logrus.Debugf("Parsing docker config for hints: %v", err)
-		return false
-	}
-	for _, entry := range cfg.Auths {
-		if entry.Auth != "" {
-			decoded, err := decodeBase64(entry.Auth)
-			if err != nil {
-				logrus.Debugf("Decoding docker auth for hints: %v", err)
-			} else {
-				_, pass, hasPass := strings.Cut(decoded, ":")
-				if hint.ContainsToken(decoded) || (hasPass && hint.IsSecretValue(pass)) {
-					return true
-				}
-			}
-		}
-		if slices.ContainsFunc([]string{entry.Password, entry.IdentityToken, entry.RegistryToken}, hint.IsSecretValue) {
+	for _, run := range base64Run.FindAllString(string(data), -1) {
+		decoded, err := base64.RawStdEncoding.DecodeString(run)
+		if err == nil && hint.ContainsToken(string(decoded)) {
 			return true
-		}
-	}
-	return false
-}
-
-var kubeFieldFormat = regexp.MustCompile(`(?:^|[{,\s])"?(client-key-data|token|password)"?\s*:\s*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s#,\}\]]+))`)
-
-func kubeConfigHasSecret(data []byte) bool {
-	for line := range strings.SplitSeq(string(data), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "#") {
-			continue
-		}
-		for _, m := range kubeFieldFormat.FindAllStringSubmatch(line, -1) {
-			key := m[1]
-			val := cmp.Or(m[2], m[3], m[4])
-			if key == "client-key-data" {
-				decoded, err := decodeBase64(val)
-				if err != nil {
-					logrus.Debugf("Decoding kubeconfig %s for hints: %v", key, err)
-				} else if hint.ContainsToken(decoded) {
-					return true
-				}
-			} else if hint.IsSecretValue(val) {
-				return true
-			}
 		}
 	}
 	return false
