@@ -222,6 +222,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_ALIGN_HISTORY=1",
 	"FF_KANIKO_ARG_LITERAL_NAME=1",
 	"FF_KANIKO_BAKE_DEFAULT_LAST_STAGE=1",
+	"FF_KANIKO_BAKE_RESET_VOLUMES=1",
 	"FF_KANIKO_CACHE_ADD_SOURCES=1",
 	"FF_KANIKO_CACHE_COPY_FROM=1",
 	"FF_KANIKO_CACHE_HASH_BLAKE3=1",
@@ -644,6 +645,8 @@ var diffArgsMap = map[string][]string{
 	// each matrix instance writes its variant to /variant
 	"TestBake/test_bake_matrix/app-slim": {"--extra-ignore-file-content=false"},
 	"TestBake/test_bake_matrix/app-full": {"--extra-ignore-file-content=false"},
+	// kaniko leaves volume content out of the image without FF_KANIKO_SNAPSHOT_VOLUMES
+	"TestBake/test_bake_volume/first": {"--extra-ignore-files=vol/", "--extra-ignore-layer-length-mismatch"},
 	// mz511: We delete the builtin file /etc/nsswitch.conf to verify that secrets are persisted
 	// But we discovered a new issue with this. For builtins, buildkit will emit "whiteout" files,
 	// to remember that it was removed, we don't. So we end up with a diff in the resulting image.
