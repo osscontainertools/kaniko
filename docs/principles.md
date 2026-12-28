@@ -47,6 +47,19 @@ Once a feature flag is removed, its name is not used again for anything else. A 
 ### Behavior fixes do not invalidate caches
 
 A fix does not change cache keys to throw away layers built with the old behavior. Users with an existing cache keep their cache hits.
+New syntax changes the cache key only of builds that use it.
+
+### Credentials are never CLI arguments
+
+CLI arguments end up in pod specs and process listings. kaniko takes credentials and tokens from environment variables or from files, such as `GIT_TOKEN_FILE`.
+
+### Layer hints have no false positives
+
+A layer hint only warns about an obvious mistake. If it is unclear, kaniko stays silent.
+
+### Layer hints cost no performance
+
+If a faster path loses the information a layer hint needs, kaniko takes the faster path and drops the hint.
 
 ### `--dryrun` renders the plan only
 

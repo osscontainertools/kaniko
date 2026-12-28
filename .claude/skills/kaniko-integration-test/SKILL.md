@@ -11,7 +11,7 @@ Integration tests build a Dockerfile with real kaniko (inside `docker run`) and 
 
 The test framework globs `integration/dockerfiles/Dockerfile_test_*` into `allDockerfiles`. Which suite runs a given file is decided in `integration/images.go`:
 
-- **TestRun** (default): builds with both docker and kaniko, then diffs the two images with `diffoci` (not container-diff, which the fork no longer uses). Every discovered `Dockerfile_test_*` lands here unless excluded. Use it for build correctness (the kaniko output must match docker). diffoci runs with `--extra-ignore-file-content`, so it compares file sizes, not contents. To assert a runtime effect like uid/gid, use a `RUN` that fails the build on a wrong value, for example `RUN test "$(id -g)" = 1000`.
+- **TestRun** (default): builds with both docker and kaniko, then diffs the two images with `diffoci` (not container-diff, which the fork no longer uses). Every discovered `Dockerfile_test_*` lands here unless excluded. Use it for build correctness (the kaniko output must match docker). diffoci runs with `--extra-ignore-file-content`, so it compares file sizes, not contents. It also compares file metadata such as mode and ownership, see `docs/testplan.md`.
 - **TestCache**: builds the same Dockerfile twice against one cache repo, then asserts the two kaniko images are identical (`verifyBuildWith`). Register the file in `d.TestCacheDockerfiles` (this also excludes it from TestRun). Use it for anything cache related: cache hits, layer reuse, and the `FF_KANIKO_CACHE_LOOKAHEAD` precompute assertions. Two cache misses also produce identical images, so a test about cache hits adds a `cacheHitOutputChecks` entry that asserts the hit in the second build's log. A key that fails to invalidate needs a changed input between the builds, which TestCache cannot express yet: add that to TestCache rather than another test like `TestCacheInvalidatesOnAllowlistedFileChange`.
 - **TestLayers**: runs every discovered Dockerfile, no registration. Select it with `-run` when you target layer counts.
 - **TestWarmer / TestReproducible**: niche suites, register in the matching map only when you specifically target the warmer or reproducibility. TestReproducible also needs `baseRefs` and `layerMediaTypes` entries for the file in `TestReproducible`.
@@ -31,7 +31,7 @@ Comment convention (see `Dockerfile_test_issue_mz655`, `Dockerfile_test_issue_34
 - A few short lines on the mechanism so the scenario explains the bug on its own.
 - Plain short sentences, no em-dashes or semicolons.
 
-A TestRun Dockerfile only sets up the scenario. Do not add assertion steps for what diffoci already compares, like `RUN [ -f /real/README.md ] && [ -L /linkdir ]`: the extra layer only adds noise.
+A TestRun Dockerfile only sets up the scenario. Do not add assertion steps for what diffoci already compares, like `RUN [ -f /real/README.md ] && [ -L /linkdir ]`: the extra layer only adds noise. To check which user or group a `RUN` runs as, let it create a file, and `diffoci` compares the owner.
 
 Keep the Dockerfile minimal: the fewest stages and layers that still reproduce. If a count is flaky, push it up until it is reliable rather than shipping a flaky repro.
 
