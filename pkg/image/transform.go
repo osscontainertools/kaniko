@@ -313,9 +313,8 @@ func (n *noAnnotationsImage) Digest() (v1.Hash, error) {
 	return partial.Digest(n)
 }
 
-// WithoutLayerAnnotations returns an image whose config and layer descriptors keep
-// only the annotations needed to pull or decrypt a blob. The layers are wrapped as
-// well, because appending a layer copies the annotations of its own descriptor.
+// The layers are wrapped as well as the manifest, because appending a layer copies
+// the annotations of its own descriptor.
 func WithoutLayerAnnotations(img v1.Image) v1.Image {
 	return &noLayerAnnotationsImage{Image: img}
 }
