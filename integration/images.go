@@ -938,7 +938,7 @@ var outputChecks = map[string]func(string, []byte) error{
 		for _, s := range []string{
 			"HINT SnapshotBaseDeleted: 5B in /etc/debian_version from the base image is deleted and still takes space in the image, use a smaller base image or copy only what you need into a fresh stage",
 			"HINT SnapshotBaseDeleted: 27.4kB in 5 files under /usr/share/doc/base-files from the base image are deleted and still take space in the image, use a smaller base image or copy only what you need into a fresh stage",
-			"HINT SnapshotRemovedLater: 12B in /etc/issue added on line 6 is deleted again and still takes space in the image, remove it in the same RUN",
+			"HINT SnapshotRemovedLater: 12B in /etc/issue added on line 5 is deleted again and still takes space in the image, remove it in the same RUN",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
