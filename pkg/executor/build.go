@@ -2554,7 +2554,6 @@ func DoBuild(opts *config.KanikoOptions) (out *Output, retErr error) {
 		logrus.Debugf("Mapping stage idx %v to cachekey %v", stage.Index, finalCacheKey)
 
 		if stage.Push {
-			// Only an unpacked stage has its account files on disk, and a mounted one is not the image's.
 			if config.FF.LayerHints && needsRootFS {
 				reportAccountHints(config.RootDir, sb.cf.Config.User)
 			}
