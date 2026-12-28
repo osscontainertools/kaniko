@@ -313,8 +313,7 @@ func (n *noAnnotationsImage) Digest() (v1.Hash, error) {
 	return partial.Digest(n)
 }
 
-// WithoutLayerAnnotations rebuilds img with new layer descriptors. A rewritten manifest
-// alone is not enough, because appending a layer copies the descriptor the layer carries.
+// Appending a layer copies the descriptor it carries, so a rewritten manifest alone is not enough.
 func WithoutLayerAnnotations(img v1.Image) (v1.Image, error) {
 	man, err := img.Manifest()
 	if err != nil {
