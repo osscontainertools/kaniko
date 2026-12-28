@@ -313,106 +313,47 @@ func (n *noAnnotationsImage) Digest() (v1.Hash, error) {
 	return partial.Digest(n)
 }
 
-// The layers are wrapped as well as the manifest, because appending a layer copies
-// the annotations of its own descriptor.
-func WithoutLayerAnnotations(img v1.Image) v1.Image {
-	return &noLayerAnnotationsImage{Image: img}
-}
-
-func dropLayerAnnotations(annotations map[string]string) {
-	maps.DeleteFunc(annotations, func(k, _ string) bool {
-		return !strings.HasPrefix(k, "containerd.io/snapshot/") &&
-			!strings.HasPrefix(k, "org.opencontainers.image.enc.") &&
-			k != "io.containers.estargz.uncompressed-size"
-	})
-}
-
-type noLayerAnnotationsImage struct {
-	v1.Image
-}
-
-func (n *noLayerAnnotationsImage) Manifest() (*v1.Manifest, error) {
-	m, err := n.Image.Manifest()
+// WithoutLayerAnnotations rebuilds img with new layer descriptors. A rewritten manifest
+// alone is not enough, because appending a layer copies the descriptor the layer carries.
+func WithoutLayerAnnotations(img v1.Image) (v1.Image, error) {
+	man, err := img.Manifest()
 	if err != nil {
 		return nil, err
 	}
-	stripped := m.DeepCopy()
-	stripped.Config.Annotations = nil
-	for _, l := range stripped.Layers {
-		dropLayerAnnotations(l.Annotations)
-	}
-	return stripped, nil
-}
-
-func (n *noLayerAnnotationsImage) RawManifest() ([]byte, error) {
-	m, err := n.Manifest()
+	cfg, err := img.ConfigFile()
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(m)
-}
-
-func (n *noLayerAnnotationsImage) Digest() (v1.Hash, error) {
-	return partial.Digest(n)
-}
-
-func (n *noLayerAnnotationsImage) Size() (int64, error) {
-	return partial.Size(n)
-}
-
-func (n *noLayerAnnotationsImage) Layers() ([]v1.Layer, error) {
-	layers, err := n.Image.Layers()
+	layers, err := img.Layers()
 	if err != nil {
 		return nil, err
 	}
-	stripped := make([]v1.Layer, len(layers))
+	addendums := make([]mutate.Addendum, len(layers))
 	for i, l := range layers {
-		stripped[i] = withoutDescriptorAnnotations(l)
+		desc := man.Layers[i].DeepCopy()
+		maps.DeleteFunc(desc.Annotations, func(k, _ string) bool {
+			return !strings.HasPrefix(k, "containerd.io/snapshot/") &&
+				!strings.HasPrefix(k, "org.opencontainers.image.enc.") &&
+				k != "io.containers.estargz.uncompressed-size"
+		})
+		addendums[i] = mutate.Addendum{Layer: withLayerMediaType(l, desc.MediaType), Annotations: desc.Annotations, URLs: desc.URLs}
 	}
-	return stripped, nil
-}
-
-func (n *noLayerAnnotationsImage) LayerByDigest(h v1.Hash) (v1.Layer, error) {
-	l, err := n.Image.LayerByDigest(h)
+	empties := mutate.ConfigMediaType(mutate.MediaType(empty.Image, man.MediaType), man.Config.MediaType)
+	rebuilt, err := mutate.Append(empties, addendums...)
 	if err != nil {
 		return nil, err
 	}
-	return withoutDescriptorAnnotations(l), nil
+	return mutate.ConfigFile(rebuilt, cfg)
 }
 
-func (n *noLayerAnnotationsImage) LayerByDiffID(h v1.Hash) (v1.Layer, error) {
-	l, err := n.Image.LayerByDiffID(h)
-	if err != nil {
-		return nil, err
-	}
-	return withoutDescriptorAnnotations(l), nil
-}
-
+// withLayerMediaType also hides the layer's own descriptor.
 // The MountableLayer stays outermost, push needs it to mount the blob across repositories.
-func withoutDescriptorAnnotations(l v1.Layer) v1.Layer {
+func withLayerMediaType(l v1.Layer, mt types.MediaType) v1.Layer {
 	ml, ok := l.(*remote.MountableLayer)
 	if ok {
-		return &remote.MountableLayer{Layer: &noAnnotationsLayer{Layer: ml.Layer}, Reference: ml.Reference}
+		return &remote.MountableLayer{Layer: &mediaTypeLayer{Layer: ml.Layer, mediaType: mt}, Reference: ml.Reference}
 	}
-	return &noAnnotationsLayer{Layer: l}
-}
-
-type noAnnotationsLayer struct {
-	v1.Layer
-}
-
-func (l *noAnnotationsLayer) Descriptor() (*v1.Descriptor, error) {
-	desc, err := partial.Descriptor(l.Layer)
-	if err != nil {
-		return nil, err
-	}
-	stripped := desc.DeepCopy()
-	dropLayerAnnotations(stripped.Annotations)
-	return stripped, nil
-}
-
-func (l *noAnnotationsLayer) Exists() (bool, error) {
-	return partial.Exists(l.Layer)
+	return &mediaTypeLayer{Layer: l, mediaType: mt}
 }
 
 // ggcr drops diff IDs, history and config changes when the config descriptor is not labelled as an image config.
@@ -492,11 +433,7 @@ func (i *layerRelabeledImage) relabel(l v1.Layer) (v1.Layer, error) {
 	if err != nil {
 		return nil, err
 	}
-	ml, ok := l.(*remote.MountableLayer)
-	if ok {
-		return &remote.MountableLayer{Layer: &mediaTypeLayer{Layer: ml.Layer, mediaType: relabeled}, Reference: ml.Reference}, nil
-	}
-	return &mediaTypeLayer{Layer: l, mediaType: relabeled}, nil
+	return withLayerMediaType(l, relabeled), nil
 }
 
 func (i *layerRelabeledImage) Layers() ([]v1.Layer, error) {
