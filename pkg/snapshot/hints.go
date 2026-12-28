@@ -276,12 +276,15 @@ func isSensitiveFile(file string, source HintSource) bool {
 	if always {
 		return true
 	}
+	if fi.Size() > maxSensitiveFileBytes {
+		return false
+	}
 	f, err := util.FSys.Open(file)
 	if err != nil {
 		logrus.Debugf("Reading %s for hints: %v", file, err)
 		return false
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxSensitiveFileBytes))
+	data, err := io.ReadAll(f)
 	closeErr := f.Close()
 	if closeErr != nil {
 		logrus.Debugf("Closing %s for hints: %v", file, closeErr)
