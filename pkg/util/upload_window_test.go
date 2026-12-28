@@ -21,10 +21,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/osscontainertools/kaniko/pkg/config"
 )
+
+type fixedKeychain struct{ auth authn.Authenticator }
+
+func (k fixedKeychain) Resolve(authn.Resource) (authn.Authenticator, error) {
+	return k.auth, nil
+}
 
 func TestProbeUploadWindow(t *testing.T) {
 	tests := []struct {
@@ -32,23 +40,43 @@ func TestProbeUploadWindow(t *testing.T) {
 		http2       bool
 		window      int
 		silent      bool
+		basicAuth   string // password the registry asks for
+		password    string // password kaniko has
+		timeout     time.Duration
 		expected    int64
 		unknown     bool
 	}{
 		{description: "small window", http2: true, window: 65536, expected: 65536},
-		{description: "no response before the body", http2: true, window: 65536, silent: true, expected: 65536},
+		{description: "no response before the body", http2: true, window: 65536, silent: true, timeout: time.Second, expected: 65536},
+		{description: "large window is not waited out", http2: true, window: 2 << 20, silent: true, timeout: time.Minute, expected: 2 << 20},
 		{description: "default window", http2: true, expected: 1 << 20},
+		{description: "credentials accepted", http2: true, window: 65536, basicAuth: "secret", password: "secret", expected: 65536},
+		{description: "credentials rejected", http2: true, window: 65536, basicAuth: "secret", password: "wrong", unknown: true},
 		{description: "http/1.1 only", unknown: true},
 	}
 
 	for _, test := range tests {
 		t.Run(test.description, func(t *testing.T) {
+			if test.timeout != 0 {
+				previous := uploadWindowProbeTimeout
+				uploadWindowProbeTimeout = test.timeout
+				defer func() { uploadWindowProbeTimeout = previous }()
+			}
 			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, password, _ := r.BasicAuth()
+				if test.basicAuth != "" && password != test.basicAuth {
+					w.Header().Set("WWW-Authenticate", `Basic realm="registry"`)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				if r.Method != http.MethodPatch {
+					return
+				}
 				if test.silent {
 					<-r.Context().Done()
 					return
 				}
-				w.WriteHeader(http.StatusUnauthorized)
+				w.WriteHeader(http.StatusNotFound)
 			}))
 			// go-containerregistry uses plain http for 127.0.0.1 and localhost
 			listener, err := net.Listen("tcp", "127.0.0.2:0")
@@ -68,7 +96,12 @@ func TestProbeUploadWindow(t *testing.T) {
 			}
 			opts := config.RegistryOptions{SkipTLSVerify: true}
 
-			window, err := ProbeUploadWindow(opts, repo)
+			keychain := authn.NewMultiKeychain()
+			if test.password != "" {
+				keychain = fixedKeychain{&authn.Basic{Username: "kaniko", Password: test.password}}
+			}
+
+			window, err := ProbeUploadWindow(opts, repo, keychain)
 			if test.unknown != (err != nil) {
 				t.Fatalf("expected unknown window to be %t, got error %v", test.unknown, err)
 			}

@@ -29,18 +29,66 @@ import (
 	"os"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 )
 
-const uploadWindowProbeTimeout = 5 * time.Second
+// MinUploadWindow is the window below which HTTP/2 is too slow to push over.
+const MinUploadWindow = 1 << 20
+
+var uploadWindowProbeTimeout = 5 * time.Second
+
+// authorizationCapture records what an authenticated transport would send as
+// Authorization to target, without sending the request.
+type authorizationCapture struct {
+	next   http.RoundTripper
+	target *url.URL
+	value  string
+}
+
+func (c *authorizationCapture) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Method == http.MethodPatch && r.URL.Path == c.target.Path {
+		c.value = r.Header.Get("Authorization")
+		return &http.Response{StatusCode: http.StatusNoContent, Header: http.Header{}, Body: http.NoBody, Request: r}, nil
+	}
+	return c.next.RoundTrip(r)
+}
+
+// uploadAuthorization returns the Authorization header of a push to repo, or
+// an empty string if the registry takes pushes without one.
+func uploadAuthorization(ctx context.Context, opts config.RegistryOptions, repo name.Repository, keychain authn.Keychain, target *url.URL) (string, error) {
+	auth, err := authn.Resolve(ctx, keychain, repo)
+	if err != nil {
+		return "", err
+	}
+	rt, err := MakeTransport(opts, repo.RegistryStr())
+	if err != nil {
+		return "", err
+	}
+	capture := &authorizationCapture{next: rt, target: target}
+	authenticated, err := transport.NewWithContext(ctx, repo.Registry, auth, capture, []string{repo.Scope(transport.PushScope)})
+	if err != nil {
+		return "", err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPatch, target.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	response, err := authenticated.RoundTrip(request)
+	if err != nil {
+		return "", err
+	}
+	return capture.value, response.Body.Close()
+}
 
 // ProbeUploadWindow measures the HTTP/2 upload window of repo's registry. The
-// server grants it before receiving a body, so upload headers without
-// credentials are enough.
-func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64, error) {
+// server grants it before receiving a body, so upload headers are enough. They
+// are authenticated, a proxy that rejects them grants no window.
+func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository, keychain authn.Keychain) (int64, error) {
 	if repo.Scheme() != "https" {
 		return 0, errors.New("registry uses plain http")
 	}
@@ -65,6 +113,10 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64
 
 	ctx, cancel := context.WithTimeout(context.Background(), uploadWindowProbeTimeout)
 	defer cancel()
+	authorization, err := uploadAuthorization(ctx, opts, repo, keychain, target)
+	if err != nil {
+		return 0, err
+	}
 	port := target.Port()
 	if port == "" {
 		port = "443"
@@ -97,13 +149,17 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64
 
 	var headers bytes.Buffer
 	encoder := hpack.NewEncoder(&headers)
-	for _, field := range []hpack.HeaderField{
+	fields := []hpack.HeaderField{
 		{Name: ":method", Value: http.MethodPatch},
 		{Name: ":scheme", Value: target.Scheme},
 		{Name: ":authority", Value: target.Host},
 		{Name: ":path", Value: target.EscapedPath()},
 		{Name: "content-length", Value: "104857600"},
-	} {
+	}
+	if authorization != "" {
+		fields = append(fields, hpack.HeaderField{Name: "authorization", Value: authorization, Sensitive: true})
+	}
+	for _, field := range fields {
 		err = encoder.WriteField(field)
 		if err != nil {
 			return 0, err
@@ -114,6 +170,7 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64
 		return 0, err
 	}
 	framer := http2.NewFramer(conn, conn)
+	framer.ReadMetaHeaders = hpack.NewDecoder(4096, nil)
 	err = framer.WriteSettings()
 	if err != nil {
 		return 0, err
@@ -127,6 +184,10 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64
 	var granted int64
 	var settingsReceived bool
 	for {
+		// the window only grows, so there is no need to wait for a response
+		if settingsReceived && initialWindow+granted >= MinUploadWindow {
+			return initialWindow + granted, nil
+		}
 		frame, err := framer.ReadFrame()
 		// a server that waits for the body never answers
 		if settingsReceived && errors.Is(err, os.ErrDeadlineExceeded) {
@@ -153,10 +214,15 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository) (int64
 			if frame.StreamID == 1 {
 				granted += int64(frame.Increment)
 			}
-		case *http2.HeadersFrame:
-			if frame.StreamID == 1 {
-				return initialWindow + granted, nil
+		case *http2.MetaHeadersFrame:
+			if frame.StreamID != 1 {
+				continue
 			}
+			status := frame.PseudoValue("status")
+			if status == "401" || status == "403" {
+				return 0, fmt.Errorf("server rejected the upload with status %s", status)
+			}
+			return initialWindow + granted, nil
 		case *http2.RSTStreamFrame:
 			return 0, fmt.Errorf("server reset the stream: %s", frame.ErrCode)
 		case *http2.GoAwayFrame:

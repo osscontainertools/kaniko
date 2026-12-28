@@ -317,6 +317,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 	checks := errgroup.Group{}
 	if !opts.Dryrun {
 		var pushing []*config.KanikoOptions
+		probed := map[string]bool{}
 		for _, target := range targets {
 			topts := *opts
 			if err := ApplyTarget(&topts, target); err != nil {
@@ -329,7 +330,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		checkPush := func() error {
 			for _, topts := range pushing {
 				check := timing.Start("Checking push permissions")
-				http1Registries, err := executor.CheckPushPermissions(topts)
+				http1Registries, err := executor.CheckPushPermissions(topts, probed)
 				check.End()
 				if err != nil {
 					logrus.Warnf("make sure you entered the correct tag name, that you are authenticated correctly, and try again.")

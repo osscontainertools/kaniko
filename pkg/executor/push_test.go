@@ -386,7 +386,7 @@ func TestCheckPushPermissions(t *testing.T) {
 				Destinations: test.destinations,
 				NoPush:       test.noPush,
 			}
-			_, err := CheckPushPermissions(&opts)
+			_, err := CheckPushPermissions(&opts, map[string]bool{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -422,7 +422,7 @@ func TestSkipPushPermission(t *testing.T) {
 				NoPushCache:             test.noPushCache,
 				SkipPushPermissionCheck: test.skipPushPermission,
 			}
-			_, err := CheckPushPermissions(&opts)
+			_, err := CheckPushPermissions(&opts, map[string]bool{})
 			if err != nil {
 				t.Fatal(err)
 			}

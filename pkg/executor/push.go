@@ -68,8 +68,6 @@ const (
 	DummyDestination    = "docker.io/unset-repo/unset-image-name"
 )
 
-const minUploadWindow = 1 << 20
-
 // known tag immutability errors
 var errTagImmutable = []string{
 	// https://cloud.google.com/artifact-registry/docs/docker/troubleshoot#push
@@ -93,8 +91,9 @@ var (
 )
 
 // CheckPushPermissions checks that the configured credentials can be used to
-// push to every specified destination.
-func CheckPushPermissions(opts *config.KanikoOptions) (http1Registries []string, err error) {
+// push to every specified destination. probed holds the registries whose upload
+// window was already measured and is added to.
+func CheckPushPermissions(opts *config.KanikoOptions, probed map[string]bool) (http1Registries []string, err error) {
 	targets := opts.Destinations
 	// cache repositories only warn, unless they are also an image destination
 	cacheTo := map[string]bool{}
@@ -193,7 +192,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) (http1Registries []string,
 	for _, check := range pending {
 		checks.Go(check)
 	}
-	err := checks.Wait()
+	err = checks.Wait()
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +203,6 @@ func CheckPushPermissions(opts *config.KanikoOptions) (http1Registries []string,
 			pushed = slices.Clone(opts.Destinations)
 		}
 		pushed = append(pushed, opts.CacheTo...)
-		probed := map[string]bool{}
 		for _, repo := range pushed {
 			if isOCILayout(repo) {
 				continue
@@ -220,13 +218,13 @@ func CheckPushPermissions(opts *config.KanikoOptions) (http1Registries []string,
 				continue
 			}
 			probed[registryName] = true
-			window, err := util.ProbeUploadWindow(opts.RegistryOptions, ref.Context())
+			window, err := util.ProbeUploadWindow(opts.RegistryOptions, ref.Context(), creds.GetKeychain(&opts.RegistryOptions))
 			if err != nil {
 				logrus.Debugf("upload window of %s is unknown: %v", registryName, err)
 				continue
 			}
 			logrus.Debugf("%s grants %d bytes of HTTP/2 upload window", registryName, window)
-			if window < minUploadWindow {
+			if window < util.MinUploadWindow {
 				logrus.Warnf("%s grants only %d KiB of HTTP/2 upload window, using HTTP/1.1. If it runs behind nginx, raise client_body_buffer_size.", registryName, window/1024)
 				http1Registries = append(http1Registries, registryName)
 			}
