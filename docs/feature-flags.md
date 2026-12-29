@@ -70,6 +70,7 @@ FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
+FF_KANIKO_SOURCE_DATE_EPOCH=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_TAR_IMPLICIT_DIR_MODE=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
@@ -843,6 +844,19 @@ Files that a build step writes below a `VOLUME` path are left out of the image.
 Set this flag to `true` to keep these files.
 Defaults to `false`.
 Currently no plans to activate.
+
+## Flag `FF_KANIKO_SOURCE_DATE_EPOCH`
+
+`--reproducible` sets all timestamps to zero and ignores `SOURCE_DATE_EPOCH`.
+Set this flag to `true` to use `SOURCE_DATE_EPOCH` instead, taken from `--build-arg SOURCE_DATE_EPOCH`, else from the environment variable, else from the default of an `ARG SOURCE_DATE_EPOCH` before the first `FROM`.
+A stage that declares `ARG SOURCE_DATE_EPOCH` receives the same value.
+File modification times later than it are set to it and earlier ones are kept.
+The image and the history of the layers kaniko rewrites get it as their `created` time, as does the `org.opencontainers.image.created` annotation of `--predefined-annotations`.
+Base image layers that are preserved keep their times.
+A value that is not a non-negative integer fails the build, an empty value counts as unset.
+While a value is set, kaniko also behaves as with `FF_KANIKO_ALIGN_HISTORY` and `FF_KANIKO_REPRODUCIBLE_STREAM`.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_STAGE_SKIP_MOUNTS`
 
