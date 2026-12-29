@@ -1,3 +1,12 @@
+# Release (2026-12-28.2)
+
+## General Highlights
+* **Dependency Update**: Updated to the latest SDK module versions
+
+## Module Highlights
+* `github.com/aws/smithy-go`: v1.33.1
+  * **Bug Fix**: Fix `go install` failing on `transport/http/protocol`, which held only test files.
+
 # Release (2026-12-28)
 
 ## General Highlights
