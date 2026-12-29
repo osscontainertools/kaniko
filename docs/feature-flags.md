@@ -48,6 +48,7 @@ FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_NEW_RUN_DELETES=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
+FF_KANIKO_PARALLEL_PULL=true
 FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
@@ -537,6 +538,13 @@ Becomes default in `v1.30.0`.
 
 After each `RUN`, kaniko hashes the files of the whole filesystem one at a time, which is slow for large images.
 Set this flag to `true` to hash them in parallel. [`--snapshot-hash-workers`](cli.md#flag---snapshot-hash-workers) sets how many at once.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PARALLEL_PULL`
+
+By default kaniko downloads and extracts image layers one at a time, and queries registries sequentially for base image configs, external stage manifests, push permissions, and cache lookups.
+Set this flag to `true` to prefetch upcoming layers during extraction and run independent registry probes concurrently.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

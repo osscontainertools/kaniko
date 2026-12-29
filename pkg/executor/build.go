@@ -32,6 +32,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -131,10 +132,21 @@ type stageCacheInfo struct {
 	cacheHits    []bool
 }
 
+const (
+	maxRegistryProbeConcurrency = 8
+	initialCacheProbeBatch      = 4
+)
+
+type cacheProbeResult struct {
+	img v1.Image
+	err error
+}
+
 // mz334: memoizedLayerCache pins retrieved layers in memory so the build pass resolves
 // a key to the same layer precompute did, since elimination is irreversible and
 // a stage dropped as cached cannot be rebuilt if a later lookup misses.
 type memoizedLayerCache struct {
+	mu     sync.Mutex
 	inner  cache.LayerCache
 	images map[string]v1.Image
 }
@@ -144,7 +156,20 @@ func newMemoizedLayerCache(inner cache.LayerCache) *memoizedLayerCache {
 }
 
 func (m *memoizedLayerCache) RetrieveLayer(key string) (v1.Image, error) {
+	img, err := m.probeUncached(key)
+	if err != nil {
+		return nil, err
+	}
+	m.store(key, img)
+	return img, nil
+}
+
+// probeUncached looks up key against inner without mutating m.images, so
+// speculative probes discarded after an earlier miss do not pollute memoized state.
+func (m *memoizedLayerCache) probeUncached(key string) (v1.Image, error) {
+	m.mu.Lock()
 	img, ok := m.images[key]
+	m.mu.Unlock()
 	if ok {
 		return img, nil
 	}
@@ -152,16 +177,73 @@ func (m *memoizedLayerCache) RetrieveLayer(key string) (v1.Image, error) {
 	img, err := m.inner.RetrieveLayer(key)
 	t.SetAttributes(attribute.Bool("kaniko.cache.hit", err == nil))
 	t.End()
-	if err != nil {
-		return nil, err
-	}
+	return img, err
+}
+
+func (m *memoizedLayerCache) store(key string, img v1.Image) {
+	m.mu.Lock()
 	m.images[key] = img
-	return img, nil
+	m.mu.Unlock()
 }
 
 func (m *memoizedLayerCache) has(key string) bool {
+	m.mu.Lock()
 	_, ok := m.images[key]
+	m.mu.Unlock()
 	return ok
+}
+
+func runBounded(n int, fn func(int)) {
+	sem := make(chan struct{}, maxRegistryProbeConcurrency)
+	var wg sync.WaitGroup
+	for i := range n {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			fn(i)
+		}(i)
+	}
+	wg.Wait()
+}
+
+func probeLayerKeys(keys []string, layerCache cache.LayerCache) map[string]cacheProbeResult {
+	seen := make(map[string]bool, len(keys))
+	unique := make([]string, 0, len(keys))
+	memo, isMemo := layerCache.(*memoizedLayerCache)
+	for _, k := range keys {
+		if k == "" || seen[k] {
+			continue
+		}
+		if isMemo && memo.has(k) {
+			continue
+		}
+		seen[k] = true
+		unique = append(unique, k)
+	}
+	if len(unique) <= 1 {
+		return nil
+	}
+
+	results := make([]cacheProbeResult, len(unique))
+	runBounded(len(unique), func(i int) {
+		var img v1.Image
+		var err error
+		switch {
+		case isMemo:
+			img, err = memo.probeUncached(unique[i])
+		default:
+			img, err = layerCache.RetrieveLayer(unique[i])
+		}
+		results[i] = cacheProbeResult{img: img, err: err}
+	})
+
+	out := make(map[string]cacheProbeResult, len(unique))
+	for i, k := range unique {
+		out[k] = results[i]
+	}
+	return out
 }
 
 func mergeStageCacheInfo(base *stageCacheInfo, baseCmds []instructions.Command, child *stageCacheInfo) *stageCacheInfo {
@@ -546,6 +628,83 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 		finalCacheKey = hash
 	}
 	cmdCountBeforeOptimize := len(s.cmds)
+	batchLimit := 1
+	if config.FF.ParallelPull {
+		batchLimit = initialCacheProbeBatch
+		if config.FF.CacheProbeAfterMiss {
+			batchLimit = maxRegistryProbeConcurrency
+		}
+	}
+	memo, isMemo := layerCache.(*memoizedLayerCache)
+
+	var batch []preparedOptimizeCmd
+	flushBatch := func() {
+		var prefetched map[string]cacheProbeResult
+		if config.FF.ParallelPull && len(batch) > 1 {
+			keys := make([]string, 0, len(batch))
+			for _, p := range batch {
+				if !stopCache || p.independentKey || (p.precomputed && config.FF.SkipCachedStages) {
+					keys = append(keys, p.ck)
+				}
+			}
+			if len(keys) > 1 {
+				prefetched = probeLayerKeys(keys, layerCache)
+			}
+		}
+		allHit := true
+		probed := false
+		for _, p := range batch {
+			if stopCache && !p.independentKey && !(p.precomputed && config.FF.SkipCachedStages) {
+				continue
+			}
+			probed = true
+			var img v1.Image
+			var err error
+			res, fromPrefetch := prefetched[p.ck]
+			switch {
+			case fromPrefetch:
+				img, err = res.img, res.err
+			default:
+				img, err = layerCache.RetrieveLayer(p.ck)
+			}
+			if err != nil {
+				allHit = false
+				logrus.Debugf("Failed to retrieve layer: %s", err)
+				logrus.Infof("No cached layer found for cmd %s", p.command.String())
+				logrus.Debugf("Key missing was: %s", p.layerKey.Key())
+				sawCacheMiss = true
+				// FF_KANIKO_CACHE_PROBE_AFTER_MISS: when set, a regular cache miss no
+				// longer disables lookups for the remaining layers in the stage. Cached
+				// tar diffs apply cleanly on top of locally-rebuilt prior layers under
+				// the same determinism assumption the cache scheme already requires.
+				// The other stopCache=true site (COPY --from in the precompute pass) is
+				// untouched — that one signals "key cannot be computed without the file
+				// context", not a transient miss.
+				if !config.FF.CacheProbeAfterMiss {
+					stopCache = true
+				}
+				continue
+			}
+			if fromPrefetch && isMemo {
+				memo.store(p.ck, img)
+			}
+
+			ci.cacheHits[p.idx] = true
+			cacheCmd := p.command.CacheCommand(img)
+			if cacheCmd != nil {
+				if sawCacheMiss {
+					logrus.Debugf("Applying cached layer for cmd %s after an earlier miss in the same stage (FF_KANIKO_CACHE_PROBE_AFTER_MISS)", p.command.String())
+				}
+				logrus.Infof("Using caching version of cmd: %s", p.command.String())
+				s.cmds[p.idx] = cacheCmd
+			}
+		}
+		if config.FF.ParallelPull && probed && allHit && batchLimit < maxRegistryProbeConcurrency {
+			batchLimit = maxRegistryProbeConcurrency
+		}
+		batch = batch[:0]
+	}
+
 	// Possibly replace commands with their cached implementations.
 	// We walk through all the commands, running any commands that only operate on metadata.
 	// We throw the metadata away after, but we need it to properly track command dependencies
@@ -577,6 +736,9 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 			}
 			mountKeys, ok := mountCacheKeys(command, stageFinalCacheKeys, externalImageDigests)
 			if !ok {
+				if len(batch) > 0 {
+					flushBatch()
+				}
 				// the source stage stopped caching in the precompute pass
 				stopCache = true
 				keyValid = false
@@ -585,6 +747,9 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 			}
 			seed.AddKey(mountKeys...)
 			if crossStageCopy && config.FF.InferCrossStageCacheKey && opts.CacheCopyLayers && opts.CacheRunLayers {
+				if len(batch) > 0 {
+					flushBatch()
+				}
 				inferredKey, err := populateCompositeKey(command, nil, seed.Clone(), args, cfg.Env, fileContext, stageFinalCacheKeys, externalImageDigests)
 				if err == nil {
 					inferredCK, err := inferredKey.Hash()
@@ -592,7 +757,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 						return "", ci, v1.Config{}, err
 					}
 					ci.redirectKeys[i] = inferredCK
-					if memo, ok := layerCache.(*memoizedLayerCache); ok {
+					if isMemo {
 						precomputed = memo.has(inferredCK)
 					}
 					contentKey, err := redirectCacheKey(inferredKey, layerCache)
@@ -632,6 +797,9 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 			}
 			if !inferred {
 				if crossStageCopy && !hasContext {
+					if len(batch) > 0 {
+						flushBatch()
+					}
 					// Can't hash COPY --from contents without the file context.
 					stopCache = true
 					keyValid = false
@@ -664,41 +832,24 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 			logrus.Debugf("Optimize: cache key for command %v %v", command.String(), ck)
 			ci.cacheKeys[i] = ck
 
-			if len(mountKeys) > 0 {
-				memo, ok := layerCache.(*memoizedLayerCache)
-				precomputed = ok && memo.has(ck)
+			if len(mountKeys) > 0 && isMemo {
+				precomputed = memo.has(ck)
 			}
 
 			// a precompute-resolved copy or mount must apply its cached layer even
 			// after an earlier miss, its source may not be available. An independently
 			// keyed layer holds nothing from below, so no earlier miss reaches it.
 			if command.ShouldCacheOutput() && (!stopCache || independentKey || (precomputed && config.FF.SkipCachedStages)) {
-				img, err := layerCache.RetrieveLayer(ck)
-				if err != nil {
-					logrus.Debugf("Failed to retrieve layer: %s", err)
-					logrus.Infof("No cached layer found for cmd %s", command.String())
-					logrus.Debugf("Key missing was: %s", layerKey.Key())
-					sawCacheMiss = true
-					// FF_KANIKO_CACHE_PROBE_AFTER_MISS: when set, a regular cache miss no
-					// longer disables lookups for the remaining layers in the stage. Cached
-					// tar diffs apply cleanly on top of locally-rebuilt prior layers under
-					// the same determinism assumption the cache scheme already requires.
-					// The other stopCache=true site (COPY --from in the precompute pass) is
-					// untouched — that one signals "key cannot be computed without the file
-					// context", not a transient miss.
-					if !config.FF.CacheProbeAfterMiss {
-						stopCache = true
-					}
-					continue
-				}
-
-				ci.cacheHits[i] = true
-				if cacheCmd := command.CacheCommand(img); cacheCmd != nil {
-					if sawCacheMiss {
-						logrus.Debugf("Applying cached layer for cmd %s after an earlier miss in the same stage (FF_KANIKO_CACHE_PROBE_AFTER_MISS)", command.String())
-					}
-					logrus.Infof("Using caching version of cmd: %s", command.String())
-					s.cmds[i] = cacheCmd
+				batch = append(batch, preparedOptimizeCmd{
+					idx:            i,
+					command:        command,
+					layerKey:       layerKey,
+					ck:             ck,
+					independentKey: independentKey,
+					precomputed:    precomputed,
+				})
+				if len(batch) >= batchLimit {
+					flushBatch()
 				}
 			}
 		}
@@ -710,6 +861,9 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 			}
 		}
 	}
+	if len(batch) > 0 {
+		flushBatch()
+	}
 
 	// Optimize only swaps commands for cached versions.
 	assert.Assert("executor.optimize.command-count", len(s.cmds) == cmdCountBeforeOptimize, "optimize: command count must not change during optimization (before=%d, after=%d)", cmdCountBeforeOptimize, len(s.cmds))
@@ -720,6 +874,15 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 		assert.Assert("executor.optimize.finalcachekey", finalCacheKey != "", "optimize: finalCacheKey can't be empty")
 	}
 	return finalCacheKey, ci, cfg, nil
+}
+
+type preparedOptimizeCmd struct {
+	idx            int
+	command        commands.DockerCommand
+	layerKey       CompositeCache
+	ck             string
+	independentKey bool
+	precomputed    bool
 }
 
 func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo, copied snapshot.PathRefs) (_ bool, retErr error) {
@@ -997,7 +1160,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 				if config.FF.ParallelGunzip {
 					img = util.WithGzipReader(img, util.NewParallelGzipReader)
 				}
-				memo.images[ci.cacheKeys[index]] = img
+				memo.store(ci.cacheKeys[index], img)
 				layers, err := img.Layers()
 				if err != nil {
 					return false, err
@@ -1151,7 +1314,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 						if err != nil {
 							return false, err
 						}
-						memo.images[ck] = img
+						memo.store(ck, img)
 					}
 					cacheGroup.Go(func() error {
 						return pushCache(opts, ck, tarPath, snapshot, command.String(), s.span)
@@ -2922,8 +3085,8 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 	_, endResolve := timing.Scope("Resolving Extra Stage Digests")
 	defer endResolve()
 
-	externalImageDigests := make(map[string]string)
-	images := make(map[string]v1.Image)
+	seen := make(map[string]bool)
+	var uniqueFroms []string
 	for _, s := range stages {
 		for _, cmd := range s.Commands {
 			var froms []string
@@ -2952,59 +3115,130 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 					continue
 				}
 
-				if _, ok := images[from]; ok {
+				if seen[from] {
 					continue
 				}
-
-				// This must be an image name, fetch its manifest.
-				logrus.Debugf("Found extra base image stage %s", from)
-				var sourceImage v1.Image
-				var err error
-				if config.FF.CacheCopyFrom {
-					sourceImage, err = image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
-				} else {
-					sourceImage, err = remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
-				}
-				if err != nil {
-					return nil, nil, err
-				}
-				digest, err := sourceImage.Digest()
-				if err != nil {
-					return nil, nil, err
-				}
-				externalImageDigests[from] = digest.String()
-				images[from] = sourceImage
+				seen[from] = true
+				uniqueFroms = append(uniqueFroms, from)
 			}
 		}
+	}
+
+	type resolvedExtra struct {
+		img    v1.Image
+		digest string
+		err    error
+	}
+	fetchOne := func(from string) resolvedExtra {
+		logrus.Debugf("Found extra base image stage %s", from)
+		var sourceImage v1.Image
+		var err error
+		if config.FF.CacheCopyFrom {
+			sourceImage, err = image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
+		} else {
+			sourceImage, err = remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
+		}
+		if err != nil {
+			return resolvedExtra{err: err}
+		}
+		digest, err := sourceImage.Digest()
+		if err != nil {
+			return resolvedExtra{err: err}
+		}
+		return resolvedExtra{img: sourceImage, digest: digest.String()}
+	}
+
+	results := make([]resolvedExtra, len(uniqueFroms))
+	if config.FF.ParallelPull && len(uniqueFroms) > 1 {
+		runBounded(len(uniqueFroms), func(i int) {
+			results[i] = fetchOne(uniqueFroms[i])
+		})
+	} else {
+		for i, from := range uniqueFroms {
+			results[i] = fetchOne(from)
+			if results[i].err != nil {
+				return nil, nil, results[i].err
+			}
+		}
+	}
+
+	externalImageDigests := make(map[string]string, len(uniqueFroms))
+	images := make(map[string]v1.Image, len(uniqueFroms))
+	for i, from := range uniqueFroms {
+		if results[i].err != nil {
+			return nil, nil, results[i].err
+		}
+		externalImageDigests[from] = results[i].digest
+		images[from] = results[i].img
 	}
 	// MakeKanikoStages collects the same images in its own walk over the stages.
 	assert.Assert("executor.external-images.match", slices.Equal(slices.Sorted(maps.Keys(images)), slices.Sorted(slices.Values(externalImages))), "external images %v differ from %v", slices.Sorted(maps.Keys(images)), externalImages)
 	return externalImageDigests, images, nil
 }
 
+func loadOrStoreSharedBase(digest string, sourceImage v1.Image) v1.Image {
+	stored, err := loadSharedBase(digest)
+	if err == nil {
+		logrus.Infof("shared-base: loading %s from local store", digest)
+		return stored
+	}
+	stored, err = storeImage(digest, sourceImage)
+	if err != nil {
+		logrus.Warnf("shared-base: failed to store %s, using registry image: %v", digest, err)
+		return sourceImage
+	}
+	return stored
+}
+
+func prefetchSharedBases(images map[string]v1.Image, externalImageDigests map[string]string, sharedRemote map[string]bool) map[string]v1.Image {
+	var sharedDigests []string
+	byDigest := map[string]v1.Image{}
+	for name, digest := range externalImageDigests {
+		if !sharedRemote[digest] || byDigest[digest] != nil {
+			continue
+		}
+		byDigest[digest] = images[name]
+		sharedDigests = append(sharedDigests, digest)
+	}
+	if len(sharedDigests) <= 1 {
+		return nil
+	}
+
+	stored := make([]v1.Image, len(sharedDigests))
+	runBounded(len(sharedDigests), func(i int) {
+		stored[i] = loadOrStoreSharedBase(sharedDigests[i], byDigest[sharedDigests[i]])
+	})
+
+	out := make(map[string]v1.Image, len(sharedDigests))
+	for i, digest := range sharedDigests {
+		out[digest] = stored[i]
+	}
+	return out
+}
+
 func downloadExtraStages(images map[string]v1.Image, externalImageDigests map[string]string, sharedRemote map[string]bool) error {
 	_, endFetch := timing.Scope("Fetching Extra Stages")
 	defer endFetch()
 
+	var storedShared map[string]v1.Image
+	if config.FF.ParallelPull && config.FF.SharedBaseCache {
+		storedShared = prefetchSharedBases(images, externalImageDigests, sharedRemote)
+	}
+
 	for name, digest := range externalImageDigests {
 		sourceImage := images[name]
-		if !config.FF.SharedBaseCache {
+		switch {
+		case !config.FF.SharedBaseCache:
 			err := saveStage(name, sourceImage)
 			if err != nil {
 				return err
 			}
-		} else if sharedRemote[digest] {
-			stored, err := loadSharedBase(digest)
-			if err == nil {
-				logrus.Infof("shared-base: loading %s from local store", digest)
-				sourceImage = stored
+		case sharedRemote[digest]:
+			img, ok := storedShared[digest]
+			if ok {
+				sourceImage = img
 			} else {
-				stored, err = storeImage(digest, sourceImage)
-				if err != nil {
-					logrus.Warnf("shared-base: failed to store %s, using registry image: %v", digest, err)
-				} else {
-					sourceImage = stored
-				}
+				sourceImage = loadOrStoreSharedBase(digest, sourceImage)
 			}
 		}
 		if err := extractImageToDependencyDir(name, sourceImage); err != nil {

@@ -27,6 +27,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/containerd/platforms"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -420,6 +421,10 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		buildTargets[x] = true
 	}
 	allStages := opts.WarmerMode && len(opts.Target) == 0
+	var prefetched map[remoteConfigKey]remoteConfigResult
+	if config.FF.ParallelPull {
+		prefetched = prefetchRemoteConfigs(stages, stageByName, buildTargets, finalStage, allStages, platformArgs, metaArgs, opts)
+	}
 	for i := finalStage; i >= 0; i-- {
 		if !allStages && !buildTargets[i] && stagesDependencies[i] == 0 && copyDependencies[i] == 0 {
 			continue
@@ -432,15 +437,11 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		baseImageStoredLocally := baseImageIndex != -1
 		platform := opts.CustomPlatform
 		if config.FF.FromPlatform && !baseImageStoredLocally && stage.BaseName != constants.NoBaseImage && stage.Platform != "" {
-			expanded, err := util.ResolveEnvironmentReplacement(stage.Platform, platformArgs, false)
+			var err error
+			platform, err = resolveStagePlatform(stage.Platform, platformArgs)
 			if err != nil {
-				return nil, nil, fmt.Errorf("stage %d: resolving platform %s: %w", i, stage.Platform, err)
+				return nil, nil, fmt.Errorf("stage %d: %w", i, err)
 			}
-			parsed, err := platforms.Parse(expanded)
-			if err != nil {
-				return nil, nil, fmt.Errorf("stage %d: parsing platform %q: %w", i, expanded, err)
-			}
-			platform = platforms.Format(platforms.Normalize(parsed))
 		}
 
 		resetOnBuild := slices.Contains(stage.Reset, command.Onbuild)
@@ -460,7 +461,12 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 					return nil, nil, fmt.Errorf("stage %d: --require-digest: %w", i, err)
 				}
 			}
-			baseConfig, baseImageDigest, err = GetRemoteConfig(stage.BaseName, platform, metaArgs, opts)
+			res, ok := prefetched[remoteConfigKey{baseName: stage.BaseName, platform: platform}]
+			if ok {
+				baseConfig, baseImageDigest, err = res.cfg, res.digest, res.err
+			} else {
+				baseConfig, baseImageDigest, err = GetRemoteConfig(stage.BaseName, platform, metaArgs, opts)
+			}
 			if err != nil && opts.WarmerMode {
 				logrus.Warnf("Ignoring ONBUILD of %s: %v", stage.BaseName, err)
 			} else if err != nil {
@@ -651,6 +657,133 @@ func getRemoteConfig(baseName, platform string, metaArgs []instructions.ArgComma
 		return v1.Config{}, "", err
 	}
 	return cfg.Config, digest.String(), nil
+}
+
+func resolveStagePlatform(rawPlatform string, platformArgs []string) (string, error) {
+	expanded, err := util.ResolveEnvironmentReplacement(rawPlatform, platformArgs, false)
+	if err != nil {
+		return "", fmt.Errorf("resolving platform %s: %w", rawPlatform, err)
+	}
+	parsed, err := platforms.Parse(expanded)
+	if err != nil {
+		return "", fmt.Errorf("parsing platform %q: %w", expanded, err)
+	}
+	return platforms.Format(platforms.Normalize(parsed)), nil
+}
+
+const maxRemoteConfigConcurrency = 8
+
+type remoteConfigKey struct {
+	baseName string
+	platform string
+}
+
+type remoteConfigResult struct {
+	cfg    v1.Config
+	digest string
+	err    error
+}
+
+// Errors are returned through the map so the sequential loop handles them in deterministic stage order.
+func prefetchRemoteConfigs(stages []instructions.Stage, stageByName map[string]int, buildTargets []bool, finalStage int, allStages bool, platformArgs []string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) map[remoteConfigKey]remoteConfigResult {
+	needed := slices.Clone(buildTargets)
+	seen := map[remoteConfigKey]bool{}
+	var keys []remoteConfigKey
+
+	for i := finalStage; i >= 0; i-- {
+		if !allStages && !needed[i] {
+			continue
+		}
+		stage := stages[i]
+		baseIdx := BaseImageIndex(i, stages)
+		switch {
+		case baseIdx != -1:
+			needed[baseIdx] = true
+		case stage.BaseName != constants.NoBaseImage:
+			platform := opts.CustomPlatform
+			if config.FF.FromPlatform && stage.Platform != "" {
+				resolved, err := resolveStagePlatform(stage.Platform, platformArgs)
+				if err != nil {
+					// MakeKanikoStages reports the stage-indexed error in order.
+					break
+				}
+				platform = resolved
+			}
+			if opts.RequireDigest {
+				_, err := name.NewDigest(stage.BaseName)
+				if err != nil {
+					// MakeKanikoStages reports the stage-indexed error in order.
+					break
+				}
+			}
+			key := remoteConfigKey{baseName: stage.BaseName, platform: platform}
+			if !seen[key] {
+				seen[key] = true
+				keys = append(keys, key)
+			}
+		}
+		for _, c := range stage.Commands {
+			switch cmd := c.(type) {
+			case *instructions.CopyCommand:
+				idx, ok := resolveStageRef(cmd.From, stageByName, i)
+				if ok {
+					needed[idx] = true
+				}
+			case *instructions.RunCommand:
+				if config.FF.RunCrossStageBindMount {
+					for _, m := range CrossStageMounts(cmd) {
+						idx, ok := resolveStageRef(m.From, stageByName, i)
+						if ok {
+							needed[idx] = true
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if len(keys) <= 1 {
+		return nil
+	}
+
+	results := make([]remoteConfigResult, len(keys))
+	sem := make(chan struct{}, maxRemoteConfigConcurrency)
+	var wg sync.WaitGroup
+	for i, key := range keys {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int, key remoteConfigKey) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			cfg, digest, err := GetRemoteConfig(key.baseName, key.platform, metaArgs, opts)
+			results[i] = remoteConfigResult{cfg: cfg, digest: digest, err: err}
+		}(i, key)
+	}
+	wg.Wait()
+
+	out := make(map[remoteConfigKey]remoteConfigResult, len(keys))
+	for i, key := range keys {
+		out[key] = results[i]
+	}
+	return out
+}
+
+func resolveStageRef(from string, stageByName map[string]int, currentStage int) (int, bool) {
+	if from == "" {
+		return 0, false
+	}
+	idx, ok := stageByName[strings.ToLower(from)]
+	if !ok {
+		parsed, err := strconv.Atoi(from)
+		if err != nil {
+			return 0, false
+		}
+		idx = parsed
+	}
+	if idx < 0 || idx >= currentStage {
+		return 0, false
+	}
+	return idx, true
 }
 
 func filterOnBuild(cmds []instructions.Command) []instructions.Command {

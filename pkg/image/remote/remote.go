@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -42,15 +43,26 @@ type manifestKey struct {
 	platform string
 }
 
+type manifestCall struct {
+	done chan struct{}
+	img  resolvedImage
+	err  error
+}
+
 var (
-	manifestCache = make(map[manifestKey]resolvedImage)
-	GetImage      = getImage
+	manifestMu       sync.Mutex
+	manifestCache    = make(map[manifestKey]resolvedImage)
+	manifestInFlight = make(map[manifestKey]*manifestCall)
+	GetImage         = getImage
 )
 
 // ResetManifestCache forgets every resolved image, so the next lookup records
 // its mount source again after a mounts.Reset.
 func ResetManifestCache() {
+	manifestMu.Lock()
+	defer manifestMu.Unlock()
 	manifestCache = make(map[manifestKey]resolvedImage)
+	manifestInFlight = make(map[manifestKey]*manifestCall)
 }
 
 func getImage(ref name.Reference, options ...remote.Option) (v1.Image, []byte, error) {
@@ -81,17 +93,48 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 	logrus.Infof("Retrieving image manifest %s", image)
 
 	key := manifestKey{image, customPlatform}
+	manifestMu.Lock()
 	cached, ok := manifestCache[key]
-	if ok {
+	inFlight, waiting := manifestInFlight[key]
+	switch {
+	case ok:
+		manifestMu.Unlock()
 		logrus.Infof("Returning cached image manifest")
 		return cached.image, cached.index, nil
+	case waiting:
+		manifestMu.Unlock()
+		<-inFlight.done
+		return inFlight.img.image, inFlight.img.index, inFlight.err
 	}
+	call := &manifestCall{done: make(chan struct{})}
+	manifestInFlight[key] = call
+	manifestMu.Unlock()
+
+	var remoteImage resolvedImage
+	var err error
+	defer func() {
+		manifestMu.Lock()
+		if remoteImage.image != nil {
+			manifestCache[key] = remoteImage
+		}
+		call.img = remoteImage
+		call.err = err
+		delete(manifestInFlight, key)
+		close(call.done)
+		manifestMu.Unlock()
+	}()
+
+	remoteImage, err = retrieveRemoteImageUncached(image, opts, customPlatform)
+	return remoteImage.image, remoteImage.index, err
+}
+
+func retrieveRemoteImageUncached(image string, opts config.RegistryOptions, customPlatform string) (resolvedImage, error) {
 	t := timing.Start("Retrieving Source Image")
 	defer t.End()
 
 	ref, err := name.ParseReference(image, name.WeakValidation)
 	if err != nil {
-		return nil, nil, err
+		return resolvedImage{}, err
 	}
 
 	if newRegURLs, found := opts.RegistryMaps[ref.Context().RegistryStr()]; found {
@@ -102,7 +145,7 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 
 			remappedRepository, err := remapRepository(ref.Context(), regToMapTo, repositoryPrefix, insecurePull)
 			if err != nil {
-				return nil, nil, err
+				return resolvedImage{}, err
 			}
 
 			remappedRef := setNewRepository(ref, remappedRepository)
@@ -124,7 +167,6 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 				continue
 			}
 
-			manifestCache[key] = remoteImage
 			if config.FF.CrossRepoMount {
 				// a registry-map implies that the original also holds the image,
 				// and we might push there, so record it as a possible mount reference too.
@@ -132,11 +174,11 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 				mounts.RecordGuess(remoteImage.image, ref.Context())
 			}
 
-			return remoteImage.image, remoteImage.index, nil
+			return remoteImage, nil
 		}
 
 		if len(newRegURLs) > 0 && opts.SkipDefaultRegistryFallback {
-			return nil, nil, fmt.Errorf("image not found on any configured mapped registries for %s", ref)
+			return resolvedImage{}, fmt.Errorf("image not found on any configured mapped registries for %s", ref)
 		}
 	}
 
@@ -144,7 +186,7 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 	if opts.InsecurePull || opts.InsecureRegistries.Contains(registryName) {
 		newReg, err := name.NewRegistry(registryName, name.WeakValidation, name.Insecure)
 		if err != nil {
-			return nil, nil, err
+			return resolvedImage{}, err
 		}
 		ref = setNewRegistry(ref, newReg)
 	}
@@ -162,13 +204,12 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 
 	var remoteImage resolvedImage
 	if remoteImage, err = util.RetryWithResult(retryFunc, opts.ImageDownloadRetry, 1000); remoteImage.image != nil {
-		manifestCache[key] = remoteImage
 		if config.FF.CrossRepoMount {
 			mounts.RecordImage(remoteImage.image, ref.Context())
 		}
 	}
 
-	return remoteImage.image, remoteImage.index, err
+	return remoteImage, err
 }
 
 // remapRepository adds the {repositoryPrefix}/ to the original repo, and normalizes with an additional library/ if necessary
