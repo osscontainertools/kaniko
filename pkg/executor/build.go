@@ -957,6 +957,16 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			cmdTimer.SetAttributes(attrs...)
 		}
 
+		runText := ""
+		// a single snapshot puts an earlier RUN's refresh in the same layer as this install
+		if config.FF.LayerHints && !opts.SingleSnapshot {
+			runText = commands.RunText(command)
+		}
+		pkgRefreshTimes := snapshot.PkgRefreshTimes{}
+		if runText != "" {
+			pkgRefreshTimes = snapshot.StatPkgRefreshDirs()
+		}
+
 		execTimer := timing.Start("Execute")
 		switch command.(type) {
 		case *commands.RunCommand, *commands.RunMarkerCommand:
@@ -1079,6 +1089,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			}
 			source, from := hintSource(command, opts, s.stageNames)
 			snapshot.ReportHints(added, source, from, s.args.ReplacementEnvs(s.cf.Config.Env), s.cf.Config.WorkingDir)
+			// removing a package rewrites the package database too
+			if runText != "" && len(whiteouts) == 0 {
+				snapshot.ReportStalePkgIndex(added, runText, pkgRefreshTimes)
+			}
 			if !s.reproducibleSince.IsZero() && source == snapshot.SourceRun {
 				snapshot.ReportNonReproducible(added, s.reproducibleSince)
 			}

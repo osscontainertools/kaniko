@@ -717,6 +717,18 @@ func MountSources(command DockerCommand) []string {
 	return sources
 }
 
+func RunText(command DockerCommand) string {
+	run, ok := command.(runInstruction)
+	if !ok || run.instruction() == nil {
+		return ""
+	}
+	parts := []string{command.String()}
+	for _, f := range run.instruction().Files {
+		parts = append(parts, f.Data)
+	}
+	return strings.Join(parts, "\n")
+}
+
 type runInstruction interface {
 	instruction() *instructions.RunCommand
 }
