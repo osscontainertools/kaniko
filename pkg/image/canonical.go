@@ -121,8 +121,7 @@ func CanonicalTar(r io.Reader, dir string, f LayerFormat, epoch time.Time) (_ v1
 	})
 }
 
-// Keep in sync with materializeLayerTime in go-containerregistry's mutate package,
-// which this matches for a zero epoch. A non-zero epoch clamps mtimes to it instead.
+// Keep in sync with materializeLayerTime in go-containerregistry's mutate package.
 func zeroTarTimes(tr *tar.Reader, tw *tar.Writer, epoch time.Time) error {
 	t := time.Time{}
 	for {
@@ -169,8 +168,7 @@ func newCompressor(w io.Writer, f LayerFormat) (io.WriteCloser, error) {
 	return gzip.NewWriterLevel(w, f.Level)
 }
 
-// Keep in sync with mutate.Canonical in go-containerregistry,
-// which this matches for a zero epoch.
+// Keep in sync with mutate.Canonical in go-containerregistry.
 func CanonicalStream(img v1.Image, baseHistory int, canonical LayerFunc, epoch time.Time) (v1.Image, error) {
 	imgCfg, err := img.ConfigFile()
 	if err != nil {

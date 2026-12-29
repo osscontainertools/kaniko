@@ -76,7 +76,6 @@ const (
 // can be removed once buildkit releases this fix
 // https://github.com/moby/buildkit/issues/6712
 var imageChecks = map[string]func(*testing.T, string){
-	// diffoci --semantic ignores all timestamps
 	"Dockerfile_test_issue_mz1838": func(t *testing.T, kanikoImage string) {
 		t.Helper()
 		img, err := getImage(kanikoImage)

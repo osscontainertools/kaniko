@@ -2100,8 +2100,6 @@ func DoBuild(opts *config.KanikoOptions) (*Output, error) {
 	return <-outputs, nil
 }
 
-// sourceDateEpoch takes the build arg, else the global ARG default.
-// It returns the zero time when the value taken is empty or there is none.
 func sourceDateEpoch(metaArgs []instructions.ArgCommand, buildArgs []string) (time.Time, error) {
 	var value string
 	for _, cmd := range metaArgs {
