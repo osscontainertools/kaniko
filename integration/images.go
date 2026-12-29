@@ -317,6 +317,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_SOURCE_DATE_EPOCH=1",
 	"FF_KANIKO_STAGE_SKIP_MOUNTS=1",
 	"FF_KANIKO_STRICT_WHITEOUTS=1",
+	"FF_KANIKO_STRIP_LAYER_ANNOTATIONS=1",
 	"FF_KANIKO_TAR_IMPLICIT_DIR_MODE=1",
 	"FF_KANIKO_UNESCAPE_MOUNT_PATHS=1",
 	"FF_KANIKO_UNPACK_XZ=1",
@@ -500,6 +501,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1375_stage_fail":     {"--require-add-checksum"},
 	"issue-mz1374": {"-c", "/workspace/../workspace"},
 	"Dockerfile_test_issue_mz1469_surplus_reproducible": {"--reproducible"},
+	"Dockerfile_test_issue_mz1038":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1480":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1814":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1838":                      {"--reproducible"},
@@ -950,6 +952,22 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		if strings.Contains(string(out), "HINT EnvBuildOnly: PYTHONDONTWRITEBYTECODE") {
 			return fmt.Errorf("PYTHONDONTWRITEBYTECODE must not produce a hint")
+		}
+		return nil
+	},
+	"Dockerfile_test_run_package_update_separate_hint": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT RunPackageUpdateSeparate: apt packages are installed with a package index that this RUN did not refresh, which goes stale with --cache, run apt-get update in the same RUN",
+			"HINT RunPackageUpdateSeparate: apk packages are installed with a package index that this RUN did not refresh, which goes stale with --cache, use apk add --no-cache",
+			"HINT RunPackageUpdateSeparate: pacman packages are installed with a package index that this RUN did not refresh, which goes stale with --cache, run pacman -Sy in the same RUN",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT RunPackageUpdateSeparate:")
+		if n != 3 {
+			return fmt.Errorf("output must contain exactly three RunPackageUpdateSeparate hints, got %d", n)
 		}
 		return nil
 	},

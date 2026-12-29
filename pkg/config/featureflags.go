@@ -135,6 +135,7 @@ type FeatureFlags struct {
 	SourceDateEpoch                bool
 	StageSkipMounts                bool
 	StrictWhiteouts                bool
+	StripLayerAnnotations          bool
 	TarImplicitDirMode             bool
 	UnescapeMountPaths             bool
 	UnpackXz                       bool
@@ -289,6 +290,7 @@ func InitFeatureFlags() {
 		SourceDateEpoch:                featureFlag("FF_KANIKO_SOURCE_DATE_EPOCH", false),
 		StageSkipMounts:                featureFlag("FF_KANIKO_STAGE_SKIP_MOUNTS", false),
 		StrictWhiteouts:                featureFlag("FF_KANIKO_STRICT_WHITEOUTS", false),
+		StripLayerAnnotations:          featureFlag("FF_KANIKO_STRIP_LAYER_ANNOTATIONS", false),
 		TarImplicitDirMode:             featureFlag("FF_KANIKO_TAR_IMPLICIT_DIR_MODE", false),
 		UnescapeMountPaths:             featureFlag("FF_KANIKO_UNESCAPE_MOUNT_PATHS", false),
 		UnpackXz:                       featureFlag("FF_KANIKO_UNPACK_XZ", false),
