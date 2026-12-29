@@ -16,11 +16,6 @@ VOLUME /data
   CACHE MISS: 2a14a17a293fe541437920d001e91e2dcd22250339f282069e17e40fd9f33ba5
 COPY --from=0 /bin /copied
 RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
-PUSH [registry.example.com/app:latest]
-  UPLOAD sha256:55afa1ecc21d2bb5e5045f32dafee56272ffd89860bac26f6c32123439af26a4
-  UPLOAD VOLUME /data
-  UPLOAD COPY --from=0 /bin /copied
-  UPLOAD RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
 CLEAN
 
 FROM alpine@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS base
@@ -41,6 +36,11 @@ VOLUME /data
   CACHE MISS: 2a14a17a293fe541437920d001e91e2dcd22250339f282069e17e40fd9f33ba5
 COPY --from=0 /bin /copied
 RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
+PUSH [registry.example.com/app:latest]
+  UPLOAD sha256:55afa1ecc21d2bb5e5045f32dafee56272ffd89860bac26f6c32123439af26a4
+  UPLOAD VOLUME /data
+  UPLOAD COPY --from=0 /bin /copied
+  UPLOAD RUN --mount=type=bind,from=0,source=/bin,target=/mnt build ${TARGETSTAGE}
 PUSH [registry.example.com/app:debug]
   UPLOAD sha256:55afa1ecc21d2bb5e5045f32dafee56272ffd89860bac26f6c32123439af26a4
   UPLOAD VOLUME /data

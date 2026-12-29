@@ -1891,6 +1891,14 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 	if opts.PreCleanup {
 		printf("CLEAN\n")
 	}
+	// a bake pushes only once all its targets are built, see cmd/executor/cmd/root.go
+	var pushes bytes.Buffer
+	pushf := printf
+	if len(bakeTargets) > 1 {
+		pushf = func(format string, args ...any) {
+			fmt.Fprintf(&pushes, format, args...)
+		}
+	}
 	sources := mounts.Snapshot()
 	stageLayers := map[int][]pushedLayer{}
 	stageMediaTypes := map[int]types.MediaType{}
@@ -2057,7 +2065,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 		}
 		stageLayers[s.Index] = layers
 		if s.Push && !opts.NoPush {
-			printf("PUSH %v\n", opts.Destinations)
+			pushf("PUSH %v\n", opts.Destinations)
 			var registries []string
 			for _, destination := range opts.Destinations {
 				dest, err := name.NewTag(destination, name.WeakValidation)
@@ -2081,9 +2089,9 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 					}
 				}
 				if serves {
-					printf("  MOUNT %s FROM %s\n", l.name, source)
+					pushf("  MOUNT %s FROM %s\n", l.name, source)
 				} else {
-					printf("  UPLOAD %s\n", l.name)
+					pushf("  UPLOAD %s\n", l.name)
 				}
 			}
 		}
@@ -2091,6 +2099,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			if opts.Cleanup {
 				printf("CLEAN\n")
 			}
+			printf("%s", pushes.String())
 			return retErr
 		}
 		if s.SaveStage {
@@ -2153,6 +2162,10 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 	externalImages := make([][]string, len(bakeTargets))
 	offset := 0
 	for i, bakeTarget := range bakeTargets {
+		// external images are keyed by ref alone, so it must resolve to one platform
+		if bakeTarget.CustomPlatform != opts.CustomPlatform {
+			return fmt.Errorf("bake targets must share one platform, got %q and %q", opts.CustomPlatform, bakeTarget.CustomPlatform)
+		}
 		t := timing.Start("Parsing Dockerfile")
 		stages, metaArgs, err := dockerfile.ParseStages(bakeTarget.DockerfilePath, predefinedArgs, bakeTarget.BuildArgs)
 		t.End()
@@ -2213,8 +2226,10 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			case *instructions.CopyCommand:
 				froms = append(froms, c.From)
 			case *instructions.RunCommand:
-				for _, m := range dockerfile.CrossStageMounts(c) {
-					froms = append(froms, m.From)
+				if config.FF.RunCrossStageBindMount {
+					for _, m := range dockerfile.CrossStageMounts(c) {
+						froms = append(froms, m.From)
+					}
 				}
 			}
 		}
