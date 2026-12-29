@@ -847,14 +847,11 @@ Currently no plans to activate.
 
 ## Flag `FF_KANIKO_SOURCE_DATE_EPOCH`
 
-`--reproducible` sets all timestamps to zero and ignores `SOURCE_DATE_EPOCH`.
-Set this flag to `true` to use `SOURCE_DATE_EPOCH` instead, taken from `--build-arg SOURCE_DATE_EPOCH`, else from the environment variable, else from the default of an `ARG SOURCE_DATE_EPOCH` before the first `FROM`.
-A stage that declares `ARG SOURCE_DATE_EPOCH` receives the same value.
-File modification times later than it are set to it and earlier ones are kept.
-The image and the history of the layers kaniko rewrites get it as their `created` time, as does the `org.opencontainers.image.created` annotation of `--predefined-annotations`.
-Base image layers that are preserved keep their times.
-A value that is not a non-negative integer fails the build, an empty value counts as unset.
-While a value is set, kaniko also behaves as with `FF_KANIKO_ALIGN_HISTORY` and `FF_KANIKO_REPRODUCIBLE_STREAM`.
+`--reproducible` sets all timestamps to zero.
+Set this flag to `true` to date your image with `SOURCE_DATE_EPOCH` instead, for example the time of your last commit: `--build-arg SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)`.
+The image is then marked as created at that time, and newer files are dated back to it.
+You can also set it as an environment variable, or give a default with `ARG SOURCE_DATE_EPOCH=...` before the first `FROM`.
+To use the value in a `RUN` instruction, declare `ARG SOURCE_DATE_EPOCH` in that stage.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
