@@ -64,6 +64,10 @@ func ReplaceBase(img, base v1.Image, outMediaType types.MediaType) (v1.Image, er
 	if err != nil {
 		return nil, err
 	}
+	baseMan, err := base.Manifest()
+	if err != nil {
+		return nil, err
+	}
 
 	// img must have at least as many layers as base; otherwise base can't be a prefix of img.
 	assert.Assert("image.replacebase.base-layer-fit", len(baseLayers) <= len(imgLayers),
@@ -100,6 +104,9 @@ func ReplaceBase(img, base v1.Image, outMediaType types.MediaType) (v1.Image, er
 					return img, nil
 				}
 				a.Layer = baseLayers[li]
+				// A rewrapped layer carries no descriptor, so these come from the manifest.
+				a.Annotations = baseMan.Layers[li].Annotations
+				a.URLs = baseMan.Layers[li].URLs
 			} else {
 				a.Layer = imgLayers[li]
 			}
