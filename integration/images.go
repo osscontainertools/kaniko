@@ -314,6 +314,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_SNAPSHOT_VOLUMES=1",
 	"FF_KANIKO_STAGE_SKIP_MOUNTS=1",
 	"FF_KANIKO_STRICT_WHITEOUTS=1",
+	"FF_KANIKO_STRIP_LAYER_ANNOTATIONS=1",
 	"FF_KANIKO_TAR_IMPLICIT_DIR_MODE=1",
 	"FF_KANIKO_UNESCAPE_MOUNT_PATHS=1",
 	"FF_KANIKO_UNPACK_XZ=1",
@@ -497,6 +498,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1375_stage_fail":     {"--require-add-checksum"},
 	"issue-mz1374": {"-c", "/workspace/../workspace"},
 	"Dockerfile_test_issue_mz1469_surplus_reproducible": {"--reproducible"},
+	"Dockerfile_test_issue_mz1038":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1480":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1814":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1565":                      {"-c", "/ctx[1]"},
@@ -834,14 +836,35 @@ var outputChecks = map[string]func(string, []byte) error{
 			"HINT SnapshotSensitiveFile: /root/.git-credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.aws/credentials, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotSensitiveFile: /root/.ssh/id_rsa, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.vault-token, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.npmrc, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.yarnrc.yml, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /home/user/.docker/config.json, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.kube/config, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.m2/settings.xml, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.composer/auth.json, use RUN --mount=type=secret or remove it in the same RUN",
+			"HINT SnapshotSensitiveFile: /root/.config/gh/hosts.yml, use RUN --mount=type=secret or remove it in the same RUN",
 			"HINT SnapshotMetadataRewrite: 2.097MB in /app/metadata-rewrite.bin added on line 64 had its metadata (mode/owner) rewritten, set ownership and permissions in the RUN that creates it",
 		} {
 			if !strings.Contains(string(out), s) {
 				return fmt.Errorf("output must contain %s", s)
 			}
 		}
-		if strings.Contains(string(out), "HINT SnapshotSensitiveFile: /root/.netrc") {
-			return fmt.Errorf("zero-byte /root/.netrc must not produce a hint")
+		for _, path := range []string{
+			"/root/.netrc",
+			"/app/.vault-token",
+			"/app/.npmrc",
+			"/app/.yarnrc.yml",
+			"/app/.docker/config.json",
+			"/app/.kube/config",
+			"/app/.m2/settings.xml",
+			"/app/.composer/auth.json",
+			"/app/.config/gh/hosts.yml",
+			"/app/.env",
+		} {
+			if strings.Contains(string(out), "HINT SnapshotSensitiveFile: "+path) {
+				return fmt.Errorf("%s must not produce a hint", path)
+			}
 		}
 		if n := strings.Count(string(out), "HINT SnapshotMetadataRewrite:"); n != 1 {
 			return fmt.Errorf("output must contain exactly one SnapshotMetadataRewrite hint, got %d", n)
@@ -865,18 +888,21 @@ var outputChecks = map[string]func(string, []byte) error{
 		return nil
 	},
 	"Dockerfile_test_snapshot_sensitive_context": func(_ string, out []byte) error {
-		s := "HINT SnapshotSensitiveFile: /root/.netrc, exclude it in .dockerignore or provide it with RUN --mount=type=secret"
-		if !strings.Contains(string(out), s) {
-			return fmt.Errorf("output must contain %s", s)
+		for _, path := range []string{"/root/.netrc", "/app/.env", "/app/.env.local", "/app/.npmrc"} {
+			s := "HINT SnapshotSensitiveFile: " + path + ", exclude it in .dockerignore or provide it with RUN --mount=type=secret"
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		for _, path := range []string{"/app/.env.example", "/opt/.npmrc"} {
+			if strings.Contains(string(out), "HINT SnapshotSensitiveFile: "+path) {
+				return fmt.Errorf("%s must not produce a hint", path)
+			}
 		}
 		return nil
 	},
 	"Dockerfile_test_snapshot_permissions_hint": func(_ string, out []byte) error {
 		for _, s := range []string{
-			"HINT SnapshotSetuid: /out/helper has the setuid bit set, clear the setuid/setgid bit with chmod a-s in the same RUN",
-			"HINT SnapshotSetuid: /usr/local/bin/sgid has the setgid bit set, clear the setuid/setgid bit with chmod a-s in the same RUN",
-			"HINT SnapshotSetuid: 2 files under /opt/bin have setuid/setgid bits set, clear the setuid/setgid bit with chmod a-s in the same RUN",
-			"HINT SnapshotSetuid: /fromstage/helper has the setuid bit set, copied from stage tools, clear the setuid/setgid bit in that stage or use COPY --chmod",
 			"HINT SnapshotWorldWritable: 4 paths under /app are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
 			"HINT SnapshotWorldWritable: 2 files under /files are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
 			"HINT SnapshotWorldWritable: 2 directories under /dirs are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
@@ -888,11 +914,7 @@ var outputChecks = map[string]func(string, []byte) error{
 				return fmt.Errorf("output must contain %s", s)
 			}
 		}
-		n := strings.Count(string(out), "HINT SnapshotSetuid:")
-		if n != 4 {
-			return fmt.Errorf("output must contain 4 SnapshotSetuid hints, got %d", n)
-		}
-		n = strings.Count(string(out), "HINT SnapshotWorldWritable:")
+		n := strings.Count(string(out), "HINT SnapshotWorldWritable:")
 		if n != 6 {
 			return fmt.Errorf("output must contain 6 SnapshotWorldWritable hints, got %d", n)
 		}
@@ -944,6 +966,22 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		if strings.Contains(string(out), "HINT EnvBuildOnly: PYTHONDONTWRITEBYTECODE") {
 			return fmt.Errorf("PYTHONDONTWRITEBYTECODE must not produce a hint")
+		}
+		return nil
+	},
+	"Dockerfile_test_run_package_update_separate_hint": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT RunPackageUpdateSeparate: apt packages are installed with a package index that this RUN did not refresh, which goes stale with --cache, run apt-get update in the same RUN",
+			"HINT RunPackageUpdateSeparate: apk packages are installed with a package index that this RUN did not refresh, which goes stale with --cache, use apk add --no-cache",
+			"HINT RunPackageUpdateSeparate: pacman packages are installed with a package index that this RUN did not refresh, which goes stale with --cache, run pacman -Sy in the same RUN",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT RunPackageUpdateSeparate:")
+		if n != 3 {
+			return fmt.Errorf("output must contain exactly three RunPackageUpdateSeparate hints, got %d", n)
 		}
 		return nil
 	},

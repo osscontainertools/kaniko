@@ -1,3 +1,8 @@
 ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox
 COPY context/credentials/netrc /root/.netrc
+COPY context/credentials/env_token /app/.env
+COPY context/credentials/env_pem /app/.env.local
+COPY context/credentials/env_harmless /app/.env.example
+COPY context/credentials/npmrc_token /app/.npmrc
+COPY context/credentials/npmrc_harmless /opt/.npmrc
