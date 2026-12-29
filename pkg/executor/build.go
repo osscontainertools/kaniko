@@ -2143,7 +2143,9 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 	useSourceDateEpoch := opts.Reproducible && config.FF.SourceDateEpoch
 	if env, ok := os.LookupEnv("SOURCE_DATE_EPOCH"); ok && useSourceDateEpoch {
 		// first, so that an explicit --build-arg wins
-		opts.BuildArgs = append([]string{"SOURCE_DATE_EPOCH=" + env}, opts.BuildArgs...)
+		local := *opts
+		local.BuildArgs = append([]string{"SOURCE_DATE_EPOCH=" + env}, opts.BuildArgs...)
+		opts = &local
 	}
 	t := timing.Start("Parsing Dockerfile")
 	stages, metaArgs, err := dockerfile.ParseStages(opts.DockerfilePath, predefinedArgs, opts.BuildArgs)
