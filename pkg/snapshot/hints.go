@@ -334,12 +334,7 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 	}
 	rules := append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...)
 	usage := make([]ruleUsage, len(rules))
-	var (
-		wwFiles  int
-		wwDirs   int
-		wwFirst  string
-		wwCommon string
-	)
+	var writable []string
 	for _, file := range files {
 		fi, err := os.Lstat(file)
 		if err != nil {
@@ -361,19 +356,9 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 					u.files++
 				}
 			}
-			if mode&0o002 != 0 {
-				wwFiles++
-				if wwFiles+wwDirs == 1 {
-					wwFirst = file
-				}
-				wwCommon = commonDir(wwCommon, filepath.Dir(file))
-			}
-		} else if mode.IsDir() && mode&os.ModeSticky == 0 && mode&0o002 != 0 {
-			wwDirs++
-			if wwFiles+wwDirs == 1 {
-				wwFirst = file
-			}
-			wwCommon = commonDir(wwCommon, file)
+		}
+		if mode&0o002 != 0 && (mode.IsRegular() || mode.IsDir() && mode&os.ModeSticky == 0) {
+			writable = append(writable, file)
 		}
 		if isSensitiveFile(file, source) {
 			hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
@@ -396,31 +381,19 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
 		}
 	}
-	wwTotal := wwFiles + wwDirs
-	if wwTotal > 0 {
-		if wwTotal == 1 {
-			hint.Report(hint.SnapshotWorldWritable, "%s is world-writable, %s%s", wwFirst, origin, worldWritableAdvice[source])
-		} else {
-			kind := "paths"
-			switch {
-			case wwDirs == 0:
-				kind = "files"
-			case wwFiles == 0:
-				kind = "directories"
+	if len(writable) > 0 {
+		where := writable[0]
+		for _, path := range writable[1:] {
+			for where != "/" && path != where && !strings.HasPrefix(path, where+"/") {
+				where = filepath.Dir(where)
 			}
-			hint.Report(hint.SnapshotWorldWritable, "%d %s under %s are world-writable, %s%s", wwTotal, kind, wwCommon, origin, worldWritableAdvice[source])
 		}
+		subject := where + " is"
+		if len(writable) > 1 {
+			subject = fmt.Sprintf("%d paths under %s are", len(writable), where)
+		}
+		hint.Report(hint.SnapshotWorldWritable, "%s world-writable, %s%s", subject, origin, worldWritableAdvice[source])
 	}
-}
-
-func commonDir(common, dir string) string {
-	if common == "" {
-		return dir
-	}
-	for common != "/" && dir != common && !strings.HasPrefix(dir, common+"/") {
-		common = filepath.Dir(common)
-	}
-	return common
 }
 
 var unchangedAdvice = advice{

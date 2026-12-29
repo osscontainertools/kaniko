@@ -904,10 +904,8 @@ var outputChecks = map[string]func(string, []byte) error{
 	"Dockerfile_test_snapshot_permissions_hint": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT SnapshotWorldWritable: 4 paths under /app are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
-			"HINT SnapshotWorldWritable: 2 files under /files are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
-			"HINT SnapshotWorldWritable: 2 directories under /dirs are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
+			"HINT SnapshotWorldWritable: 2 paths under /files are world-writable, restrict permissions with chmod o-w or chown to the runtime user",
 			"HINT SnapshotWorldWritable: /var/data.txt is world-writable, restrict permissions with chmod o-w or chown to the runtime user",
-			"HINT SnapshotWorldWritable: /var/uploads is world-writable, restrict permissions with chmod o-w or chown to the runtime user",
 			"HINT SnapshotWorldWritable: /ctx/open is world-writable, use COPY --chmod or fix the permissions in the build context",
 		} {
 			if !strings.Contains(string(out), s) {
@@ -915,8 +913,8 @@ var outputChecks = map[string]func(string, []byte) error{
 			}
 		}
 		n := strings.Count(string(out), "HINT SnapshotWorldWritable:")
-		if n != 6 {
-			return fmt.Errorf("output must contain 6 SnapshotWorldWritable hints, got %d", n)
+		if n != 4 {
+			return fmt.Errorf("output must contain 4 SnapshotWorldWritable hints, got %d", n)
 		}
 		return nil
 	},

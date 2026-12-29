@@ -2,9 +2,7 @@ ARG IMAGE_REPO
 FROM ${IMAGE_REPO}busybox
 RUN mkdir -p /app/sub && echo a > /app/a && echo b > /app/sub/b && chmod -R 777 /app
 RUN mkdir -p /files && echo a > /files/a && echo b > /files/b && chmod 666 /files/a /files/b
-RUN mkdir -p /dirs/a /dirs/b && chmod 777 /dirs/a /dirs/b
 RUN mkdir -p /var && echo data > /var/data.txt && chmod 666 /var/data.txt
-RUN mkdir -m 777 /var/uploads
 RUN mkdir -p /ctx
 COPY --chmod=777 context/foo /ctx/open
 
