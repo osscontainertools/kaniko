@@ -21,17 +21,21 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/osscontainertools/kaniko/cmd/executor/cmd"
+	executorcmd "github.com/osscontainertools/kaniko/cmd/executor/cmd"
+	warmercmd "github.com/osscontainertools/kaniko/cmd/warmer/cmd"
 	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/creds"
 	"github.com/osscontainertools/kaniko/pkg/util"
 )
 
 func main() {
-	helper, ok := creds.Helpers[filepath.Base(os.Args[0])]
+	name := filepath.Base(os.Args[0])
+
+	helper, ok := creds.Helpers[name]
 	if ok {
 		os.Exit(helper())
 	}
+
 	if config.FF.NativeInit && os.Getpid() == 1 {
 		code, err := util.RunAsInit()
 		if err != nil {
@@ -41,7 +45,18 @@ func main() {
 		os.Exit(code)
 	}
 
-	if err := cmd.RootCmd.Execute(); err != nil {
-		os.Exit(1)
+	switch name {
+	case "executor":
+		if err := executorcmd.RootCmd.Execute(); err != nil {
+			os.Exit(1)
+		}
+	case "warmer":
+		if err := warmercmd.RootCmd.Execute(); err != nil {
+			os.Exit(1)
+		}
+	default:
+		fmt.Fprintf(os.Stderr, "kaniko: %q is not a recognized mode\n", name)
+		fmt.Fprintln(os.Stderr, "Invoke this binary as `executor` or `warmer` (for example via a hardlink or symlink) to select the mode.")
+		os.Exit(2)
 	}
 }

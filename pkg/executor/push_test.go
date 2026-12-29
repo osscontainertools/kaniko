@@ -319,6 +319,9 @@ func fakeCheckPushPermission(_ name.Reference, _ authn.Keychain, _ http.RoundTri
 }
 
 func TestCheckPushPermissions(t *testing.T) {
+	previous := config.FF.ProbeCredentials
+	config.FF.ProbeCredentials = false
+	t.Cleanup(func() { config.FF.ProbeCredentials = previous })
 	tests := []struct {
 		description                     string
 		cacheTo                         []string

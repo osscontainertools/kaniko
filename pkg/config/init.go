@@ -91,9 +91,6 @@ var (
 	KanikoSecretsBeforeDir = KanikoExeDir + "/secrets/"
 	KanikoSecretsDir       = KanikoDir + "/secrets/"
 )
-
-var TiniExec = KanikoDir + "/tini"
-
 var MountInfoPath string
 
 func init() {

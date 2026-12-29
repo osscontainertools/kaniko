@@ -76,11 +76,7 @@ func sourceKeychains(opts *config.RegistryOptions) []authn.Keychain {
 	}
 	prios = append(prios, helpers...)
 
-	var defaultKeychain authn.Keychain = authn.DefaultKeychain
-	if config.FF.PathScopedRegistryAuth {
-		defaultKeychain = pathScopedKeychain{skipEnv: skipEnv}
-	}
-	keychains := []authn.Keychain{defaultKeychain}
+	keychains := []authn.Keychain{pathScopedKeychain{skipEnv: skipEnv}}
 	for _, source := range helpers {
 		switch source {
 		case "":

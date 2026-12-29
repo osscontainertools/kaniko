@@ -965,6 +965,9 @@ func Test_stageBuilder_populateCompositeKey(t *testing.T) {
 }
 
 func Test_stageBuilder_build(t *testing.T) {
+	previous := config.FF.DeferCachePush
+	config.FF.DeferCachePush = false
+	t.Cleanup(func() { config.FF.DeferCachePush = previous })
 	type testcase struct {
 		description        string
 		opts               *config.KanikoOptions
@@ -1579,6 +1582,7 @@ RUN foobar
 				args:  dockerfile.NewBuildArgs([]string{}), // required or code will panic
 				image: _image,
 				cf:    cf,
+				push:  true,
 			}
 			originalPushCache := pushCache
 			defer func() { pushCache = originalPushCache }()

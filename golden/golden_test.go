@@ -155,7 +155,7 @@ func (f *fakeLayerCache) RetrieveLayer(key string) (v1.Image, error) {
 		return nil, err
 	}
 	// The real registry cache records where it read from, and the plan reads that back.
-	if config.FF.CrossRepoMount && remoteCache {
+	if remoteCache {
 		mounts.RecordImage(img, tag.Context())
 	}
 	return img, nil
@@ -441,6 +441,15 @@ func TestBakePrint(t *testing.T) {
 				t.Run(testSuite.Name, func(t *testing.T) {
 					for _, test := range testSuite.Tests {
 						t.Run(renderCommand(test.Env, test.Args), func(t *testing.T) {
+							t.Cleanup(config.InitFeatureFlags)
+							for k, v := range previewEnv {
+								t.Setenv(k, v)
+							}
+							for k, v := range test.Env {
+								t.Setenv(k, v)
+							}
+							config.InitFeatureFlags()
+
 							opts := config.KanikoOptions{}
 							var set, vars []string
 							exec := &cobra.Command{Use: "bake"}
@@ -506,21 +515,25 @@ func fakeRegistry(getImage func(name.Reference, ...remote.Option) (v1.Image, []b
 		if !strings.HasSuffix(host, ".example.com") {
 			return getImage(ref, options...)
 		}
-		content := ref.Context().RepositoryStr() + ":" + ref.Identifier()
-		sum := sha256.Sum256([]byte(content))
-		layer := &remote.MountableLayer{
-			Layer:     &fakeLayer{key: hex.EncodeToString(sum[:]), mediaType: ggcrtypes.DockerLayer},
-			Reference: ref,
-		}
-		cf := &v1.ConfigFile{}
-		cf.Config.Labels = map[string]string{"ref": content}
-		img, err := mutate.ConfigFile(empty.Image, cf)
-		if err != nil {
-			return nil, nil, err
-		}
-		img, err = mutate.AppendLayers(img, layer)
-		return img, nil, err
+		return fakeRegistryImage(ref)
 	}
+}
+
+func fakeRegistryImage(ref name.Reference, _ ...remote.Option) (v1.Image, []byte, error) {
+	content := ref.Context().RepositoryStr() + ":" + ref.Identifier()
+	sum := sha256.Sum256([]byte(content))
+	layer := &remote.MountableLayer{
+		Layer:     &fakeLayer{key: hex.EncodeToString(sum[:]), mediaType: ggcrtypes.DockerLayer},
+		Reference: ref,
+	}
+	cf := &v1.ConfigFile{}
+	cf.Config.Labels = map[string]string{"ref": content}
+	img, err := mutate.ConfigFile(empty.Image, cf)
+	if err != nil {
+		return nil, nil, err
+	}
+	img, err = mutate.AppendLayers(img, layer)
+	return img, nil, err
 }
 
 func fakeWarmerSources(t *testing.T, test types.GoldenTest) {
@@ -537,6 +550,9 @@ func fakeWarmerSources(t *testing.T, test types.GoldenTest) {
 
 	origRemote, origLocal := warmer.RemoteSource, warmer.LocalSource
 	origLookup := warmer.AddSourceLookup
+	origGetImage := kremote.GetImage
+	// resolving ADD sources reads every base image
+	kremote.GetImage = fakeRegistryImage
 	warmer.RemoteSource = fakeRemoteImage
 	warmer.LocalSource = func(_ *config.CacheOptions, key, _ string) (v1.Image, error) {
 		if !slices.Contains(test.CachedKeys, key) {
@@ -549,6 +565,7 @@ func fakeWarmerSources(t *testing.T, test types.GoldenTest) {
 	}
 	t.Cleanup(func() {
 		warmer.RemoteSource, warmer.LocalSource, warmer.AddSourceLookup = origRemote, origLocal, origLookup
+		kremote.GetImage = origGetImage
 	})
 }
 
