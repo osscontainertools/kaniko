@@ -90,6 +90,7 @@ FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_SNAPSHOT_VOLUMES=true
+FF_KANIKO_STRIP_LAYER_ANNOTATIONS=true
 FF_KANIKO_USER_DEFAULT_ROOT_GROUP=true
 ```
 
@@ -857,6 +858,14 @@ Currently no plans to activate.
 Set this flag to `true` to apply the whiteouts and to fail the extraction on such an entry.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_STRIP_LAYER_ANNOTATIONS`
+
+The image you build keeps the annotations of your base image's layers.
+Set this flag to `true` to remove them.
+Annotations that are needed to pull or decrypt a layer are kept.
+Defaults to `false`.
+Currently no plans to activate.
 
 ## Flag `FF_KANIKO_TAR_IMPLICIT_DIR_MODE`
 
