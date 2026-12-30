@@ -25,7 +25,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/containerd/platforms"
@@ -312,7 +311,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		logrus.Warn("Kaniko is being run outside of a container. This can have dangerous effects on your system")
 	}
 	// mz992: a dryrun only renders the plan, it never pushes a layer or a cache entry.
-	waitPushCheck := func() error { return nil }
+	checks := errgroup.Group{}
 	if !opts.Dryrun {
 		var pushing []*config.KanikoOptions
 		for _, target := range targets {
@@ -349,12 +348,9 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			return nil
 		}
 		// without scoped certificates MakeTransport, which the build calls too, appends to a pool the checks read
-		if config.FF.BackgroundPushCheck && config.FF.ScopedRegistryCertificates {
-			checks := errgroup.Group{}
-			checks.Go(checkPush)
-			waitPushCheck = sync.OnceValue(checks.Wait)
-		} else {
-			err := checkPush()
+		checks.Go(checkPush)
+		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates {
+			err := checks.Wait()
 			if err != nil {
 				return err
 			}
@@ -456,10 +452,9 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		_, endBuild := timing.Scope("Total Build Time")
 		outputs := make(chan *executor.Output, len(bakeTargets))
-		err := executor.BuildImages(bakeTargets, outputs, waitPushCheck)
+		err := executor.BuildImages(bakeTargets, outputs, checks.Wait)
 		endBuild()
-		// a refused credential can fail the build too, the check names the cause
-		checkErr := waitPushCheck()
+		checkErr := checks.Wait()
 		if checkErr != nil {
 			return checkErr
 		}

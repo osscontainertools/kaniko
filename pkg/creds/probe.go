@@ -33,9 +33,6 @@ import (
 
 var pins sync.Map
 
-// one *sync.Mutex per repository, so a pull probe running next to a push check cannot replace the push pin
-var pinLocks sync.Map
-
 type pinnedKeychain struct {
 	opts      *config.RegistryOptions
 	keychains []authn.Keychain
@@ -56,15 +53,13 @@ func (k pinnedKeychain) Resolve(target authn.Resource) (authn.Authenticator, err
 
 // When no source may pull, PinPull remembers the plain source order so repo is not probed again.
 func PinPull(opts *config.RegistryOptions, repo name.Repository) bool {
-	lock, _ := pinLocks.LoadOrStore(repo.String(), &sync.Mutex{})
-	lock.(*sync.Mutex).Lock()
-	defer lock.(*sync.Mutex).Unlock()
 	// a push pin, possibly from another bake target, also covers pulls
 	_, pinned := pins.Load(repo.String())
 	if pinned {
 		return true
 	}
 	keychains := sourceKeychains(opts)
+	// LoadOrStore: a push check can run next to this probe, and its pin has to win
 	for _, kc := range keychains {
 		auth, err := kc.Resolve(repo)
 		switch {
@@ -74,7 +69,7 @@ func PinPull(opts *config.RegistryOptions, repo name.Repository) bool {
 		default:
 			err = canPull(opts, repo, auth)
 			if err == nil {
-				pins.Store(repo.String(), kc)
+				pins.LoadOrStore(repo.String(), kc)
 				return true
 			}
 			logrus.Debugf("credential cannot pull from %s: %v", repo, err)
@@ -83,11 +78,11 @@ func PinPull(opts *config.RegistryOptions, repo name.Repository) bool {
 	err := canPull(opts, repo, authn.Anonymous)
 	if err == nil {
 		// an empty multi keychain always resolves to anonymous
-		pins.Store(repo.String(), authn.NewMultiKeychain())
+		pins.LoadOrStore(repo.String(), authn.NewMultiKeychain())
 		return true
 	}
 	logrus.Debugf("anonymous cannot pull from %s: %v", repo, err)
-	pins.Store(repo.String(), authn.NewMultiKeychain(keychains...))
+	pins.LoadOrStore(repo.String(), authn.NewMultiKeychain(keychains...))
 	return false
 }
 
@@ -120,9 +115,6 @@ func canPull(opts *config.RegistryOptions, repo name.Repository, auth authn.Auth
 }
 
 func PinPush(opts *config.RegistryOptions, repo name.Repository) bool {
-	lock, _ := pinLocks.LoadOrStore(repo.String(), &sync.Mutex{})
-	lock.(*sync.Mutex).Lock()
-	defer lock.(*sync.Mutex).Unlock()
 	for _, kc := range sourceKeychains(opts) {
 		auth, err := kc.Resolve(repo)
 		switch {

@@ -804,6 +804,11 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	endCmd := func(error) {}
 	// stop on the way out too: an unended span is never exported
 	defer func() { endCmd(retErr) }()
+	// a build that may not push must not run a RUN or upload a cache layer
+	err := waitPushCheck()
+	if err != nil {
+		return false, err
+	}
 	for index, command := range s.cmds {
 		endCmd(nil)
 		if command == nil {
@@ -967,15 +972,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		pkgRefreshTimes := snapshot.PkgRefreshTimes{}
 		if runText != "" {
 			pkgRefreshTimes = snapshot.StatPkgRefreshDirs()
-		}
-
-		switch command.(type) {
-		case *commands.RunCommand, *commands.RunMarkerCommand:
-			// a RUN can have effects outside the build, so a build that may not push must not get that far
-			err := waitPushCheck()
-			if err != nil {
-				return false, err
-			}
 		}
 
 		execTimer := timing.Start("Execute")
@@ -1179,10 +1175,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 						memo.images[ck] = img
 					}
 					cacheGroup.Go(func() error {
-						// a failed check fails the build on its own, here it only means nothing is uploaded
-						if waitPushCheck() != nil {
-							return nil
-						}
 						return pushCache(opts, ck, tarPath, snapshot, command.String(), s.span)
 					})
 					// mz334: also push a pointer under the inferred key so that a
@@ -1196,9 +1188,6 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 						}
 						assert.Assert("executor.build.key-hash", h == ck, "rawCompositeKey hash %v does not match ck %v", h, ck)
 						cacheGroup.Go(func() error {
-							if waitPushCheck() != nil {
-								return nil
-							}
 							return pushPointer(opts, inferredCacheKey, rawKey, s.span)
 						})
 					}
