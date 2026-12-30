@@ -59,6 +59,7 @@ const (
 	ExecutorImageTainted     = "executor-image-tainted"
 	ExecutorImageBakeContext = "executor-image-bake-context"
 	ExecutorImageWarmed      = "executor-image-warmed"
+	ExecutorImageUmask       = "executor-image-umask"
 	AlpineImage              = "alpine-image"
 )
 
@@ -393,6 +394,7 @@ var executorImages = map[string]string{
 	"Dockerfile_test_issue_mz455":  ExecutorImageTainted,
 	"Dockerfile_test_issue_mz595":  AlpineImage,
 	"Dockerfile_test_issue_mz1462": ExecutorImageWarmed,
+	"Dockerfile_test_issue_mz880":  ExecutorImageUmask,
 }
 
 // Arguments to build Dockerfiles with when building with kaniko
