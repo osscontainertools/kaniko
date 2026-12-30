@@ -18,5 +18,15 @@ var Tests = types.GoldenTests{
 			Args: []string{"--var", "REGISTRY=mirror.example.com", "--var", "TAG=v1"},
 			Plan: "registry",
 		},
+		{
+			Env:  map[string]string{"FF_KANIKO_BAKE_ENV_VARS": "1", "TAG": "v1"},
+			Args: []string{},
+			Plan: "tag",
+		},
+		{
+			Env:  map[string]string{"FF_KANIKO_BAKE_ENV_VARS": "1", "REGISTRY": "mirror.example.com", "TAG": "v2"},
+			Args: []string{"--var", "TAG=v1"},
+			Plan: "registry",
+		},
 	},
 }

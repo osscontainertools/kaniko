@@ -149,6 +149,13 @@ Set this flag to `true` to build the last stage instead.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_BAKE_ENV_VARS`
+
+`kaniko bake` and `warmer bake` set bakefile variables from `--var` only.
+Set this flag to `true` to also take a variable's value from the environment variable of the same name.
+`--var` wins over the environment.
+Defaults to `false`.
+
 ## Flag `FF_KANIKO_BAKE_RESET_VOLUMES`
 
 With several bakefile targets, files in a `VOLUME` of one target can remain on disk for the next one.

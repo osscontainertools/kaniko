@@ -299,11 +299,16 @@ func resolveVariables(declared []Variable, overrides map[string]string) (map[str
 					value = cty.StringVal("")
 				}
 				override, overridden := overrides[v.Name]
+				source := "--var"
+				if !overridden && config.FF.BakeEnvVars {
+					override, overridden = os.LookupEnv(v.Name)
+					source = "environment variable"
+				}
 				if overridden && !value.Type().IsPrimitiveType() {
 					return nil, hcl.Diagnostics{{
 						Severity: hcl.DiagError,
 						Summary:  "Invalid variable override",
-						Detail:   fmt.Sprintf("--var cannot set %q, its default is a %s.", v.Name, value.Type().FriendlyName()),
+						Detail:   fmt.Sprintf("%s cannot set %q, its default is a %s.", source, v.Name, value.Type().FriendlyName()),
 						Subject:  v.DeclRange.Ptr(),
 					}}
 				}
@@ -313,7 +318,7 @@ func resolveVariables(declared []Variable, overrides map[string]string) (map[str
 						return nil, hcl.Diagnostics{{
 							Severity: hcl.DiagError,
 							Summary:  "Invalid variable override",
-							Detail:   fmt.Sprintf("--var %s=%q is not a %s like the default: %s.", v.Name, override, value.Type().FriendlyName(), err),
+							Detail:   fmt.Sprintf("%s %s=%q is not a %s like the default: %s.", source, v.Name, override, value.Type().FriendlyName(), err),
 							Subject:  v.DeclRange.Ptr(),
 						}}
 					}
