@@ -191,7 +191,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_cg188":  {"SECRET=blubb"},
 	"Dockerfile_test_issue_mz1336": {"SECRET=blubb"},
 	"Dockerfile_test_issue_mz1548": {"EMPTY_ENV_ARG=", "SET_ENV_ARG=from_env"},
-	"Dockerfile_test_issue_mz1679": {tracing.EndpointEnv + "=file:///dev/stdout"},
+	"Dockerfile_test_issue_mz1679": {tracing.EndpointEnv + "=file:///dev/stdout", tracing.OmitDockerfileEnv + "=true"},
 	"Dockerfile_test_issue_mz334":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
 	"Dockerfile_test_issue_mz960":  {"FF_KANIKO_SKIP_CACHED_STAGES=1"},
 	"Dockerfile_test_issue_mz473":  {"KANIKO_DIR=/kaniko2"},
@@ -765,8 +765,15 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
-	"Dockerfile_test_arg_secret":   checkArgsNotPrinted,
-	"Dockerfile_test_issue_mz1679": checkTrace(otlpStatusOK, ""),
+	"Dockerfile_test_arg_secret": checkArgsNotPrinted,
+	"Dockerfile_test_issue_mz1679": func(dockerfile string, out []byte) error {
+		for _, key := range []string{"kaniko.dockerfile.content", "kaniko.dockerignore.content"} {
+			if bytes.Contains(out, []byte(key)) {
+				return fmt.Errorf("trace must not contain %s", key)
+			}
+		}
+		return checkTrace(otlpStatusOK, "")(dockerfile, out)
+	},
 	"Dockerfile_test_account_hint": func(_ string, out []byte) error {
 		for _, rule := range []string{"HINT UserUnknown:", "HINT GroupUnknown:"} {
 			if !strings.Contains(string(out), rule) {
