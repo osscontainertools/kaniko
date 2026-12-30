@@ -13,12 +13,14 @@ SAVE STAGE /kaniko/stages/1
 
 FROM meta AS side
   UNPACK /kaniko/stages/1
+  SKIP SNAPSHOTS
 RUN touch side
 SAVE FILES [/side] /kaniko/deps/2
 CLEAN
 
 FROM meta AS final
   UNPACK /kaniko/stages/1
+  SKIP SNAPSHOTS
 RUN touch final
 COPY --from=base /base /copied
 COPY --from=side /side /

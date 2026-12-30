@@ -7,9 +7,10 @@ CLEAN
 
 FROM base AS side
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 ENV SIDE=1
-SAVE STAGE /kaniko/stages/1
 
 FROM base AS final
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 ENV FINAL=1
