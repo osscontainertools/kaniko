@@ -918,6 +918,23 @@ var outputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_snapshot_permissions_hint": func(_ string, out []byte) error {
+		for _, s := range []string{
+			"HINT SnapshotWorldWritable: 4 paths under /app are world-writable, restrict permissions with chmod o-w, and chown to the runtime user if it needs to write",
+			"HINT SnapshotWorldWritable: 2 paths under /files are world-writable, restrict permissions with chmod o-w, and chown to the runtime user if it needs to write",
+			"HINT SnapshotWorldWritable: /var/data.txt is world-writable, restrict permissions with chmod o-w, and chown to the runtime user if it needs to write",
+			"HINT SnapshotWorldWritable: /ctx/open is world-writable, use COPY --chmod or fix the permissions in the build context",
+		} {
+			if !strings.Contains(string(out), s) {
+				return fmt.Errorf("output must contain %s", s)
+			}
+		}
+		n := strings.Count(string(out), "HINT SnapshotWorldWritable:")
+		if n != 4 {
+			return fmt.Errorf("output must contain 4 SnapshotWorldWritable hints, got %d", n)
+		}
+		return nil
+	},
 	"Dockerfile_test_env_secret_hint": func(_ string, out []byte) error {
 		for _, s := range []string{
 			"HINT EnvSecret: GH_TOKEN holds a token and is stored in the image config, use RUN --mount=type=secret,env=GH_TOKEN",
