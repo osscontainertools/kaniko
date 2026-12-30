@@ -33,6 +33,9 @@ import (
 
 var pins sync.Map
 
+// one *sync.Mutex per repository, so a pull probe running next to a push check cannot replace the push pin
+var pinLocks sync.Map
+
 type pinnedKeychain struct {
 	opts      *config.RegistryOptions
 	keychains []authn.Keychain
@@ -53,6 +56,9 @@ func (k pinnedKeychain) Resolve(target authn.Resource) (authn.Authenticator, err
 
 // When no source may pull, PinPull remembers the plain source order so repo is not probed again.
 func PinPull(opts *config.RegistryOptions, repo name.Repository) bool {
+	lock, _ := pinLocks.LoadOrStore(repo.String(), &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	// a push pin, possibly from another bake target, also covers pulls
 	_, pinned := pins.Load(repo.String())
 	if pinned {
@@ -114,6 +120,9 @@ func canPull(opts *config.RegistryOptions, repo name.Repository, auth authn.Auth
 }
 
 func PinPush(opts *config.RegistryOptions, repo name.Repository) bool {
+	lock, _ := pinLocks.LoadOrStore(repo.String(), &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	for _, kc := range sourceKeychains(opts) {
 		auth, err := kc.Resolve(repo)
 		switch {

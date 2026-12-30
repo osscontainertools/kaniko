@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/containerd/platforms"
@@ -47,6 +48,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/util/proc"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
+	"golang.org/x/sync/errgroup"
 )
 
 var (
@@ -310,15 +312,22 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		logrus.Warn("Kaniko is being run outside of a container. This can have dangerous effects on your system")
 	}
 	// mz992: a dryrun only renders the plan, it never pushes a layer or a cache entry.
+	waitPushCheck := func() error { return nil }
 	if !opts.Dryrun {
+		var pushing []*config.KanikoOptions
 		for _, target := range targets {
 			topts := *opts
 			if err := ApplyTarget(&topts, target); err != nil {
 				return err
 			}
 			if !topts.NoPush || len(topts.CacheTo) > 0 {
+				pushing = append(pushing, &topts)
+			}
+		}
+		checkPush := func() error {
+			for _, topts := range pushing {
 				check := timing.Start("Checking push permissions")
-				err := executor.CheckPushPermissions(&topts)
+				err := executor.CheckPushPermissions(topts)
 				check.End()
 				if err != nil {
 					logrus.Warnf("make sure you entered the correct tag name, that you are authenticated correctly, and try again.")
@@ -336,6 +345,18 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 					}
 					return fmt.Errorf("error checking push permissions: %w", err)
 				}
+			}
+			return nil
+		}
+		// without scoped certificates MakeTransport, which the build calls too, appends to a pool the checks read
+		if config.FF.BackgroundPushCheck && config.FF.ScopedRegistryCertificates {
+			checks := errgroup.Group{}
+			checks.Go(checkPush)
+			waitPushCheck = sync.OnceValue(checks.Wait)
+		} else {
+			err := checkPush()
+			if err != nil {
+				return err
 			}
 		}
 	}
@@ -435,8 +456,13 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		_, endBuild := timing.Scope("Total Build Time")
 		outputs := make(chan *executor.Output, len(bakeTargets))
-		err := executor.BuildImages(bakeTargets, outputs)
+		err := executor.BuildImages(bakeTargets, outputs, waitPushCheck)
 		endBuild()
+		// a refused credential can fail the build too, the check names the cause
+		checkErr := waitPushCheck()
+		if checkErr != nil {
+			return checkErr
+		}
 		if err != nil {
 			return fmt.Errorf("error building image: %w", err)
 		}

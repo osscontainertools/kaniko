@@ -12,6 +12,7 @@ FF_KANIKO_ADD_FOLLOW_SYMLINK=true
 FF_KANIKO_ADD_RESOLVE_ONCE=true
 FF_KANIKO_ALIGN_HISTORY=true
 FF_KANIKO_ARG_LITERAL_NAME=true
+FF_KANIKO_BACKGROUND_PUSH_CHECK=true
 FF_KANIKO_BAKE_DEFAULT_LAST_STAGE=true
 FF_KANIKO_BAKE_RESET_VOLUMES=true
 FF_KANIKO_CACHE_ADD_SOURCES=true
@@ -141,6 +142,15 @@ Becomes default in `v1.30.0`.
 
 An `ARG` whose name contains a variable, ie. `ARG ${NAME}=value`, expands the variable in the name and declares the resulting name instead.
 Set this flag to `true` to keep the `ARG` name as written.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_BACKGROUND_PUSH_CHECK`
+
+Kaniko checks that it may push before it starts to build.
+Set this flag to `true` to run the check while the base image is pulled and unpacked.
+The first `RUN`, cache uploads and the image push still wait for it, and a refused push fails the build.
+It has no effect if `FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES` is `false`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

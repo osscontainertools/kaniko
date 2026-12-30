@@ -274,7 +274,7 @@ func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest,
 	var buf bytes.Buffer
 	executor.Out = &buf
 	bakeTargets := append([]*config.KanikoOptions{opts}, more...)
-	if err := executor.BuildImages(bakeTargets, make(chan *executor.Output, len(bakeTargets))); err != nil {
+	if err := executor.BuildImages(bakeTargets, make(chan *executor.Output, len(bakeTargets)), func() error { return nil }); err != nil {
 		t.Error(err)
 	}
 	return buf.String()
