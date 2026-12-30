@@ -135,8 +135,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 	}
 
 	checked := map[string]bool{}
-	checks := errgroup.Group{}
-	checks.SetLimit(8)
+	pending := []func() error{}
 	for _, destination := range targets {
 		destRef, err := name.NewTag(destination, name.WeakValidation)
 		if err != nil {
@@ -177,7 +176,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 			return nil
 		}
 		if config.FF.ParallelPushCheck {
-			checks.Go(check)
+			pending = append(pending, check)
 		} else {
 			err = check()
 			if err != nil {
@@ -185,6 +184,12 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 			}
 		}
 		checked[destRef.Context().String()] = true
+	}
+	// started after the loop: without scoped certificates MakeTransport appends to a pool the checks read
+	checks := errgroup.Group{}
+	checks.SetLimit(8)
+	for _, check := range pending {
+		checks.Go(check)
 	}
 	return checks.Wait()
 }
