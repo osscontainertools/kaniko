@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	"github.com/osscontainertools/kaniko/cmd/executor/cmd"
 	"github.com/osscontainertools/kaniko/pkg/config"
@@ -31,6 +32,10 @@ func main() {
 	helper, ok := creds.Helpers[filepath.Base(os.Args[0])]
 	if ok {
 		os.Exit(helper())
+	}
+	// Before the init split, so that PID 1 runs under it too.
+	if config.FF.FixedUmask {
+		syscall.Umask(0o022)
 	}
 	if config.FF.NativeInit && os.Getpid() == 1 {
 		code, err := util.RunAsInit()

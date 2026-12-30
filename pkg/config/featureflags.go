@@ -69,6 +69,7 @@ type FeatureFlags struct {
 	ExpandHeredoc                  bool
 	ExtractFifos                   bool
 	FastSecureJoin                 bool
+	FixedUmask                     bool
 	FormatIndependentCacheKey      bool
 	FromLexOnce                    bool
 	FromPlatform                   bool
@@ -226,6 +227,7 @@ func InitFeatureFlags() {
 		ExpandHeredoc:                  featureFlag("FF_KANIKO_EXPAND_HEREDOC", true),
 		ExtractFifos:                   featureFlag("FF_KANIKO_EXTRACT_FIFOS", false),
 		FastSecureJoin:                 featureFlag("FF_KANIKO_FAST_SECUREJOIN", false),
+		FixedUmask:                     featureFlag("FF_KANIKO_FIXED_UMASK", false),
 		FormatIndependentCacheKey:      featureFlag("FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY", false),
 		FromLexOnce:                    featureFlag("FF_KANIKO_FROM_LEX_ONCE", false),
 		FromPlatform:                   featureFlag("FF_KANIKO_FROM_PLATFORM", false),

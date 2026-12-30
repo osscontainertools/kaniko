@@ -51,6 +51,7 @@ target "kaniko-variant" {
       { tag = "executor-image-moved", file = "Dockerfile_test_issue_mz444" },
       { tag = "executor-image-tainted", file = "Dockerfile_test_issue_mz455" },
       { tag = "executor-image-warmed", file = "Dockerfile_test_issue_mz1462" },
+      { tag = "executor-image-umask", file = "Dockerfile_test_issue_mz880" },
     ]
   }
   context    = "."

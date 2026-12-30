@@ -30,6 +30,7 @@ FF_KANIKO_DOCKERFILE_UNSET=true
 FF_KANIKO_ENV_OVERRIDE_ARG=true
 FF_KANIKO_EXTRACT_FIFOS=true
 FF_KANIKO_FAST_SECUREJOIN=true
+FF_KANIKO_FIXED_UMASK=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_LEX_ONCE=true
 FF_KANIKO_FROM_PLATFORM=true
@@ -387,6 +388,14 @@ Becomes default in `v1.30.0`.
 Extracting layers with many files is slow.
 Set this flag to `true` to check a faster way of extracting them against the current one. A mismatch fails the build.
 Running both makes extraction slower for now. It gets faster once the check is dropped.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_FIXED_UMASK`
+
+What `RUN` creates, and the parent directories `COPY` creates, take their mode from the umask of the process that started kaniko, so the same Dockerfile can produce different permissions depending on how kaniko was launched.
+Set this flag to `true` to build under a fixed umask of `022`, whatever umask kaniko was started with.
+This also applies to the files kaniko writes for you, such as `--tar-path`, `--digest-file` and `--oci-layout-path`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
