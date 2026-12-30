@@ -36,6 +36,7 @@ type FeatureFlags struct {
 	ArgLiteralName                 bool
 	BakeDefaultLastStage           bool
 	BakeResetVolumes               bool
+	BakeSinglePass                 bool
 	CacheAddSources                bool
 	CacheCopyFrom                  bool
 	CacheHashBlake3                bool
@@ -190,6 +191,7 @@ func InitFeatureFlags() {
 		ArgLiteralName:                 featureFlag("FF_KANIKO_ARG_LITERAL_NAME", false),
 		BakeDefaultLastStage:           featureFlag("FF_KANIKO_BAKE_DEFAULT_LAST_STAGE", false),
 		BakeResetVolumes:               featureFlag("FF_KANIKO_BAKE_RESET_VOLUMES", false),
+		BakeSinglePass:                 featureFlag("FF_KANIKO_BAKE_SINGLE_PASS", false),
 		CacheAddSources:                featureFlag("FF_KANIKO_CACHE_ADD_SOURCES", false),
 		CacheCopyFrom:                  featureFlag("FF_KANIKO_CACHE_COPY_FROM", false),
 		CacheHashBlake3:                featureFlag("FF_KANIKO_CACHE_HASH_BLAKE3", true),
