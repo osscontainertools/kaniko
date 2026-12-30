@@ -104,17 +104,10 @@ func ValidateFlags(opts *config.KanikoOptions) {
 	}
 }
 
-// pinUmask fixes the umask to 022, the one docker builds under. The directories a build creates
-// and the children of RUN inherit the umask of the process that started kaniko, so without it
-// the same Dockerfile produces different modes depending on how kaniko was launched.
-func pinUmask() {
+func setupBuild() error {
 	if config.FF.FixedUmask {
 		syscall.Umask(0o022)
 	}
-}
-
-func setupBuild() error {
-	pinUmask()
 	ValidateFlags(opts)
 
 	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=

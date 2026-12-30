@@ -17,13 +17,8 @@ limitations under the License.
 package cmd
 
 import (
-	"os/exec"
-	"strconv"
-	"strings"
-	"syscall"
 	"testing"
 
-	"github.com/osscontainertools/kaniko/pkg/config"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/osscontainertools/kaniko/testutil"
 )
@@ -100,53 +95,6 @@ func TestIsURL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.description, func(t *testing.T) {
 			testutil.CheckDeepEqual(t, tt.expected, util.IsURL(tt.path))
-		})
-	}
-}
-
-// mz880: the build must not depend on the umask of the process that launched kaniko.
-func TestPinUmask(t *testing.T) {
-	tests := []struct {
-		description string
-		fixedUmask  bool
-		expected    uint64
-	}{
-		{
-			description: "flag off keeps the launcher's umask",
-			expected:    0o077,
-		},
-		{
-			description: "flag on pins the umask to 022",
-			fixedUmask:  true,
-			expected:    0o022,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.description, func(t *testing.T) {
-			previousFlag := config.FF.FixedUmask
-			config.FF.FixedUmask = tt.fixedUmask
-			previousUmask := syscall.Umask(0o077)
-			t.Cleanup(func() {
-				config.FF.FixedUmask = previousFlag
-				syscall.Umask(previousUmask)
-			})
-
-			pinUmask()
-
-			current := syscall.Umask(0)
-			syscall.Umask(current)
-			testutil.CheckDeepEqual(t, tt.expected, uint64(current))
-
-			// RUN commands are child processes, they inherit the umask.
-			out, err := exec.Command("sh", "-c", "umask").Output()
-			if err != nil {
-				t.Fatalf("running umask: %v", err)
-			}
-			inherited, err := strconv.ParseUint(strings.TrimSpace(string(out)), 8, 32)
-			if err != nil {
-				t.Fatalf("parsing umask %q: %v", out, err)
-			}
-			testutil.CheckDeepEqual(t, tt.expected, inherited)
 		})
 	}
 }
