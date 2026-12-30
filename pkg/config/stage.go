@@ -20,6 +20,14 @@ import (
 	"github.com/moby/buildkit/frontend/dockerfile/instructions"
 )
 
+type SaveStage int
+
+const (
+	SaveStageNone SaveStage = iota
+	SaveStageDisk
+	SaveStageRootFS
+)
+
 // KanikoStage wraps a stage of the Dockerfile and provides extra information
 type KanikoStage struct {
 	Name                   string
@@ -31,7 +39,7 @@ type KanikoStage struct {
 	Push                   bool
 	Final                  bool
 	BaseImageStoredLocally bool
-	SaveStage              bool
+	SaveStage              SaveStage
 	MetaArgs               []instructions.ArgCommand
 	Index                  int
 	Platform               string

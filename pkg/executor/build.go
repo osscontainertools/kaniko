@@ -115,7 +115,7 @@ type stageBuilder struct {
 	plannedUnpack   *bool
 	layerActions    map[int]layerAction
 	push            bool
-	saveStage       bool
+	saveStage       config.SaveStage
 	dirtyFS         bool
 	inheritFS       bool
 	// zero unless the stage's layers are hinted for --reproducible
@@ -1206,7 +1206,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			switch {
 			case !config.FF.SkipUnreadLayerCache:
 				reread = true
-			case s.saveStage && !s.final:
+			case s.saveStage != config.SaveStageNone && !s.final:
 				reread = true
 			case s.push && (!opts.NoPush || opts.Reproducible || opts.TarPath != "" || opts.OCILayoutPath != ""):
 				reread = true
@@ -1372,9 +1372,9 @@ func hintSource(command commands.DockerCommand, opts *config.KanikoOptions, stag
 	}
 }
 
-func layersRead(saveStage, final, push bool, opts *config.KanikoOptions) bool {
+func layersRead(saveStage config.SaveStage, final, push bool, opts *config.KanikoOptions) bool {
 	switch {
-	case !config.FF.SkipUnreadSnapshots, saveStage && !final, len(opts.CacheTo) > 0:
+	case !config.FF.SkipUnreadSnapshots, saveStage != config.SaveStageNone && !final, len(opts.CacheTo) > 0:
 		return true
 	case push:
 		// sync with the outputs written by DoPush
@@ -1983,6 +1983,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 	stageLayers := map[int][]pushedLayer{}
 	stageMediaTypes := map[int]types.MediaType{}
 	stageHasZstd := map[int]bool{}
+	saveStages := map[int]config.SaveStage{}
 	for _, ref := range slices.Sorted(maps.Keys(externalImageDigests)) {
 		if sharedRemote[externalImageDigests[ref]] {
 			printf("FETCH %s\n", ref)
@@ -2004,13 +2005,18 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 		}
 		var layers []pushedLayer
 		var mediaType types.MediaType
+		saveStages[s.Index] = s.SaveStage
 		if s.BaseImageStoredLocally {
-			if !s.InheritFS {
-				printf("  UNPACK %s%d\n", config.KanikoIntermediateStagesDir, s.BaseImageIndex)
-			}
-			// The stored stage is read back from its layout, which does not know where a layer came from.
-			for _, l := range stageLayers[s.BaseImageIndex] {
-				layers = append(layers, pushedLayer{name: l.name, key: l.key})
+			if saveStages[s.BaseImageIndex] == config.SaveStageRootFS {
+				layers = slices.Clone(stageLayers[s.BaseImageIndex])
+			} else {
+				if !s.InheritFS {
+					printf("  UNPACK %s%d\n", config.KanikoIntermediateStagesDir, s.BaseImageIndex)
+				}
+				// The stored stage is read back from its layout, which does not know where a layer came from.
+				for _, l := range stageLayers[s.BaseImageIndex] {
+					layers = append(layers, pushedLayer{name: l.name, key: l.key})
+				}
 			}
 			mediaType = stageMediaTypes[s.BaseImageIndex]
 			stageHasZstd[s.Index] = stageHasZstd[s.BaseImageIndex]
@@ -2184,7 +2190,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			printf("%s", pushes.String())
 			return retErr
 		}
-		if s.SaveStage {
+		if s.SaveStage == config.SaveStageDisk {
 			printf("SAVE STAGE %s%d\n", config.KanikoIntermediateStagesDir, s.Index)
 		}
 		filesToSave := slices.Concat(crossStageDependencies[s.Index], mountDependencies[s.Index])
@@ -2290,7 +2296,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			last := &kanikoStages[len(kanikoStages)-1]
 			last.Final = false
 			// MakeKanikoStages sets SaveStage on every push stage and relies on Final to skip it
-			last.SaveStage = false
+			last.SaveStage = config.SaveStageNone
 		}
 	}
 	stageNames := map[int]string{}
@@ -2529,7 +2535,10 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		for i, s := range kanikoStages {
 			if buildTargets[s.Index] || stagesDependencies[s.Index] > 0 || copyDependencies[s.Index] > 0 {
 				endsBakeTarget := i+1 < len(kanikoStages) && kanikoStages[i+1].BakeTarget != s.BakeTarget
-				s.SaveStage = stagesDependencies[s.Index] > 0 && !endsBakeTarget
+				s.SaveStage = config.SaveStageNone
+				if stagesDependencies[s.Index] > 0 && !endsBakeTarget {
+					s.SaveStage = config.SaveStageDisk
+				}
 				onlyUsedStages = append(onlyUsedStages, s)
 			}
 		}
@@ -2689,6 +2698,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		}
 	}
 	heldStage := -1
+	handedImages := map[int]v1.Image{}
 	for i, stage := range kanikoStages {
 		opts, fileContext, layerCache := bakeTargets[stage.BakeTarget], fileContexts[stage.BakeTarget], layerCaches[stage.BakeTarget]
 		remoteBase[stage.Index] = stage
@@ -2721,9 +2731,16 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		)
 		endStage = closeStage
 
-		baseImage, err := retrieveBaseImage(stage, opts, sharedRemote[stage.BaseImageDigest])
-		if err != nil {
-			return fmt.Errorf("failed to get baseImage: %w", err)
+		baseImage, handedOver := handedImages[stage.BaseImageIndex]
+		if handedOver {
+			assert.Assert("executor.build.rootfs-single-child", baseImage != nil, "stage %d was handed to a second child", stage.BaseImageIndex)
+			// the key stays, so the assertion fires if anyone else tries to consume the image
+			handedImages[stage.BaseImageIndex] = nil
+		} else {
+			baseImage, err = retrieveBaseImage(stage, opts, sharedRemote[stage.BaseImageDigest])
+			if err != nil {
+				return fmt.Errorf("failed to get baseImage: %w", err)
+			}
 		}
 		baseImage, err = image_util.WithImageConfigType(image_util.WithoutAnnotations(baseImage))
 		if err != nil {
@@ -3010,7 +3027,10 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			}
 			return nil
 		}
-		if stage.SaveStage {
+		switch stage.SaveStage {
+		case config.SaveStageRootFS:
+			handedImages[stage.Index] = sourceImage
+		case config.SaveStageDisk:
 			if err := saveStage(strconv.Itoa(stage.Index), sourceImage); err != nil {
 				return err
 			}
@@ -3360,28 +3380,37 @@ func sharedRemoteImages(stages []config.KanikoStage, externalImageDigests map[st
 	shared := map[string]bool{}
 	reads := map[string]int{}
 	retried := config.FF.VerifyLayerDigest && opts.ImageFSExtractRetry > 0
+	remoteBase := map[int]config.KanikoStage{}
+	saveStages := map[int]config.SaveStage{}
 	for _, s := range stages {
-		if s.BaseImageDigest == "" {
+		saveStages[s.Index] = s.SaveStage
+		handedOver := s.BaseImageStoredLocally && saveStages[s.BaseImageIndex] == config.SaveStageRootFS
+		base := s
+		if handedOver {
+			base = remoteBase[s.BaseImageIndex]
+		}
+		remoteBase[s.Index] = base
+		if base.BaseImageDigest == "" {
 			continue
 		}
-		if s.Unpack {
-			reads[s.BaseImageDigest]++
+		if s.Unpack && !handedOver {
+			reads[base.BaseImageDigest]++
 			// a streamed layer is verified only after its files are written, so a retried extraction
 			// must read the base from the store, where layers are verified before they are kept
 			if retried {
-				shared[s.BaseImageDigest] = true
+				shared[base.BaseImageDigest] = true
 			}
 		}
 		pushRereads := false
 		if s.Push {
-			rereads, err := pushStageRereadsBase(s, bakeTargets[s.BakeTarget])
+			rereads, err := pushStageRereadsBase(base, bakeTargets[s.BakeTarget])
 			if err != nil {
 				return nil, err
 			}
 			pushRereads = rereads
 		}
-		if (s.SaveStage && !s.Final) || pushRereads {
-			reads[s.BaseImageDigest]++
+		if (s.SaveStage == config.SaveStageDisk && !s.Final) || pushRereads {
+			reads[base.BaseImageDigest]++
 		}
 	}
 	for _, digest := range externalImageDigests {
@@ -3415,6 +3444,20 @@ func planStageReuse(stages []config.KanikoStage, opts *config.KanikoOptions) []c
 			_, ok := c.(*instructions.VolumeCommand)
 			return ok
 		})
+	}
+	for i, base := range planned {
+		if base.SaveStage != config.SaveStageDisk {
+			continue
+		}
+		var children []config.KanikoStage
+		for _, s := range planned[i+1:] {
+			if s.BaseImageStoredLocally && s.BaseImageIndex == base.Index {
+				children = append(children, s)
+			}
+		}
+		if len(children) == 1 && (!children[0].Unpack || children[0].InheritFS) {
+			planned[i].SaveStage = config.SaveStageRootFS
+		}
 	}
 	return planned
 }
