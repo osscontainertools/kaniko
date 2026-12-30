@@ -1,0 +1,15 @@
+FROM debian:12.10 AS base
+  FETCH debian:12.10
+  UNPACK debian:12.10
+RUN echo base > /base && mkdir /data && echo before > /data/x
+VOLUME /data
+RUN echo changed > /data/x
+SAVE STAGE /kaniko/stages/0
+SAVE FILES [/base] /kaniko/deps/0
+CLEAN
+
+FROM base
+  UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
+RUN echo hi > /data/y
+COPY --from=base /base /copied

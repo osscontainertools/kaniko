@@ -806,7 +806,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	needsRootFS := unpacked
 
 	// VOLUME changes what a later cleanup keeps, so the held filesystem has to go before it runs.
-	if s.dirtyFS && (shouldUnpack && !s.inheritFS || !shouldUnpack && slices.ContainsFunc(s.cmds, func(c commands.DockerCommand) bool {
+	if s.dirtyFS && (shouldUnpack && !s.inheritFS || !shouldUnpack && !config.FF.SnapshotVolumes && slices.ContainsFunc(s.cmds, func(c commands.DockerCommand) bool {
 		_, ok := c.(*commands.VolumeCommand)
 		return ok
 	})) {
@@ -3385,23 +3385,22 @@ func sharedRemoteImages(stages []config.KanikoStage, externalImageDigests map[st
 func planStageReuse(stages []config.KanikoStage, opts *config.KanikoOptions) []config.KanikoStage {
 	planned := slices.Clone(stages)
 	held := -1
+	// writes below an ignored volume survive cleanups and never reach the image, so a later filesystem can't be trusted
+	ignoredVolume := false
 	for i, s := range planned {
-		if !s.Unpack && !(s.Index == 0 && opts.InitialFSUnpacked) {
-			if slices.ContainsFunc(s.Commands, func(c instructions.Command) bool {
-				_, ok := c.(*instructions.VolumeCommand)
-				return ok
-			}) {
-				held = -1
+		if s.Unpack || (s.Index == 0 && opts.InitialFSUnpacked) {
+			if !ignoredVolume && held >= 0 && s.BaseImageStoredLocally && s.BaseImageIndex == planned[held].Index && len(s.Reset) == 0 {
+				planned[i].InheritFS = true
+				for j := held; j < i; j++ {
+					planned[j].KeepFS = true
+				}
 			}
-			continue
+			held = i
 		}
-		if held >= 0 && s.BaseImageStoredLocally && s.BaseImageIndex == planned[held].Index && len(s.Reset) == 0 {
-			planned[i].InheritFS = true
-			for j := held; j < i; j++ {
-				planned[j].KeepFS = true
-			}
-		}
-		held = i
+		ignoredVolume = ignoredVolume || !config.FF.SnapshotVolumes && slices.ContainsFunc(s.Commands, func(c instructions.Command) bool {
+			_, ok := c.(*instructions.VolumeCommand)
+			return ok
+		})
 	}
 	return planned
 }

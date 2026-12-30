@@ -1,0 +1,8 @@
+FROM debian:12.10 AS base
+RUN echo base > /base && mkdir /data && echo before > /data/x
+VOLUME /data
+RUN echo changed > /data/x
+
+FROM base
+RUN echo hi > /data/y
+COPY --from=base /base /copied

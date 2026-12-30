@@ -47,3 +47,25 @@ var MetaTests = types.GoldenTests{
 		},
 	},
 }
+
+var VolumeTests = types.GoldenTests{
+	Name:       "test_issue_mz523",
+	Dockerfile: "Dockerfile_volume",
+	Tests: []types.GoldenTest{
+		{
+			Args: []string{"--no-push"},
+			Env: map[string]string{
+				"FF_KANIKO_SKIP_INTERSTAGE_CLEANUP": "1",
+			},
+			Plan: "volume",
+		},
+		{
+			Args: []string{"--no-push"},
+			Env: map[string]string{
+				"FF_KANIKO_SKIP_INTERSTAGE_CLEANUP": "1",
+				"FF_KANIKO_SNAPSHOT_VOLUMES":        "1",
+			},
+			Plan: "volume_snapshot",
+		},
+	},
+}
