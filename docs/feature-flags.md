@@ -148,8 +148,8 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_BACKGROUND_PUSH_CHECK`
 
 Kaniko checks that it may push before it starts to build.
-Set this flag to `true` to run the check while the base image is pulled and unpacked.
-The first command of the build and the image push still wait for it, and a refused push fails the build.
+Set this flag to `true` to pull and unpack the base image while that check runs.
+A refused push still fails the build before its first command.
 It has no effect with `--pre-cleanup` or if `FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES` is `false`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
