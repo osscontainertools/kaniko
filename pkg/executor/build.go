@@ -93,6 +93,7 @@ type snapShotter interface {
 	MetadataRewritten([]string) map[string]snapshot.Rewritten
 	TrackLayer([]string, []string) error
 	Reset()
+	Invalidate()
 	Synced() bool
 }
 
@@ -821,6 +822,9 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 
 	if reuseFS {
 		logrus.Info("Reusing the filesystem of the base stage.")
+		if !snapshotter.Synced() {
+			snapshotter.Reset()
+		}
 	} else if shouldUnpack {
 		t := timing.StartCounted("FS Unpacking")
 
@@ -1106,6 +1110,8 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 					if err != nil {
 						return false, fmt.Errorf("tracking cached layer: %w", err)
 					}
+				} else {
+					snapshotter.Invalidate()
 				}
 			}
 		}

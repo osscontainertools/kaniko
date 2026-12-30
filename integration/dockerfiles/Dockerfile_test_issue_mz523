@@ -1,4 +1,4 @@
-# mz523: the filesystem of a stage is kept for a stage built FROM it.
+# mz523: with FF_KANIKO_SKIP_INTERSTAGE_CLEANUP the filesystem of a stage is kept for a stage built FROM it.
 # A second stage FROM the same base must not see what the first one wrote.
 FROM busybox AS base
 RUN echo base > /base

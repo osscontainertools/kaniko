@@ -58,6 +58,11 @@ func (s *Snapshotter) Reset() {
 	s.synced = false
 }
 
+// Invalidate marks the layered map as behind the filesystem.
+func (s *Snapshotter) Invalidate() {
+	s.synced = false
+}
+
 func (s *Snapshotter) Synced() bool {
 	return s.synced
 }
