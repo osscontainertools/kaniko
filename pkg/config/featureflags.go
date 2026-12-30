@@ -90,6 +90,7 @@ type FeatureFlags struct {
 	NativeInit                     bool
 	NewRunDeletes                  bool
 	OCIScratchBase                 bool
+	ParallelCacheLookup            bool
 	ParallelGunzip                 bool
 	ParallelHash                   bool
 	ParallelPushCheck              bool
@@ -246,6 +247,7 @@ func InitFeatureFlags() {
 		NativeInit:                     featureFlag("FF_KANIKO_NATIVE_INIT", false),
 		NewRunDeletes:                  featureFlag("FF_KANIKO_NEW_RUN_DELETES", false),
 		OCIScratchBase:                 featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
+		ParallelCacheLookup:            featureFlag("FF_KANIKO_PARALLEL_CACHE_LOOKUP", false),
 		ParallelGunzip:                 featureFlag("FF_KANIKO_PARALLEL_GUNZIP", false),
 		ParallelHash:                   featureFlag("FF_KANIKO_PARALLEL_HASH", false),
 		ParallelPushCheck:              featureFlag("FF_KANIKO_PARALLEL_PUSH_CHECK", false),

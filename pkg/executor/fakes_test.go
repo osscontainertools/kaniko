@@ -22,6 +22,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
+	"sync"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
@@ -195,6 +196,7 @@ func (m MockCachedDockerCommand) CachedLayer() (v1.Layer, error) {
 }
 
 type fakeLayerCache struct {
+	mu           sync.Mutex
 	retrieve     bool
 	receivedKeys []string
 	img          v1.Image
@@ -202,6 +204,8 @@ type fakeLayerCache struct {
 }
 
 func (f *fakeLayerCache) RetrieveLayer(key string) (v1.Image, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.receivedKeys = append(f.receivedKeys, key)
 	img := f.img
 	if img != nil && config.FF.ParallelGunzip {

@@ -32,6 +32,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -145,6 +146,16 @@ func newMemoizedLayerCache(inner cache.LayerCache) *memoizedLayerCache {
 }
 
 func (m *memoizedLayerCache) RetrieveLayer(key string) (v1.Image, error) {
+	img, err := m.probe(key)
+	if err != nil {
+		return nil, err
+	}
+	m.images[key] = img
+	return img, nil
+}
+
+// probe leaves m.images untouched, a layer stored there counts as precomputed.
+func (m *memoizedLayerCache) probe(key string) (v1.Image, error) {
 	img, ok := m.images[key]
 	if ok {
 		return img, nil
@@ -156,7 +167,6 @@ func (m *memoizedLayerCache) RetrieveLayer(key string) (v1.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.images[key] = img
 	return img, nil
 }
 
@@ -537,8 +547,15 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 		compositeKey = *compositeKeyPtr
 	}
 
-	stopCache := false
-	sawCacheMiss := false
+	type cacheLookup struct {
+		index          int
+		command        commands.DockerCommand
+		layerKey       CompositeCache
+		ck             string
+		independentKey bool
+		precomputed    bool
+	}
+	var lookups []cacheLookup
 	finalCacheKey := ""
 	if keyValid {
 		hash, err := compositeKey.Hash()
@@ -580,7 +597,6 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 			mountKeys, ok := mountCacheKeys(command, stageFinalCacheKeys, externalImageDigests)
 			if !ok {
 				// the source stage stopped caching in the precompute pass
-				stopCache = true
 				keyValid = false
 				finalCacheKey = ""
 				continue // RUN is never MetadataOnly, safe to skip
@@ -635,7 +651,6 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 			if !inferred {
 				if crossStageCopy && !hasContext {
 					// Can't hash COPY --from contents without the file context.
-					stopCache = true
 					keyValid = false
 					finalCacheKey = ""
 					continue // COPY is never MetadataOnly, safe to skip
@@ -671,37 +686,8 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 				precomputed = ok && memo.has(ck)
 			}
 
-			// a precompute-resolved copy or mount must apply its cached layer even
-			// after an earlier miss, its source may not be available. An independently
-			// keyed layer holds nothing from below, so no earlier miss reaches it.
-			if command.ShouldCacheOutput() && (!stopCache || independentKey || (precomputed && config.FF.SkipCachedStages)) {
-				img, err := layerCache.RetrieveLayer(ck)
-				if err != nil {
-					logrus.Debugf("Failed to retrieve layer: %s", err)
-					logrus.Infof("No cached layer found for cmd %s", command.String())
-					logrus.Debugf("Key missing was: %s", layerKey.Key())
-					sawCacheMiss = true
-					// FF_KANIKO_CACHE_PROBE_AFTER_MISS: when set, a regular cache miss no
-					// longer disables lookups for the remaining layers in the stage. Cached
-					// tar diffs apply cleanly on top of locally-rebuilt prior layers under
-					// the same determinism assumption the cache scheme already requires.
-					// The other stopCache=true site (COPY --from in the precompute pass) is
-					// untouched — that one signals "key cannot be computed without the file
-					// context", not a transient miss.
-					if !config.FF.CacheProbeAfterMiss {
-						stopCache = true
-					}
-					continue
-				}
-
-				ci.cacheHits[i] = true
-				if cacheCmd := command.CacheCommand(img); cacheCmd != nil {
-					if sawCacheMiss {
-						logrus.Debugf("Applying cached layer for cmd %s after an earlier miss in the same stage (FF_KANIKO_CACHE_PROBE_AFTER_MISS)", command.String())
-					}
-					logrus.Infof("Using caching version of cmd: %s", command.String())
-					s.cmds[i] = cacheCmd
-				}
+			if command.ShouldCacheOutput() {
+				lookups = append(lookups, cacheLookup{i, command, layerKey, ck, independentKey, precomputed})
 			}
 		}
 
@@ -709,6 +695,71 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 		if command.MetadataOnly() {
 			if err := command.ExecuteCommand(&cfg, args); err != nil {
 				return "", ci, v1.Config{}, err
+			}
+		}
+	}
+
+	memo, memoized := layerCache.(*memoizedLayerCache)
+	batchSize := 1
+	// without scoped certificates MakeTransport, which lookups call, appends to a pool other lookups read
+	if config.FF.ParallelCacheLookup && config.FF.ScopedRegistryCertificates {
+		batchSize = 8
+	}
+	missed := false
+	sawCacheMiss := false
+	// a precompute-resolved copy or mount must apply its cached layer even
+	// after an earlier miss, its source may not be available. An independently
+	// keyed layer holds nothing from below, so no earlier miss reaches it.
+	eligible := func(l cacheLookup) bool {
+		return !missed || l.independentKey || (l.precomputed && config.FF.SkipCachedStages)
+	}
+	for batch := range slices.Chunk(lookups, batchSize) {
+		images := make([]v1.Image, len(batch))
+		errs := make([]error, len(batch))
+		var wg sync.WaitGroup
+		for j, l := range batch {
+			if eligible(l) {
+				retrieve := layerCache.RetrieveLayer
+				if memoized {
+					retrieve = memo.probe
+				}
+				wg.Go(func() {
+					images[j], errs[j] = retrieve(l.ck)
+				})
+			}
+		}
+		wg.Wait()
+
+		for j, l := range batch {
+			// an earlier miss in the same batch discards the result
+			if !eligible(l) {
+				continue
+			}
+			if errs[j] != nil {
+				logrus.Debugf("Failed to retrieve layer: %s", errs[j])
+				logrus.Infof("No cached layer found for cmd %s", l.command.String())
+				logrus.Debugf("Key missing was: %s", l.layerKey.Key())
+				// FF_KANIKO_CACHE_PROBE_AFTER_MISS: when set, a regular cache miss no
+				// longer disables lookups for the remaining layers in the stage. Cached
+				// tar diffs apply cleanly on top of locally-rebuilt prior layers under
+				// the same determinism assumption the cache scheme already requires.
+				if !config.FF.CacheProbeAfterMiss {
+					missed = true
+				}
+				sawCacheMiss = true
+				continue
+			}
+
+			if memoized {
+				memo.images[l.ck] = images[j]
+			}
+			ci.cacheHits[l.index] = true
+			if cacheCmd := l.command.CacheCommand(images[j]); cacheCmd != nil {
+				if sawCacheMiss {
+					logrus.Debugf("Applying cached layer for cmd %s after an earlier miss in the same stage (FF_KANIKO_CACHE_PROBE_AFTER_MISS)", l.command.String())
+				}
+				logrus.Infof("Using caching version of cmd: %s", l.command.String())
+				s.cmds[l.index] = cacheCmd
 			}
 		}
 	}

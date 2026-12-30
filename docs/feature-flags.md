@@ -46,6 +46,7 @@ FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
 FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_NEW_RUN_DELETES=true
+FF_KANIKO_PARALLEL_CACHE_LOOKUP=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PARALLEL_PUSH_CHECK=true
@@ -547,6 +548,13 @@ Becomes default in `v1.30.0`.
 
 After each `RUN`, kaniko hashes the files of the whole filesystem one at a time, which is slow for large images.
 Set this flag to `true` to hash them in parallel. [`--snapshot-hash-workers`](cli.md#flag---snapshot-hash-workers) sets how many at once.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PARALLEL_CACHE_LOOKUP`
+
+kaniko looks up cached layers one at a time.
+Set this flag to `true` to look them up in parallel.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
