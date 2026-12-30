@@ -134,7 +134,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		}
 	}
 
-	seen := map[string]bool{}
+	checked := map[string]bool{}
 	checks := errgroup.Group{}
 	checks.SetLimit(8)
 	for _, destination := range targets {
@@ -142,7 +142,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		if err != nil {
 			return fmt.Errorf("getting tag for destination: %w", err)
 		}
-		if seen[destRef.Context().String()] {
+		if checked[destRef.Context().String()] {
 			continue
 		}
 
@@ -184,7 +184,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 				return err
 			}
 		}
-		seen[destRef.Context().String()] = true
+		checked[destRef.Context().String()] = true
 	}
 	return checks.Wait()
 }
