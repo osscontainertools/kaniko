@@ -516,6 +516,10 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 				return nil, nil, fmt.Errorf("%s --unset requires FF_KANIKO_DOCKERFILE_UNSET=true", c.Name())
 			}
 		}
+		saveStage := config.SaveStageNone
+		if stagesDependencies[i] > 0 {
+			saveStage = config.SaveStageDisk
+		}
 		kanikoStages[i] = config.KanikoStage{
 			Name:                   stage.Name,
 			BaseName:               stage.BaseName,
@@ -524,7 +528,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			BaseImageDigest:        baseImageDigest,
 			BaseEnv:                baseConfig.Env,
 			BaseImageStoredLocally: baseImageStoredLocally,
-			SaveStage:              stagesDependencies[i] > 0,
+			SaveStage:              saveStage,
 			Push:                   i == pushStage,
 			Final:                  i == finalStage,
 			MetaArgs:               metaArgs,
@@ -553,7 +557,10 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	var onlyUsedStages []config.KanikoStage
 	for i, s := range kanikoStages {
 		if allStages || buildTargets[i] || stagesDependencies[i] > 0 || copyDependencies[i] > 0 {
-			s.SaveStage = stagesDependencies[i] > 0
+			s.SaveStage = config.SaveStageNone
+			if stagesDependencies[i] > 0 {
+				s.SaveStage = config.SaveStageDisk
+			}
 			onlyUsedStages = append(onlyUsedStages, s)
 		}
 	}

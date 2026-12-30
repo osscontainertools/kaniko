@@ -34,6 +34,24 @@ var FinalTests = types.GoldenTests{
 	},
 }
 
+var CopyTests = types.GoldenTests{
+	Name:       "test_issue_mz523",
+	Dockerfile: "Dockerfile_copy",
+	Tests: []types.GoldenTest{
+		{
+			Args: []string{"--no-push"},
+			Plan: "copy_normal",
+		},
+		{
+			Args: []string{"--no-push"},
+			Env: map[string]string{
+				"FF_KANIKO_SKIP_INTERSTAGE_CLEANUP": "1",
+			},
+			Plan: "copy",
+		},
+	},
+}
+
 var MetaTests = types.GoldenTests{
 	Name:       "test_issue_mz523",
 	Dockerfile: "Dockerfile_meta",

@@ -1,0 +1,21 @@
+FROM debian:12.10 AS base
+  FETCH debian:12.10
+  UNPACK debian:12.10
+RUN touch base
+SAVE STAGE /kaniko/stages/0
+SAVE FILES [/base] /kaniko/deps/0
+CLEAN
+
+FROM base AS child
+  UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
+RUN touch child
+SAVE FILES [/child] /kaniko/deps/1
+CLEAN
+
+FROM debian:12.10
+  FETCH debian:12.10
+  UNPACK debian:12.10
+  SKIP SNAPSHOTS
+COPY --from=base /base /
+COPY --from=child /child /
