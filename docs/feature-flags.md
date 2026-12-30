@@ -155,6 +155,7 @@ Becomes default in `v1.30.0`.
 Set this flag to `true` to also take a variable's value from the environment variable of the same name.
 `--var` wins over the environment.
 Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_BAKE_RESET_VOLUMES`
 

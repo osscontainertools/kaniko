@@ -91,9 +91,7 @@ executor bake /workspace/kaniko-bake.hcl \
   --context /workspace
 ```
 
-With [`FF_KANIKO_BAKE_ENV_VARS`](feature-flags.md#flag-ff_kaniko_bake_env_vars) set to `true`, a variable takes the value of the environment variable of the same name. `--var` wins over the environment. Without the flag, environment variables are not read.
-
-The value takes the type of the default, so a variable with `default = 3` only accepts numbers. A variable whose default is a list or map cannot be set.
+The value takes the type of the default, so a variable with `default = 3` only accepts numbers. A variable whose default is a list or map cannot be set. Environment variables are not read.
 
 ## Functions
 
@@ -229,7 +227,7 @@ Name a single target to use them.
 
 ## Relationship to docker-bake.hcl
 
-kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables are overridden with `--var`, and from environment variables only with `FF_KANIKO_BAKE_ENV_VARS`. Some functions, `function` blocks, `inherits` and attestations are not supported.
+kaniko uses its own names. An image reference is a `destination`, not a `tag`. Variables are overridden with `--var`, not environment variables. Some functions, `function` blocks, `inherits` and attestations are not supported.
 
 A buildx bakefile fails with the construct it does not understand named:
 

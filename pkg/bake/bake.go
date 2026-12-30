@@ -315,10 +315,15 @@ func resolveVariables(declared []Variable, overrides map[string]string) (map[str
 				if overridden {
 					converted, err := convert.Convert(cty.StringVal(override), value.Type())
 					if err != nil {
+						// environment values may be secrets, so only --var values are printed
+						shown := v.Name
+						if source == "--var" {
+							shown = fmt.Sprintf("%s=%q", v.Name, override)
+						}
 						return nil, hcl.Diagnostics{{
 							Severity: hcl.DiagError,
 							Summary:  "Invalid variable override",
-							Detail:   fmt.Sprintf("%s %s=%q is not a %s like the default: %s.", source, v.Name, override, value.Type().FriendlyName(), err),
+							Detail:   fmt.Sprintf("%s %s is not a %s like the default: %s.", source, shown, value.Type().FriendlyName(), err),
 							Subject:  v.DeclRange.Ptr(),
 						}}
 					}

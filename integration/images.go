@@ -649,6 +649,8 @@ var diffArgsMap = map[string][]string{
 	// each matrix instance writes its variant to /variant
 	"TestBake/test_bake_matrix/app-slim": {"--extra-ignore-file-content=false"},
 	"TestBake/test_bake_matrix/app-full": {"--extra-ignore-file-content=false"},
+	// the variable taken from the environment lands in /version
+	"TestBake/test_bake_variables/app": {"--extra-ignore-file-content=false"},
 	// kaniko leaves volume content out of the image without FF_KANIKO_SNAPSHOT_VOLUMES
 	"TestBake/test_bake_volume/first": {"--extra-ignore-files=vol/", "--extra-ignore-layer-length-mismatch"},
 	// mz511: We delete the builtin file /etc/nsswitch.conf to verify that secrets are persisted
