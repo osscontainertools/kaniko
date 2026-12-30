@@ -182,16 +182,19 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository, keycha
 
 	initialWindow := int64(65535)
 	var granted int64
+	connectionWindow := int64(65535)
 	var settingsReceived bool
 	for {
+		// an upload is held back by the smaller of the stream and connection windows
+		window := min(initialWindow+granted, connectionWindow)
 		// the window only grows, so there is no need to wait for a response
-		if settingsReceived && initialWindow+granted >= MinUploadWindow {
-			return initialWindow + granted, nil
+		if settingsReceived && window >= MinUploadWindow {
+			return window, nil
 		}
 		frame, err := framer.ReadFrame()
 		// a server that waits for the body never answers
 		if settingsReceived && errors.Is(err, os.ErrDeadlineExceeded) {
-			return initialWindow + granted, nil
+			return window, nil
 		}
 		if err != nil {
 			return 0, err
@@ -211,7 +214,10 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository, keycha
 				return 0, err
 			}
 		case *http2.WindowUpdateFrame:
-			if frame.StreamID == 1 {
+			switch frame.StreamID {
+			case 0:
+				connectionWindow += int64(frame.Increment)
+			case 1:
 				granted += int64(frame.Increment)
 			}
 		case *http2.MetaHeadersFrame:
@@ -222,7 +228,7 @@ func ProbeUploadWindow(opts config.RegistryOptions, repo name.Repository, keycha
 			if status == "401" || status == "403" {
 				return 0, fmt.Errorf("server rejected the upload with status %s", status)
 			}
-			return initialWindow + granted, nil
+			return window, nil
 		case *http2.RSTStreamFrame:
 			return 0, fmt.Errorf("server reset the stream: %s", frame.ErrCode)
 		case *http2.GoAwayFrame:
