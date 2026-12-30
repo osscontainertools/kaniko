@@ -50,6 +50,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/sync/errgroup"
 )
 
 type withUserAgent struct {
@@ -134,6 +135,8 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 	}
 
 	checked := map[string]bool{}
+	checks := errgroup.Group{}
+	checks.SetLimit(8)
 	for _, destination := range targets {
 		destRef, err := name.NewTag(destination, name.WeakValidation)
 		if err != nil {
@@ -156,23 +159,34 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 			return fmt.Errorf("making transport for registry %q: %w", registryName, err)
 		}
 		tr := newRetry(rt)
-		switch {
-		case cacheFrom[destination]:
-			if !creds.PinPull(&opts.RegistryOptions, destRef.Context()) {
-				logrus.Warnf("no credential can pull from cache %s", destRef.Context())
-			}
-		case config.FF.ProbeCredentials && creds.PinPush(&opts.RegistryOptions, destRef.Context()):
-		case cacheTo[destination]:
-			logrus.Warnf("no credential can push to cache %s", destRef.Context())
-		default:
-			err = checkRemotePushPermission(destRef, creds.GetKeychain(&opts.RegistryOptions), tr)
-			if err != nil {
-				return fmt.Errorf("checking push permission for %q: %w", destRef, err)
-			}
-		}
 		checked[destRef.Context().String()] = true
+		check := func() error {
+			switch {
+			case cacheFrom[destination]:
+				if !creds.PinPull(&opts.RegistryOptions, destRef.Context()) {
+					logrus.Warnf("no credential can pull from cache %s", destRef.Context())
+				}
+			case config.FF.ProbeCredentials && creds.PinPush(&opts.RegistryOptions, destRef.Context()):
+			case cacheTo[destination]:
+				logrus.Warnf("no credential can push to cache %s", destRef.Context())
+			default:
+				err := checkRemotePushPermission(destRef, creds.GetKeychain(&opts.RegistryOptions), tr)
+				if err != nil {
+					return fmt.Errorf("checking push permission for %q: %w", destRef, err)
+				}
+			}
+			return nil
+		}
+		if config.FF.ParallelPushCheck {
+			checks.Go(check)
+			continue
+		}
+		err = check()
+		if err != nil {
+			return err
+		}
 	}
-	return nil
+	return checks.Wait()
 }
 
 type Output struct {

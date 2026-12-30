@@ -24,6 +24,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -307,14 +308,14 @@ func TestImageNameTagDigestFile(t *testing.T) {
 	testutil.CheckErrorAndDeepEqual(t, false, err, want, got)
 }
 
-var checkPushPermsCallCount = 0
+var checkPushPermsCallCount atomic.Int64
 
 func resetCalledCount() {
-	checkPushPermsCallCount = 0
+	checkPushPermsCallCount.Store(0)
 }
 
 func fakeCheckPushPermission(_ name.Reference, _ authn.Keychain, _ http.RoundTripper) error {
-	checkPushPermsCallCount++
+	checkPushPermsCallCount.Add(1)
 	return nil
 }
 
@@ -322,7 +323,7 @@ func TestCheckPushPermissions(t *testing.T) {
 	tests := []struct {
 		description                     string
 		cacheTo                         []string
-		checkPushPermsExpectedCallCount int
+		checkPushPermsExpectedCallCount int64
 		destinations                    []string
 		noPush                          bool
 	}{
@@ -389,8 +390,8 @@ func TestCheckPushPermissions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if checkPushPermsCallCount != test.checkPushPermsExpectedCallCount {
-				t.Errorf("expected check push permissions call count to be %d but it was %d", test.checkPushPermsExpectedCallCount, checkPushPermsCallCount)
+			if checkPushPermsCallCount.Load() != test.checkPushPermsExpectedCallCount {
+				t.Errorf("expected check push permissions call count to be %d but it was %d", test.checkPushPermsExpectedCallCount, checkPushPermsCallCount.Load())
 			}
 		})
 	}
@@ -400,7 +401,7 @@ func TestSkipPushPermission(t *testing.T) {
 	tests := []struct {
 		description                     string
 		cacheRepo                       string
-		checkPushPermsExpectedCallCount int
+		checkPushPermsExpectedCallCount int64
 		destinations                    []string
 		noPush                          bool
 		noPushCache                     bool
@@ -425,8 +426,8 @@ func TestSkipPushPermission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if checkPushPermsCallCount != test.checkPushPermsExpectedCallCount {
-				t.Errorf("expected check push permissions call count to be %d but it was %d", test.checkPushPermsExpectedCallCount, checkPushPermsCallCount)
+			if checkPushPermsCallCount.Load() != test.checkPushPermsExpectedCallCount {
+				t.Errorf("expected check push permissions call count to be %d but it was %d", test.checkPushPermsExpectedCallCount, checkPushPermsCallCount.Load())
 			}
 		})
 	}
