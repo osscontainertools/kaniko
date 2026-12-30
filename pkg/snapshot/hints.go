@@ -115,7 +115,7 @@ var (
 		SourceContext:   "use COPY --chmod or fix the permissions in the build context",
 		SourceStage:     "restrict permissions in that stage or use COPY --chmod",
 		SourceImage:     "use COPY --chmod to restrict permissions",
-		SourceRun:       "restrict permissions with chmod o-w or chown to the runtime user",
+		SourceRun:       "restrict permissions with chmod o-w, and chown to the runtime user if it needs to write",
 		SourceRemoteAdd: "use ADD --chmod to restrict permissions",
 	}
 )

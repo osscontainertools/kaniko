@@ -31,7 +31,7 @@ HINT ForeignArch: /usr/local/bin/tool is built for amd64, but the stage targets 
 HINT ForeignArch: /app/server and 3 more are built for amd64, but the stage targets arm64, use the arm64 build or cross-compile for arm64
 HINT ElfLoaderMissing: /app/server needs /lib64/ld-linux-x86-64.so.2, which is missing from the image; use a compatible base image or build a static binary
 HINT EntrypointNotRunnable: ENTRYPOINT /start.sh needs /bin/bash, which does not exist in the image, add it to the final stage or change the #! line
-HINT SnapshotWorldWritable: 42 paths under /app are world-writable, restrict permissions with chmod o-w or chown to the runtime user
+HINT SnapshotWorldWritable: 42 paths under /app are world-writable, restrict permissions with chmod o-w, and chown to the runtime user if it needs to write
 ```
 
 | Hint | Reported when |
