@@ -32,7 +32,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -700,66 +699,63 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 	}
 
 	memo, memoized := layerCache.(*memoizedLayerCache)
-	batchSize := 1
+	retrieve := layerCache.RetrieveLayer
+	if memoized {
+		retrieve = memo.probe
+	}
+	images := make([]v1.Image, len(lookups))
+	errs := make([]error, len(lookups))
 	// without scoped certificates MakeTransport, which lookups call, appends to a pool other lookups read
-	if config.FF.ParallelCacheLookup && config.FF.ScopedRegistryCertificates {
-		batchSize = 8
-	}
-	missed := false
-	sawCacheMiss := false
-	// a precompute-resolved copy or mount must apply its cached layer even
-	// after an earlier miss, its source may not be available. An independently
-	// keyed layer holds nothing from below, so no earlier miss reaches it.
-	eligible := func(l cacheLookup) bool {
-		return !missed || l.independentKey || (l.precomputed && config.FF.SkipCachedStages)
-	}
-	for batch := range slices.Chunk(lookups, batchSize) {
-		images := make([]v1.Image, len(batch))
-		errs := make([]error, len(batch))
-		var wg sync.WaitGroup
-		for j, l := range batch {
-			if eligible(l) {
-				retrieve := layerCache.RetrieveLayer
-				if memoized {
-					retrieve = memo.probe
-				}
-				wg.Go(func() {
-					images[j], errs[j] = retrieve(l.ck)
-				})
-			}
+	parallel := config.FF.ParallelCacheLookup && config.FF.ScopedRegistryCertificates
+	if parallel {
+		var group errgroup.Group
+		group.SetLimit(8)
+		for j, l := range lookups {
+			group.Go(func() error {
+				images[j], errs[j] = retrieve(l.ck)
+				return nil
+			})
 		}
-		wg.Wait()
-
-		for j, l := range batch {
-			// an earlier miss in the same batch discards the result
-			if !eligible(l) {
-				continue
+		// a failed lookup is a cache miss, reported through errs
+		_ = group.Wait()
+	}
+	stopCache := false
+	sawCacheMiss := false
+	for j, l := range lookups {
+		i, command, layerKey, ck := l.index, l.command, l.layerKey, l.ck
+		// a precompute-resolved copy or mount must apply its cached layer even
+		// after an earlier miss, its source may not be available. An independently
+		// keyed layer holds nothing from below, so no earlier miss reaches it.
+		if !stopCache || l.independentKey || (l.precomputed && config.FF.SkipCachedStages) {
+			if !parallel {
+				images[j], errs[j] = retrieve(ck)
 			}
-			if errs[j] != nil {
-				logrus.Debugf("Failed to retrieve layer: %s", errs[j])
-				logrus.Infof("No cached layer found for cmd %s", l.command.String())
-				logrus.Debugf("Key missing was: %s", l.layerKey.Key())
+			img, err := images[j], errs[j]
+			if err != nil {
+				logrus.Debugf("Failed to retrieve layer: %s", err)
+				logrus.Infof("No cached layer found for cmd %s", command.String())
+				logrus.Debugf("Key missing was: %s", layerKey.Key())
+				sawCacheMiss = true
 				// FF_KANIKO_CACHE_PROBE_AFTER_MISS: when set, a regular cache miss no
 				// longer disables lookups for the remaining layers in the stage. Cached
 				// tar diffs apply cleanly on top of locally-rebuilt prior layers under
 				// the same determinism assumption the cache scheme already requires.
 				if !config.FF.CacheProbeAfterMiss {
-					missed = true
+					stopCache = true
 				}
-				sawCacheMiss = true
 				continue
 			}
 
 			if memoized {
-				memo.images[l.ck] = images[j]
+				memo.images[ck] = img
 			}
-			ci.cacheHits[l.index] = true
-			if cacheCmd := l.command.CacheCommand(images[j]); cacheCmd != nil {
+			ci.cacheHits[i] = true
+			if cacheCmd := command.CacheCommand(img); cacheCmd != nil {
 				if sawCacheMiss {
-					logrus.Debugf("Applying cached layer for cmd %s after an earlier miss in the same stage (FF_KANIKO_CACHE_PROBE_AFTER_MISS)", l.command.String())
+					logrus.Debugf("Applying cached layer for cmd %s after an earlier miss in the same stage (FF_KANIKO_CACHE_PROBE_AFTER_MISS)", command.String())
 				}
-				logrus.Infof("Using caching version of cmd: %s", l.command.String())
-				s.cmds[l.index] = cacheCmd
+				logrus.Infof("Using caching version of cmd: %s", command.String())
+				s.cmds[i] = cacheCmd
 			}
 		}
 	}
