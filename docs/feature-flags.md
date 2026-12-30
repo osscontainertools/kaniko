@@ -376,7 +376,8 @@ Becomes default in `v1.30.0`.
 ## Flag `FF_KANIKO_FIXED_UMASK`
 
 What `RUN` creates, and the parent directories `COPY` creates, take their mode from the umask of the process that started kaniko, so the same Dockerfile can produce different permissions depending on how kaniko was launched.
-Set this flag to `true` to build under a fixed umask of `022`, the same as docker, whatever umask kaniko was started with.
+Set this flag to `true` to build under a fixed umask of `022`, whatever umask kaniko was started with.
+This also applies to the files kaniko writes for you, such as `--tar-path`, `--digest-file` and `--oci-layout-path`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
