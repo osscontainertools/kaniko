@@ -926,7 +926,6 @@ func resolveRelativePaths() error {
 		logrus.Debugf("Resolved relative path %s to %s", relp, *p)
 	}
 
-	// a client certificate is given as "cert,key"
 	for _, certs := range []map[string]string{opts.RegistriesCertificates, opts.RegistriesClientCertificates} {
 		for registry, value := range certs {
 			paths := strings.Split(value, ",")

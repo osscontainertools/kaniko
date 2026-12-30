@@ -2574,7 +2574,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output, wa
 
 	if opts.Cleanup {
 		defer assignIfNil(&retErr, func() error {
-			// a failed build can get here while the check still has to read a certificate file, the caller reports its error
+			// a running check may still have to read a certificate file
 			_ = waitPushCheck()
 			if err = util.DeleteFilesystem(); err != nil {
 				return err
