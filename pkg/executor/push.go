@@ -134,7 +134,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		}
 	}
 
-	checked := map[string]bool{}
+	seen := map[string]bool{}
 	checks := errgroup.Group{}
 	checks.SetLimit(8)
 	for _, destination := range targets {
@@ -142,7 +142,7 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		if err != nil {
 			return fmt.Errorf("getting tag for destination: %w", err)
 		}
-		if checked[destRef.Context().String()] {
+		if seen[destRef.Context().String()] {
 			continue
 		}
 
@@ -159,7 +159,6 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 			return fmt.Errorf("making transport for registry %q: %w", registryName, err)
 		}
 		tr := newRetry(rt)
-		checked[destRef.Context().String()] = true
 		check := func() error {
 			switch {
 			case cacheFrom[destination]:
@@ -179,12 +178,13 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		}
 		if config.FF.ParallelPushCheck {
 			checks.Go(check)
-			continue
+		} else {
+			err = check()
+			if err != nil {
+				return err
+			}
 		}
-		err = check()
-		if err != nil {
-			return err
-		}
+		seen[destRef.Context().String()] = true
 	}
 	return checks.Wait()
 }
