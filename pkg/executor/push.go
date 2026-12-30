@@ -175,7 +175,8 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 			}
 			return nil
 		}
-		if config.FF.ParallelPushCheck {
+		// without scoped certificates MakeTransport, which probes call again, appends to a pool the checks read
+		if config.FF.ParallelPushCheck && config.FF.ScopedRegistryCertificates {
 			pending = append(pending, check)
 		} else {
 			err = check()
@@ -185,7 +186,6 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		}
 		checked[destRef.Context().String()] = true
 	}
-	// started after the loop: without scoped certificates MakeTransport appends to a pool the checks read
 	checks := errgroup.Group{}
 	checks.SetLimit(8)
 	for _, check := range pending {
