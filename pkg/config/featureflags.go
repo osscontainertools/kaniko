@@ -62,6 +62,7 @@ type FeatureFlags struct {
 	CopySymlinkOwner               bool
 	CrossRepoMount                 bool
 	DeferCachePush                 bool
+	DeprecateKanikoDir             bool
 	DeprecateLayerlessCacheEntries bool
 	DisableHTTP2                   bool
 	DockerfileUnset                bool
@@ -221,6 +222,7 @@ func InitFeatureFlags() {
 		CopySymlinkOwner:               featureFlag("FF_KANIKO_COPY_SYMLINK_OWNER", false),
 		CrossRepoMount:                 featureFlag("FF_KANIKO_CROSS_REPO_MOUNT", true),
 		DeferCachePush:                 featureFlag("FF_KANIKO_DEFER_CACHE_PUSH", false),
+		DeprecateKanikoDir:             featureFlag("FF_KANIKO_DEPRECATE_KANIKO_DIR", false),
 		DeprecateLayerlessCacheEntries: featureFlag("FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES", true),
 		DisableHTTP2:                   featureFlag("FF_KANIKO_DISABLE_HTTP2", false),
 		DockerfileUnset:                featureFlag("FF_KANIKO_DOCKERFILE_UNSET", false),
