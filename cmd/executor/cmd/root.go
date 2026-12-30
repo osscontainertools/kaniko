@@ -25,7 +25,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/containerd/platforms"
@@ -105,9 +104,6 @@ func ValidateFlags(opts *config.KanikoOptions) {
 }
 
 func setupBuild() error {
-	if config.FF.FixedUmask {
-		syscall.Umask(0o022)
-	}
 	ValidateFlags(opts)
 
 	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=
