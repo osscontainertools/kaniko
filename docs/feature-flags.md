@@ -342,6 +342,12 @@ Every stage waits for its cache layers to finish uploading before the next stage
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_DEPRECATE_KANIKO_DIR`
+
+The `--kaniko-dir` flag is deprecated in favour of the `KANIKO_DIR` environment variable. Set this flag to `true` to remove `--kaniko-dir`, a build that passes it then fails.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES`
 
 Before `v1.25.0` a command that changed no files, `WORKDIR /` for example, was cached as an entry without a layer. kaniko no longer writes such entries, but on a hit it still accepts one and logs `No files were changed, appending empty layer to config`. Set this flag to `true` to reject them.
