@@ -2349,7 +2349,7 @@ func BuildImages(opts *config.KanikoOptions, outputs chan<- *Output) (retErr err
 	var sharedRemote map[string]bool
 	var plannedUnpack map[int]bool
 	if config.FF.SharedBaseCache {
-		plannedUnpack, err = needsUnpack(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, opts, fileContext)
+		plannedUnpack, err = needsUnpack(kanikoStages, cacheInfo, crossStageDependencies, mountDependencies, layerActions, opts, fileContext)
 		if err != nil {
 			return err
 		}
@@ -3135,7 +3135,7 @@ func sharedRemoteImages(stages []config.KanikoStage, plannedUnpack map[int]bool,
 	return shared, nil
 }
 
-func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, crossStageDependencies map[int][]string, mountDependencies map[int][]string, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]bool, error) {
+func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, crossStageDependencies map[int][]string, mountDependencies map[int][]string, layerActions map[int]map[int]layerAction, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]bool, error) {
 	unpacks := map[int]bool{}
 	for _, s := range stages {
 		switch {
@@ -3151,7 +3151,7 @@ func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cross
 					return nil, err
 				}
 				cached := opts.Cache && config.FF.CacheLookahead && cacheInfo[s.Index].cacheHits[jdx]
-				if command != nil && !cached && command.RequiresUnpackedFS() {
+				if command != nil && !cached && layerActions[s.Index][jdx] != layerLoad && command.RequiresUnpackedFS() {
 					unpack = true
 				}
 			}
