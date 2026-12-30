@@ -310,6 +310,9 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		logrus.Warn("Kaniko is being run outside of a container. This can have dangerous effects on your system")
 	}
+	if err := resolveRelativePaths(); err != nil {
+		return fmt.Errorf("error resolving relative paths to absolute paths: %w", err)
+	}
 	// mz992: a dryrun only renders the plan, it never pushes a layer or a cache entry.
 	checks := errgroup.Group{}
 	if !opts.Dryrun {
@@ -347,17 +350,15 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 			}
 			return nil
 		}
-		// without scoped certificates MakeTransport, which the build calls too, appends to a pool the checks read
+		// without scoped certificates MakeTransport, which the build calls too, appends to a pool the checks read,
+		// and --pre-cleanup can delete a certificate file before a check has loaded it
 		checks.Go(checkPush)
-		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates {
+		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates || opts.PreCleanup {
 			err := checks.Wait()
 			if err != nil {
 				return err
 			}
 		}
-	}
-	if err := resolveRelativePaths(); err != nil {
-		return fmt.Errorf("error resolving relative paths to absolute paths: %w", err)
 	}
 	if config.FF.IgnoreCacheDir {
 		info, err := os.Stat(opts.CacheDir)
@@ -923,6 +924,24 @@ func resolveRelativePaths() error {
 			return fmt.Errorf("couldn't resolve relative path %s to an absolute path: %w", *p, err)
 		}
 		logrus.Debugf("Resolved relative path %s to %s", relp, *p)
+	}
+
+	// a client certificate is given as "cert,key"
+	for _, certs := range []map[string]string{opts.RegistriesCertificates, opts.RegistriesClientCertificates} {
+		for registry, value := range certs {
+			paths := strings.Split(value, ",")
+			for i, path := range paths {
+				if shdSkip(path) {
+					continue
+				}
+				abs, err := filepath.Abs(path)
+				if err != nil {
+					return fmt.Errorf("couldn't resolve relative path %s to an absolute path: %w", path, err)
+				}
+				paths[i] = abs
+			}
+			certs[registry] = strings.Join(paths, ",")
+		}
 	}
 	return nil
 }

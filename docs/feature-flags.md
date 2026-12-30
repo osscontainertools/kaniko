@@ -150,7 +150,7 @@ Becomes default in `v1.30.0`.
 Kaniko checks that it may push before it starts to build.
 Set this flag to `true` to run the check while the base image is pulled and unpacked.
 The first command of the build and the image push still wait for it, and a refused push fails the build.
-It has no effect if `FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES` is `false`.
+It has no effect with `--pre-cleanup` or if `FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES` is `false`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
