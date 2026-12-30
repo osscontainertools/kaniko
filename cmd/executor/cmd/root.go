@@ -106,23 +106,16 @@ func ValidateFlags(opts *config.KanikoOptions) {
 func setupBuild() error {
 	ValidateFlags(opts)
 
+	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=
+	// paths pointing into the original kaniko dir are still valid when copied.
+	if err := resolveSecrets(); err != nil {
+		return fmt.Errorf("error resolving secrets: %w", err)
+	}
+
 	// Command line flag takes precedence over the KANIKO_DIR environment variable.
 	dir := config.KanikoDir
 	if opts.KanikoDir != "" {
-		absDir, err := filepath.Abs(opts.KanikoDir)
-		if err != nil {
-			return fmt.Errorf("resolving kaniko dir %s: %w", opts.KanikoDir, err)
-		}
-		dir = absDir
-		oldDir := config.SetKanikoDir(dir)
-		util.UpdateKanikoDirIgnore(oldDir, dir)
-	}
-
-	// mz661: resolveSecrets must run before moveKanikoDir so that secret src=
-	// paths pointing into the original kaniko dir are still valid when copied.
-	// SetKanikoDir runs first so KanikoSecretsDir points to the post-move dir.
-	if err := resolveSecrets(); err != nil {
-		return fmt.Errorf("error resolving secrets: %w", err)
+		dir = opts.KanikoDir
 	}
 
 	if dir != config.KanikoExeDir {

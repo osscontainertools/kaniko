@@ -525,7 +525,6 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_confine_dockerfile_symlink":         {"-c", "/confine-df", "-f", "Dockerfile"},
 	"Dockerfile_test_confine_trace_omit_dockerignore":    {"-c", "/confine-trace-omit", "-f", "/confine-trace-omit/Dockerfile"},
 	"Dockerfile_test_confine_trace_symlink_dockerignore": {"-c", "/confine-trace-link", "-f", "/confine-trace-link/Dockerfile"},
-	"Dockerfile_test_confine_kaniko_dir_flag":            {"--kaniko-dir=/kaniko2", "--secret=id=kaniko,src=/kaniko/executor"},
 }
 
 var expectErr = map[string]int{
@@ -1206,7 +1205,6 @@ var expectedWarnings = map[string]string{
 	"Dockerfile_test_issue_mz1371":                     "which leads into an ignored path",
 	"Dockerfile_test_confine_git_ref":                  "Not reading the source of the build context from git, resolving HEAD",
 	"Dockerfile_test_confine_mounted_symlink_nonmount": "contains a non-mount ignored path",
-	"Dockerfile_test_confine_kaniko_dir_flag":          "Skipping copy targeting kaniko directory",
 }
 
 func checkNoWarnings(dockerfile string, out []byte) error {
@@ -1465,7 +1463,6 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_confine_run_secret_symlink":       {},
 		"Dockerfile_test_confine_mounted_symlink_nonmount": {},
 		"Dockerfile_test_confine_trace_omit_dockerignore":  {},
-		"Dockerfile_test_confine_kaniko_dir_flag":          {},
 	}
 	return &d
 }

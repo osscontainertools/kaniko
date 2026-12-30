@@ -94,25 +94,6 @@ var defaultIgnoreList = []IgnoreListEntry{
 
 var ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
 
-func UpdateKanikoDirIgnore(oldDir, newDir string) {
-	oldClean := filepath.Clean(oldDir)
-	newClean := filepath.Clean(newDir)
-	updated := false
-	for i := range defaultIgnoreList {
-		if defaultIgnoreList[i].Path == oldClean {
-			defaultIgnoreList[i].Path = newClean
-			updated = true
-		}
-	}
-	if !updated {
-		defaultIgnoreList = append([]IgnoreListEntry{{
-			Path:            newClean,
-			PrefixMatchOnly: false,
-		}}, defaultIgnoreList...)
-	}
-	ignorelist = append([]IgnoreListEntry{}, defaultIgnoreList...)
-}
-
 func SymlinkOnPath(base, rel string) (string, error) {
 	cur := base
 	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
