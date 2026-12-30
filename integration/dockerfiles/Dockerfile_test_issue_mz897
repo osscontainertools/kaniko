@@ -1,6 +1,10 @@
-# mz897: COPY --chown=root:root on a base without /etc/group, such as scratch.
+# mz897: the group "root" on a base without /etc/group, such as scratch, in
+# COPY --chown and in USER.
 # Fails on v1.29.4 and earlier: the name "root" cannot be looked up and is not a
-# numeric ID. BuildKit resolves it to gid 0.
+# numeric ID.
 FROM scratch
 COPY --chown=0:root context/foo /f
 COPY --chown=root:root context/foo /g
+USER root:root
+WORKDIR /w
+COPY context/foo /w/h
