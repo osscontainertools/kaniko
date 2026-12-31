@@ -210,7 +210,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_cg574":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz1702":                {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz523_volume":          {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
-	"Dockerfile_test_issue_mz523_cache":           {"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=0"},
+	"Dockerfile_test_issue_mz523_cache":           {"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=0", "FF_KANIKO_NEW_RUN_DELETES=0"},
 	"Dockerfile_test_issue_mz1133_2":              {"FF_KANIKO_COPY_AS_ROOT=0"},
 	"Dockerfile_test_issue_mz881":                 {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 	"Dockerfile_test_confine_context_root_kaniko": {"FF_KANIKO_CONFINE_CONTEXT_ROOT=0"},
@@ -451,7 +451,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz876_link":           {"--cache-copy-layers=true", "--reproducible"},
 	"Dockerfile_test_issue_mz879":                {"--cache-copy-layers=true", "--use-new-run"},
 	"Dockerfile_test_issue_mz896":                {"--cache-copy-layers=true", "--cache-run-layers=false"},
-	"Dockerfile_test_issue_mz523_cache":          {"--cache-copy-layers=true", "--cache-run-layers=false"},
+	"Dockerfile_test_issue_mz523_cache":          {"--cache-copy-layers=true", "--cache-run-layers=false", "--use-new-run"},
 	"Dockerfile_test_issue_mz1647_cache":         {"--cache-copy-layers=true", "--cache-run-layers=false"},
 	"Dockerfile_test_issue_mz787":                {"--cache=true"},
 	"Dockerfile_test_issue_mz789":                {"--cache=true", "--target=final,nosquash"},
@@ -1060,6 +1060,12 @@ var outputChecks = map[string]func(string, []byte) error{
 }
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_issue_mz523_cache": func(_ string, out []byte) error {
+		if !strings.Contains(string(out), "Using caching version of cmd: COPY context/foo /victim") {
+			return fmt.Errorf("expected a cached COPY")
+		}
+		return nil
+	},
 	"Dockerfile_test_run_secret_hint": func(_ string, out []byte) error {
 		if n := strings.Count(string(out), "Found cached layer"); n < 4 {
 			return fmt.Errorf("expected four cached RUN layers, got %d", n)

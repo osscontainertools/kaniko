@@ -2,6 +2,7 @@
 FROM busybox AS base
 RUN touch /seed
 COPY context/foo /victim
+RUN true
 
 FROM base
 RUN rm /victim

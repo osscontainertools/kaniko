@@ -867,6 +867,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 	}
 
+	untrackedLayer := false
 	cacheGroup := &errgroup.Group{}
 	if config.FF.DeferCachePush {
 		cacheGroup = &deferredCachePushes
@@ -1111,7 +1112,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 						return false, fmt.Errorf("tracking cached layer: %w", err)
 					}
 				} else {
-					snapshotter.Invalidate()
+					untrackedLayer = true
 				}
 			}
 		}
@@ -1279,6 +1280,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 	}
 	endCmd(nil)
+	// only a stage reusing this filesystem rescans it, this one's later snapshots still need the synced map
+	if untrackedLayer {
+		snapshotter.Invalidate()
+	}
 	if config.FF.LayerHints && s.push && unpacked && !skipSnapshots {
 		platform, err := v1.ParsePlatform(s.platformKey)
 		if err != nil {
