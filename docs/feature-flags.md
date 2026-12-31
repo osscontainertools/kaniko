@@ -45,6 +45,7 @@ FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_CONTEXT_SUB_PATH=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
+FF_KANIKO_MOVE_STAGE_FILES=true
 FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_NEW_RUN_DELETES=true
 FF_KANIKO_PARALLEL_CACHE_LOOKUP=true
@@ -531,6 +532,13 @@ Becomes default in `v1.30.0`.
 
 The `MAINTAINER` instruction is deprecated in favor of `LABEL maintainer="..."`. By default, Kaniko skips it with a warning and does not set the image's `author` field, which retains the base image's value.
 Set this flag to `true` to process the instruction and set the image's `author` field, matching Docker.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_MOVE_STAGE_FILES`
+
+Between multi-stage build stages, kaniko copies files needed by `COPY --from` into `/kaniko/deps`, deletes the filesystem, and copies them back into the next stage.
+Set this flag to `true` to move or hardlink those files instead when on the same filesystem, falling back to copying otherwise.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

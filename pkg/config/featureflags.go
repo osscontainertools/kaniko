@@ -89,6 +89,7 @@ type FeatureFlags struct {
 	LocalContextSubPath            bool
 	LocalUnpackRequiresTar         bool
 	Maintainer                     bool
+	MoveStageFiles                 bool
 	NativeCopy                     bool
 	NativeInit                     bool
 	NewRunDeletes                  bool
@@ -249,6 +250,7 @@ func InitFeatureFlags() {
 		LocalContextSubPath:            featureFlag("FF_KANIKO_LOCAL_CONTEXT_SUB_PATH", false),
 		LocalUnpackRequiresTar:         featureFlag("FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR", false),
 		Maintainer:                     featureFlag("FF_KANIKO_MAINTAINER", false),
+		MoveStageFiles:                 featureFlag("FF_KANIKO_MOVE_STAGE_FILES", false),
 		NativeCopy:                     featureFlag("FF_KANIKO_NATIVE_COPY", true),
 		NativeInit:                     featureFlag("FF_KANIKO_NATIVE_INIT", false),
 		NewRunDeletes:                  featureFlag("FF_KANIKO_NEW_RUN_DELETES", false),

@@ -51,6 +51,11 @@ type CopyCommand struct {
 	shdCache      bool
 	// ADD hands over sources it already matched, a second pass would match their names again
 	srcsResolved bool
+	moveFrom     bool
+}
+
+func (c *CopyCommand) SetMoveFrom(move bool) {
+	c.moveFrom = move
 }
 
 func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
@@ -93,6 +98,11 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			return fmt.Errorf("compiling exclude patterns: %w", err)
 		}
 		exclude = matcher
+	}
+
+	var canMove []bool
+	if c.moveFrom && len(srcs) > 0 {
+		canMove = movableCopySources(c.fileContext, srcs)
 	}
 
 	// For each source, iterate through and copy it over
@@ -178,8 +188,15 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 		}
 
+		moveSrc := len(canMove) > 0 && canMove[i]
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
+			var copiedFiles []string
+			var err error
+			if moveSrc {
+				copiedFiles, err = util.MoveOrCopyDir(srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
+			} else {
+				copiedFiles, err = util.CopyDir(srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
+			}
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}
@@ -209,7 +226,13 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			continue
 		} else {
 			// ... Else, we want to copy over a file
-			exclude, err := util.CopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false, intoDir)
+			var exclude bool
+			var err error
+			if moveSrc {
+				exclude, err = util.MoveOrCopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false, intoDir)
+			} else {
+				exclude, err = util.CopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false, intoDir)
+			}
 			if err != nil {
 				return fmt.Errorf("copying file: %w", err)
 			}
@@ -480,6 +503,31 @@ func materializeLinkDest(destPath string) error {
 	}
 
 	return nil
+}
+
+// movableCopySources reports which sources are safe to move out of the context.
+func movableCopySources(fileContext util.FileContext, srcs []string) []bool {
+	root, err := filepath.EvalSymlinks(fileContext.Root)
+	if err != nil {
+		return nil
+	}
+	realPaths := make([]string, len(srcs))
+	for i, src := range srcs {
+		srcPath, err := followSource(fileContext, src)
+		if err != nil {
+			continue
+		}
+		parent, err := filepath.EvalSymlinks(filepath.Dir(srcPath))
+		if err != nil {
+			continue
+		}
+		realPath := filepath.Join(parent, filepath.Base(srcPath))
+		// an absolute symlink in a parent leads out of the context, into the current stage
+		if util.HasFilepathPrefix(realPath, root, false) {
+			realPaths[i] = realPath
+		}
+	}
+	return util.DisjointPaths(realPaths)
 }
 
 func followSource(fileContext util.FileContext, src string) (string, error) {

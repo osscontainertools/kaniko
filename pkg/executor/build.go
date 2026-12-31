@@ -112,6 +112,7 @@ type stageBuilder struct {
 	stageNames      map[int]string
 	plannedUnpack   *bool
 	layerActions    map[int]layerAction
+	lastDepsCopy    map[*instructions.CopyCommand]bool
 	push            bool
 	saveStage       bool
 	// zero unless the stage's layers are hinted for --reproducible
@@ -1020,6 +1021,10 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		switch command.(type) {
 		case *commands.RunCommand, *commands.RunMarkerCommand:
 			execTimer.SetAttributes(attribute.String("kaniko.phase", "build"))
+		}
+		rawCopy, ok := command.(*commands.CopyCommand)
+		if ok && s.lastDepsCopy[rawCopy.Instruction()] {
+			rawCopy.SetMoveFrom(true)
 		}
 		err := command.ExecuteCommand(&s.cf.Config, s.args)
 		execTimer.End()
@@ -2650,6 +2655,10 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			inImage[stage.BaseImageIndex] = true
 		}
 	}
+	var lastDepsCopy map[*instructions.CopyCommand]bool
+	if config.FF.MoveStageFiles {
+		lastDepsCopy = lastDepsConsumers(kanikoStages)
+	}
 	for i, stage := range kanikoStages {
 		opts, fileContext, layerCache := bakeTargets[stage.BakeTarget], fileContexts[stage.BakeTarget], layerCaches[stage.BakeTarget]
 		remoteBase[stage.Index] = stage
@@ -2729,6 +2738,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			sb.plannedUnpack = &stage.Unpack
 		}
 		sb.layerActions = layerActions[stage.Index]
+		sb.lastDepsCopy = lastDepsCopy
 		logrus.Infof("Building stage '%v' [idx: '%v', base-idx: '%v']",
 			stage.BaseName, stage.Index, stage.BaseImageIndex)
 
@@ -2974,13 +2984,22 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		}
 		saveTimer := timing.Start("Saving files for later stages")
 		saveTimer.SetAttributes(attribute.Int("kaniko.files", len(files)))
-		if config.FF.NativeCopy {
+		willDelete := !config.FF.ImageStages || needsRootFS
+		switch {
+		case config.FF.NativeCopy && config.FF.MoveStageFiles && willDelete:
+			logrus.Infof("Saving files for later use: %v", files)
+			err := util.LinkOrCopyPaths(config.RootDir, dstDir, files)
+			if err != nil {
+				saveTimer.End()
+				return fmt.Errorf("could not save files: %w", err)
+			}
+		case config.FF.NativeCopy:
 			logrus.Infof("Saving files for later use: %v", files)
 			if err := util.CopyPaths(config.RootDir, dstDir, files); err != nil {
 				saveTimer.End()
 				return fmt.Errorf("could not save files: %w", err)
 			}
-		} else {
+		default:
 			for _, p := range files {
 				logrus.Infof("Saving file %s for later use", p)
 				if err := util.CopyFileOrSymlink(p, dstDir, config.RootDir); err != nil {
@@ -2992,7 +3011,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		saveTimer.End()
 
 		// Delete the filesystem
-		if !config.FF.ImageStages || needsRootFS {
+		if willDelete {
 			if err := util.DeleteFilesystem(); err != nil {
 				return fmt.Errorf("deleting file system after stage %d: %w", stage.Index, err)
 			}
@@ -3002,6 +3021,32 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 
 	assert.Unreachable("we should always have a final stage")
 	return nil
+}
+
+func lastDepsConsumers(stages []config.KanikoStage) map[*instructions.CopyCommand]bool {
+	last := map[string]*instructions.CopyCommand{}
+	for _, s := range stages {
+		for _, cmd := range s.Commands {
+			switch c := cmd.(type) {
+			case *instructions.CopyCommand:
+				if c.From != "" {
+					last[c.From] = c
+				}
+			case *instructions.RunCommand:
+				if config.FF.RunCrossStageBindMount {
+					for _, m := range dockerfile.CrossStageMounts(c) {
+						// a later bind mount still needs the files in place
+						delete(last, m.From)
+					}
+				}
+			}
+		}
+	}
+	result := make(map[*instructions.CopyCommand]bool, len(last))
+	for _, c := range last {
+		result[c] = true
+	}
+	return result
 }
 
 func assignIfNil(dst *error, fn func() error) {

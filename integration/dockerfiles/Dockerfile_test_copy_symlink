@@ -4,7 +4,14 @@ RUN echo "hello" > temp/target
 RUN ln -s target temp/link
 ## Relative link with paths
 RUN mkdir workdir && cd workdir && ln -s ../temp/target relative_link
+## Saved paths that lead into each other through absolute symlinks
+RUN mkdir -p /srv/v1 /app && echo hi > /srv/v1/x && ln -s /srv/v1 /app/current && ln -s /app/current /opt2
+## Hardlink spanning two copied directories
+RUN mkdir /a /b && echo one > /a/f && ln /a/f /b/g
 
 FROM scratch
 COPY --from=t temp/ dest/
 COPY --from=t /workdir/relative_link /workdirAnother/
+COPY --from=t /app /app-out/
+COPY --from=t /opt2/x /x
+COPY --from=t /a /b /ab/
