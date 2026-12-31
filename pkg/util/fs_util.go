@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -331,6 +332,15 @@ func DeleteFilesystem() error {
 	t := timing.Start("FS Cleaning")
 	defer t.End()
 	logrus.Info("Deleting filesystem...")
+	if config.FF.ParallelDelete {
+		return deleteFilesystemParallel(max(min(runtime.GOMAXPROCS(0), 8), 1))
+	}
+	return walkDeletablePaths(func(path string, _ fs.DirEntry) error {
+		return os.RemoveAll(path)
+	})
+}
+
+func walkDeletablePaths(onEntry func(path string, info fs.DirEntry) error) error {
 	return fs.WalkDir(FSys, config.RootDir, func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
 			// ignore errors when deleting.
@@ -355,8 +365,85 @@ func DeleteFilesystem() error {
 		if path == config.RootDir {
 			return nil
 		}
-		return os.RemoveAll(path)
+		return onEntry(path, info)
 	})
+}
+
+const deleteExpandDepth = 2
+
+func deleteFilesystemParallel(workers int) error {
+	var targets []string
+	var parents []string
+
+	err := walkDeletablePaths(func(path string, info fs.DirEntry) error {
+		if info.IsDir() {
+			expandDeleteDir(path, deleteExpandDepth, &targets, &parents)
+			return filepath.SkipDir
+		}
+		targets = append(targets, path)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(targets) > 0 {
+		nWorkers := min(workers, len(targets))
+		logrus.Debugf("Deleting %d filesystem entries across %d workers", len(targets), nWorkers)
+		var next atomic.Int64
+		g, ctx := errgroup.WithContext(context.Background())
+		for range nWorkers {
+			g.Go(func() error {
+				for ctx.Err() == nil {
+					i := next.Add(1) - 1
+					if i >= int64(len(targets)) {
+						return nil
+					}
+					err := os.RemoveAll(targets[i])
+					if err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		}
+		err = g.Wait()
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, dir := range slices.Backward(parents) {
+		err = os.RemoveAll(dir)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// expandDeleteDir splits a non-ignored directory tree up to depth levels deep so
+// large subtrees like /usr fan out across delete workers. Parent directories are
+// appended in preorder so removing them in reverse deletes children before parents.
+func expandDeleteDir(dir string, depth int, targets *[]string, parents *[]string) {
+	if depth <= 0 {
+		*targets = append(*targets, dir)
+		return
+	}
+	entries, err := fs.ReadDir(FSys, dir)
+	if err != nil {
+		*targets = append(*targets, dir)
+		return
+	}
+	*parents = append(*parents, dir)
+	for _, childEntry := range entries {
+		child := filepath.Join(dir, childEntry.Name())
+		if childEntry.IsDir() {
+			expandDeleteDir(child, depth-1, targets, parents)
+		} else {
+			*targets = append(*targets, child)
+		}
+	}
 }
 
 // isExists returns true if path exists
