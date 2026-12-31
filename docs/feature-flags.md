@@ -45,9 +45,11 @@ FF_KANIKO_LITERAL_PATH_PREFIX=true
 FF_KANIKO_LOCAL_CONTEXT_SUB_PATH=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
+FF_KANIKO_MOVE_STAGE_FILES=true
 FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_NEW_RUN_DELETES=true
 FF_KANIKO_PARALLEL_CACHE_LOOKUP=true
+FF_KANIKO_PARALLEL_DELETE=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PARALLEL_PUSH_CHECK=true
@@ -534,6 +536,13 @@ Set this flag to `true` to process the instruction and set the image's `author` 
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_MOVE_STAGE_FILES`
+
+Between multi-stage build stages, kaniko copies files needed by `COPY --from` into `/kaniko/deps`, deletes the filesystem, and copies them back into the next stage.
+Set this flag to `true` to move or hardlink those files instead when on the same filesystem, falling back to copying otherwise.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_NATIVE_COPY`
 
 Three copy paths use the `github.com/otiai10/copy` library instead of kaniko's own copy: persisting a stage's files so `COPY --from=<stage>` can read them, the cross-device fallback when a bind mount target is moved aside, and the `RUN --mount=type=bind` source copy. The library copies every file on its own and knows nothing about hardlinks or file capabilities, so all three expand hardlinks into independent copies. Capabilities fare a little better: the cross-stage save reapplies them, but only to the path named in the `COPY`, so a file carrying capabilities inside a copied directory still loses them, and the two mount paths do not reapply them at all. For the cross-stage save all of this happens before the dependent stage ever sees the files, which is why hardlink-preserving extraction alone cannot keep the hardlinks.
@@ -578,6 +587,13 @@ Becomes default in `v1.30.0`.
 
 kaniko looks up cached layers one at a time.
 Set this flag to `true` to look them up in parallel.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PARALLEL_DELETE`
+
+kaniko removes the root filesystem between stages and during cleanup one entry at a time.
+Set this flag to `true` to remove non-ignored subtrees in parallel.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

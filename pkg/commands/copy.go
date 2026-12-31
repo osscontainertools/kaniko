@@ -51,6 +51,11 @@ type CopyCommand struct {
 	shdCache      bool
 	// ADD hands over sources it already matched, a second pass would match their names again
 	srcsResolved bool
+	moveFrom     bool
+}
+
+func (c *CopyCommand) SetMoveFrom(move bool) {
+	c.moveFrom = move
 }
 
 func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.BuildArgs) error {
@@ -93,6 +98,11 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			return fmt.Errorf("compiling exclude patterns: %w", err)
 		}
 		exclude = matcher
+	}
+
+	var canMove []bool
+	if c.moveFrom && len(srcs) > 0 {
+		canMove = disjointCopySources(c.fileContext, srcs)
 	}
 
 	// For each source, iterate through and copy it over
@@ -178,8 +188,15 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 		}
 
+		moveSrc := len(canMove) > 0 && canMove[i]
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
+			var copiedFiles []string
+			var err error
+			if moveSrc {
+				copiedFiles, err = util.MoveOrCopyDir(srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
+			} else {
+				copiedFiles, err = util.CopyDir(srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
+			}
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}
@@ -209,7 +226,19 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			continue
 		} else {
 			// ... Else, we want to copy over a file
-			exclude, err := util.CopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false, intoDir)
+			if moveSrc && len(srcs) > 1 {
+				stat, ok := fi.Sys().(*syscall.Stat_t)
+				if !ok || stat.Nlink > 1 {
+					moveSrc = false
+				}
+			}
+			var exclude bool
+			var err error
+			if moveSrc {
+				exclude, err = util.MoveOrCopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false, intoDir)
+			} else {
+				exclude, err = util.CopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false, intoDir)
+			}
 			if err != nil {
 				return fmt.Errorf("copying file: %w", err)
 			}
@@ -480,6 +509,25 @@ func materializeLinkDest(destPath string) error {
 	}
 
 	return nil
+}
+
+func disjointCopySources(fileContext util.FileContext, srcs []string) []bool {
+	if len(srcs) == 1 {
+		return []bool{true}
+	}
+	realPaths := make([]string, len(srcs))
+	for i, src := range srcs {
+		srcPath, err := followSource(fileContext, src)
+		if err != nil {
+			continue
+		}
+		parent, err := filepath.EvalSymlinks(filepath.Dir(srcPath))
+		if err != nil {
+			continue
+		}
+		realPaths[i] = filepath.Join(parent, filepath.Base(srcPath))
+	}
+	return util.DisjointPaths(realPaths)
 }
 
 func followSource(fileContext util.FileContext, src string) (string, error) {

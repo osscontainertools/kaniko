@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -331,6 +332,15 @@ func DeleteFilesystem() error {
 	t := timing.Start("FS Cleaning")
 	defer t.End()
 	logrus.Info("Deleting filesystem...")
+	if config.FF.ParallelDelete {
+		return deleteFilesystemParallel(max(min(runtime.GOMAXPROCS(0), 8), 1))
+	}
+	return walkDeletablePaths(func(path string, _ fs.DirEntry) error {
+		return os.RemoveAll(path)
+	})
+}
+
+func walkDeletablePaths(onEntry func(path string, info fs.DirEntry) error) error {
 	return fs.WalkDir(FSys, config.RootDir, func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
 			// ignore errors when deleting.
@@ -355,8 +365,91 @@ func DeleteFilesystem() error {
 		if path == config.RootDir {
 			return nil
 		}
-		return os.RemoveAll(path)
+		return onEntry(path, info)
 	})
+}
+
+const deleteExpandDepth = 2
+
+func deleteFilesystemParallel(workers int) error {
+	var targets []string
+	var parents []string
+
+	err := walkDeletablePaths(func(path string, info fs.DirEntry) error {
+		if info.IsDir() {
+			expandDeleteDir(path, info, deleteExpandDepth, &targets, &parents)
+			return filepath.SkipDir
+		}
+		targets = append(targets, path)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if len(targets) > 0 {
+		nWorkers := min(workers, len(targets))
+		logrus.Debugf("Deleting %d filesystem entries across %d workers", len(targets), nWorkers)
+		var next atomic.Int64
+		g, ctx := errgroup.WithContext(context.Background())
+		for range nWorkers {
+			g.Go(func() error {
+				for ctx.Err() == nil {
+					i := next.Add(1) - 1
+					if i >= int64(len(targets)) {
+						return nil
+					}
+					err := os.RemoveAll(targets[i])
+					if err != nil {
+						return err
+					}
+				}
+				return nil
+			})
+		}
+		err = g.Wait()
+		if err != nil {
+			return err
+		}
+	}
+
+	for _, dir := range slices.Backward(parents) {
+		err = os.RemoveAll(dir)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// expandDeleteDir splits a non-ignored directory tree up to depth levels deep so
+// large subtrees like /usr fan out across delete workers. Parent directories are
+// appended in preorder so removing them in reverse deletes children before parents.
+func expandDeleteDir(dir string, entry fs.DirEntry, depth int, targets *[]string, parents *[]string) {
+	if depth <= 0 {
+		*targets = append(*targets, dir)
+		return
+	}
+	info, err := entry.Info()
+	if err != nil || info.Mode().Perm()&0o300 != 0o300 {
+		// read-only or unreadable directories stay intact so os.RemoveAll can chmod them
+		*targets = append(*targets, dir)
+		return
+	}
+	entries, err := fs.ReadDir(FSys, dir)
+	if err != nil {
+		*targets = append(*targets, dir)
+		return
+	}
+	*parents = append(*parents, dir)
+	for _, childEntry := range entries {
+		child := filepath.Join(dir, childEntry.Name())
+		if childEntry.IsDir() {
+			expandDeleteDir(child, childEntry, depth-1, targets, parents)
+		} else {
+			*targets = append(*targets, child)
+		}
+	}
 }
 
 // isExists returns true if path exists
@@ -1054,9 +1147,25 @@ type timestampUpdate struct {
 	dest string
 }
 
+type fileTransferMode int
+
+const (
+	fileTransferCopy fileTransferMode = iota
+	fileTransferHardlink
+	fileTransferMove
+)
+
 // CopyDir copies the file or directory at src to dest
 // It returns a list of files it copied over
 func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
+	return copyDir(src, dest, context, owner, chmod, useDefaultChmod, exclude, excludePrefix, fileTransferCopy)
+}
+
+func MoveOrCopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string) ([]string, error) {
+	return copyDir(src, dest, context, owner, chmod, useDefaultChmod, exclude, excludePrefix, fileTransferMove)
+}
+
+func copyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, exclude *patternmatcher.PatternMatcher, excludePrefix string, transfer fileTransferMode) ([]string, error) {
 	if config.FF.ConfineCopySource {
 		err := CheckSource(src, context)
 		if err != nil {
@@ -1079,10 +1188,10 @@ func CopyDir(src, dest string, context FileContext, owner *Owner, chmod mode.Set
 		}
 		files = kept
 	}
-	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner)
+	return copyDirInner(files, src, dest, context, owner, chmod, useDefaultChmod, false, true, config.FF.CopyKeepDestOwner, transfer)
 }
 
-func copyDirInner(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, collect bool, keepDestOwner bool) ([]string, error) {
+func copyDirInner(files []string, src, dest string, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, collect bool, keepDestOwner bool, transfer fileTransferMode) ([]string, error) {
 	var copiedFiles []string
 	var updates []timestampUpdate
 	hardlinksSeen := make(map[hardlinkKey]string)
@@ -1174,7 +1283,7 @@ func copyDirInner(files []string, src, dest string, context FileContext, owner *
 			continue
 		} else {
 			// ... Else, we want to copy over a file
-			exclude, err := copyFile(fullPath, destPath, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList, true)
+			exclude, err := transferFile(fullPath, destPath, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList, true, transfer)
 			if err != nil {
 				return nil, err
 			}
@@ -1275,7 +1384,7 @@ func CopyTree(src, dest string, context FileContext, skipIgnoreList bool) error 
 	if err != nil {
 		return err
 	}
-	_, err = copyDirInner(files, src, dest, context, nil, mode.Set{}, true, skipIgnoreList, false, false)
+	_, err = copyDirInner(files, src, dest, context, nil, mode.Set{}, true, skipIgnoreList, false, false, fileTransferCopy)
 	return err
 }
 
@@ -1375,10 +1484,20 @@ func CopyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owne
 			return false, err
 		}
 	}
-	return copyFile(src, dest, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList, intoDir)
+	return transferFile(src, dest, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList, intoDir, fileTransferCopy)
 }
 
-func copyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, intoDir bool) (bool, error) {
+func MoveOrCopyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, intoDir bool) (bool, error) {
+	if config.FF.ConfineCopySource {
+		err := CheckSource(src, context)
+		if err != nil {
+			return false, err
+		}
+	}
+	return transferFile(src, dest, fi, context, owner, chmod, useDefaultChmod, skipIgnoreList, intoDir, fileTransferMove)
+}
+
+func transferFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owner, chmod mode.Set, useDefaultChmod bool, skipIgnoreList bool, intoDir bool, transfer fileTransferMode) (bool, error) {
 	if context.ExcludesFile(src) {
 		logrus.Debugf("%s found in .dockerignore, ignoring", src)
 		return true, nil
@@ -1400,23 +1519,37 @@ func copyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owne
 			return false, err
 		}
 	}
+	fileOwner := DetermineTargetFileOwnership(fi, owner)
+	perm := fi.Mode()
+	if !useDefaultChmod {
+		perm = chmod.Apply(fi.Mode())
+	}
+	var dirPerm []os.FileMode
+	if config.FF.CopyChmodOnImplicitDirs {
+		dirPerm = append(dirPerm, chmod.Apply(0o755))
+	}
+
+	switch transfer {
+	case fileTransferHardlink:
+		if owner == nil && useDefaultChmod && !CheckCleanedPathAgainstIgnoreList(filepath.Clean(src)) {
+			done, err := tryLinkFile(src, dest, &fileOwner, dirPerm)
+			if err != nil || done {
+				return false, err
+			}
+		}
+	case fileTransferMove:
+		done, err := tryMoveFile(src, dest, fi, &fileOwner, perm, useDefaultChmod, dirPerm)
+		if err != nil || done {
+			return false, err
+		}
+	}
+
 	logrus.Debugf("Copying file %s to %s", src, dest)
 	srcFile, err := FSys.Open(src)
 	if err != nil {
 		return false, err
 	}
 	defer srcFile.Close()
-	fileOwner := DetermineTargetFileOwnership(fi, owner)
-
-	perm := fi.Mode()
-	if !useDefaultChmod {
-		perm = chmod.Apply(fi.Mode())
-	}
-
-	var dirPerm []os.FileMode
-	if config.FF.CopyChmodOnImplicitDirs {
-		dirPerm = append(dirPerm, chmod.Apply(0o755))
-	}
 	err = CreateFile(dest, srcFile, perm, &fileOwner, dirPerm...)
 	if err != nil {
 		return false, err
@@ -1428,6 +1561,84 @@ func copyFile(src, dest string, fi os.FileInfo, context FileContext, owner *Owne
 	}
 
 	return false, CopyCapabilities(src, dest)
+}
+
+func tryLinkFile(src, dest string, fileOwner *Owner, dirPerm []os.FileMode) (bool, error) {
+	dstFi, statErr := os.Lstat(dest)
+	switch {
+	case errors.Is(statErr, fs.ErrNotExist):
+	case statErr != nil:
+		return false, statErr
+	case dstFi.IsDir():
+		return false, nil
+	default:
+		err := os.Remove(dest)
+		if err != nil {
+			return false, nil
+		}
+	}
+	err := createParentDirectory(dest, fileOwner, dirPerm...)
+	if err != nil {
+		return false, err
+	}
+	err = os.Link(src, dest)
+	if err != nil {
+		logrus.Debugf("Falling back from hardlink for %s to %s: %v", src, dest, err)
+		return false, nil
+	}
+	logrus.Debugf("Linked file %s to %s", src, dest)
+	return true, nil
+}
+
+func tryMoveFile(src, dest string, fi os.FileInfo, fileOwner *Owner, perm os.FileMode, useDefaultChmod bool, dirPerm []os.FileMode) (bool, error) {
+	dstFi, statErr := os.Lstat(dest)
+	switch {
+	case errors.Is(statErr, fs.ErrNotExist):
+	case statErr != nil:
+		return false, statErr
+	case dstFi.IsDir() || IsSymlink(dstFi):
+		return false, nil
+	}
+	err := createParentDirectory(dest, fileOwner, dirPerm...)
+	if err != nil {
+		return false, err
+	}
+	err = os.Rename(src, dest)
+	if err != nil {
+		logrus.Debugf("Falling back from move for %s to %s: %v", src, dest, err)
+		return false, nil
+	}
+	logrus.Debugf("Moved file %s to %s", src, dest)
+	stat, ok := fi.Sys().(*syscall.Stat_t)
+	chownNeeded := !ok || fileOwner.UID != stat.Uid || fileOwner.GID != stat.Gid
+	chmodNeeded := !useDefaultChmod && perm != fi.Mode()
+	if chownNeeded {
+		caps, err := Lgetxattr(dest, securityCapabilityXattr)
+		if err != nil {
+			return false, fmt.Errorf("getting %q from %s: %w", securityCapabilityXattr, dest, err)
+		}
+		err = os.Chown(dest, int(fileOwner.UID), int(fileOwner.GID))
+		if err != nil {
+			return false, err
+		}
+		// chown clears setuid/setgid bits and file capabilities
+		err = os.Chmod(dest, perm)
+		if err != nil {
+			return false, err
+		}
+		if caps != nil {
+			err = Lsetxattr(dest, securityCapabilityXattr, caps, 0)
+			if err != nil {
+				return false, fmt.Errorf("setting %q on %s: %w", securityCapabilityXattr, dest, err)
+			}
+		}
+	} else if chmodNeeded {
+		err = os.Chmod(dest, perm)
+		if err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func CopyFileInternal(src, dest string, _ FileContext) error {
@@ -1771,9 +1982,111 @@ func CopyFileOrSymlink(src string, destDir string, root string) error {
 	return CopyCapabilities(src, destFile)
 }
 
+// DisjointPaths reports which paths resolve cleanly and neither alias nor nest
+// under any other path in the slice. Empty entries mark paths that failed to resolve.
+func DisjointPaths(realPaths []string) []bool {
+	disjoint := make([]bool, len(realPaths))
+	for i, a := range realPaths {
+		if a == "" {
+			continue
+		}
+		overlaps := false
+		for j, b := range realPaths {
+			if i != j && (b == "" || pathsOverlap(a, b)) {
+				overlaps = true
+				break
+			}
+		}
+		disjoint[i] = !overlaps
+	}
+	return disjoint
+}
+
+func pathsOverlap(a, b string) bool {
+	a = filepath.Clean(a)
+	b = filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	return isPathUnder(a, b) || isPathUnder(b, a)
+}
+
+func isPathUnder(path, dir string) bool {
+	if dir == "/" {
+		return strings.HasPrefix(path, "/")
+	}
+	return len(path) > len(dir) && path[len(dir)] == '/' && strings.HasPrefix(path, dir)
+}
+
+func MoveOrCopyPaths(srcRoot, dstRoot string, paths []string) error {
+	cleanedRoot := filepath.Clean(srcRoot)
+	fullPaths := make([]string, len(paths))
+	realPaths := make([]string, len(paths))
+	for i, p := range paths {
+		fullPath := filepath.Join(srcRoot, p)
+		if config.FF.ConfineCopySource {
+			err := CheckSource(fullPath, FileContext{AllowedPath: config.KanikoInterStageDepsDir})
+			if err != nil {
+				return err
+			}
+		}
+		parent, err := filepath.EvalSymlinks(filepath.Dir(fullPath))
+		if err != nil {
+			return fmt.Errorf("copying %s: %w", p, err)
+		}
+		fullPaths[i] = fullPath
+		realPaths[i] = filepath.Join(parent, filepath.Base(fullPath))
+	}
+
+	disjoint := DisjointPaths(realPaths)
+	var remaining []string
+	for i, p := range paths {
+		cleanFull := filepath.Clean(fullPaths[i])
+		cleanReal := filepath.Clean(realPaths[i])
+		canRename := disjoint[i] &&
+			cleanFull != cleanedRoot &&
+			!CheckCleanedPathAgainstIgnoreList(cleanFull) &&
+			!childDirInIgnoreList(cleanFull) &&
+			!CheckCleanedPathAgainstIgnoreList(cleanReal) &&
+			!childDirInIgnoreList(cleanReal)
+		if !canRename {
+			remaining = append(remaining, p)
+			continue
+		}
+		parentRel := filepath.Dir(p)
+		if parentRel != "." && parentRel != "/" {
+			err := CopyParentDirs(srcRoot, dstRoot, parentRel, nil, mode.Set{})
+			if err != nil {
+				return fmt.Errorf("copying parent dirs of %s: %w", p, err)
+			}
+		}
+		dstPath := filepath.Join(dstRoot, p)
+		err := createParentDirectory(dstPath, nil)
+		if err != nil {
+			return fmt.Errorf("creating parent dir for %s: %w", p, err)
+		}
+		err = os.Rename(fullPaths[i], dstPath)
+		if err != nil {
+			logrus.Debugf("Falling back from move for %s to %s: %v", fullPaths[i], dstPath, err)
+			remaining = append(remaining, p)
+			continue
+		}
+		logrus.Debugf("Moved path %s to %s", fullPaths[i], dstPath)
+	}
+
+	if len(remaining) == 0 {
+		return nil
+	}
+	return copyPathsWithTransfer(srcRoot, dstRoot, remaining, fileTransferHardlink)
+}
+
 // CopyPaths persists paths from srcRoot to dstRoot for cross-stage COPY --from.
 // One pass over all paths, so hardlinks spanning them are linked, not duplicated.
 func CopyPaths(srcRoot, dstRoot string, paths []string) error {
+	return copyPathsWithTransfer(srcRoot, dstRoot, paths, fileTransferCopy)
+}
+
+func copyPathsWithTransfer(srcRoot, dstRoot string, paths []string, transfer fileTransferMode) error {
 	cleanedRoot := filepath.Clean(srcRoot)
 	var files []string
 	for _, p := range paths {
@@ -1839,7 +2152,7 @@ func CopyPaths(srcRoot, dstRoot string, paths []string) error {
 			}
 		}
 	}
-	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false)
+	_, err := copyDirInner(files, srcRoot, dstRoot, FileContext{}, nil, mode.Set{}, true, true, false, false, transfer)
 	return err
 }
 

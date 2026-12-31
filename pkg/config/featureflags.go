@@ -89,11 +89,13 @@ type FeatureFlags struct {
 	LocalContextSubPath            bool
 	LocalUnpackRequiresTar         bool
 	Maintainer                     bool
+	MoveStageFiles                 bool
 	NativeCopy                     bool
 	NativeInit                     bool
 	NewRunDeletes                  bool
 	OCIScratchBase                 bool
 	ParallelCacheLookup            bool
+	ParallelDelete                 bool
 	ParallelGunzip                 bool
 	ParallelHash                   bool
 	ParallelPushCheck              bool
@@ -249,11 +251,13 @@ func InitFeatureFlags() {
 		LocalContextSubPath:            featureFlag("FF_KANIKO_LOCAL_CONTEXT_SUB_PATH", false),
 		LocalUnpackRequiresTar:         featureFlag("FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR", false),
 		Maintainer:                     featureFlag("FF_KANIKO_MAINTAINER", false),
+		MoveStageFiles:                 featureFlag("FF_KANIKO_MOVE_STAGE_FILES", false),
 		NativeCopy:                     featureFlag("FF_KANIKO_NATIVE_COPY", true),
 		NativeInit:                     featureFlag("FF_KANIKO_NATIVE_INIT", false),
 		NewRunDeletes:                  featureFlag("FF_KANIKO_NEW_RUN_DELETES", false),
 		OCIScratchBase:                 featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
 		ParallelCacheLookup:            featureFlag("FF_KANIKO_PARALLEL_CACHE_LOOKUP", false),
+		ParallelDelete:                 featureFlag("FF_KANIKO_PARALLEL_DELETE", false),
 		ParallelGunzip:                 featureFlag("FF_KANIKO_PARALLEL_GUNZIP", false),
 		ParallelHash:                   featureFlag("FF_KANIKO_PARALLEL_HASH", false),
 		ParallelPushCheck:              featureFlag("FF_KANIKO_PARALLEL_PUSH_CHECK", false),
