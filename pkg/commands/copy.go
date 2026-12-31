@@ -102,7 +102,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 
 	var canMove []bool
 	if c.moveFrom && len(srcs) > 0 {
-		canMove = disjointCopySources(c.fileContext, srcs)
+		canMove = movableCopySources(c.fileContext, srcs)
 	}
 
 	// For each source, iterate through and copy it over
@@ -226,12 +226,6 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			continue
 		} else {
 			// ... Else, we want to copy over a file
-			if moveSrc && len(srcs) > 1 {
-				stat, ok := fi.Sys().(*syscall.Stat_t)
-				if !ok || stat.Nlink > 1 {
-					moveSrc = false
-				}
-			}
 			var exclude bool
 			var err error
 			if moveSrc {
@@ -511,9 +505,11 @@ func materializeLinkDest(destPath string) error {
 	return nil
 }
 
-func disjointCopySources(fileContext util.FileContext, srcs []string) []bool {
-	if len(srcs) == 1 {
-		return []bool{true}
+// movableCopySources reports which sources are safe to move out of the context.
+func movableCopySources(fileContext util.FileContext, srcs []string) []bool {
+	root, err := filepath.EvalSymlinks(fileContext.Root)
+	if err != nil {
+		return nil
 	}
 	realPaths := make([]string, len(srcs))
 	for i, src := range srcs {
@@ -525,7 +521,11 @@ func disjointCopySources(fileContext util.FileContext, srcs []string) []bool {
 		if err != nil {
 			continue
 		}
-		realPaths[i] = filepath.Join(parent, filepath.Base(srcPath))
+		realPath := filepath.Join(parent, filepath.Base(srcPath))
+		// an absolute symlink in a parent leads out of the context, into the current stage
+		if util.HasFilepathPrefix(realPath, root, false) {
+			realPaths[i] = realPath
+		}
 	}
 	return util.DisjointPaths(realPaths)
 }

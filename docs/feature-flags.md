@@ -49,7 +49,6 @@ FF_KANIKO_MOVE_STAGE_FILES=true
 FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_NEW_RUN_DELETES=true
 FF_KANIKO_PARALLEL_CACHE_LOOKUP=true
-FF_KANIKO_PARALLEL_DELETE=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PARALLEL_PUSH_CHECK=true
@@ -587,13 +586,6 @@ Becomes default in `v1.30.0`.
 
 kaniko looks up cached layers one at a time.
 Set this flag to `true` to look them up in parallel.
-Defaults to `false`.
-Becomes default in `v1.30.0`.
-
-## Flag `FF_KANIKO_PARALLEL_DELETE`
-
-kaniko removes the root filesystem between stages and during cleanup one entry at a time.
-Set this flag to `true` to remove non-ignored subtrees in parallel.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 

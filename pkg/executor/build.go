@@ -2988,7 +2988,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		switch {
 		case config.FF.NativeCopy && config.FF.MoveStageFiles && willDelete:
 			logrus.Infof("Saving files for later use: %v", files)
-			err := util.MoveOrCopyPaths(config.RootDir, dstDir, files)
+			err := util.LinkOrCopyPaths(config.RootDir, dstDir, files)
 			if err != nil {
 				saveTimer.End()
 				return fmt.Errorf("could not save files: %w", err)
