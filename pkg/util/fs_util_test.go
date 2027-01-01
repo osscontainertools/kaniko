@@ -1781,6 +1781,24 @@ func Test_setFileTimes(t *testing.T) {
 	}
 }
 
+func Test_removeTree_doesNotFollowSymlinks(t *testing.T) {
+	kept, dir := t.TempDir(), t.TempDir()
+	victim := filepath.Join(kept, "victim")
+	testutil.CheckError(t, false, os.WriteFile(victim, nil, 0o644))
+	link := filepath.Join(dir, "link")
+	testutil.CheckError(t, false, os.Symlink(kept, link))
+	parent, err := os.Open(dir)
+	testutil.CheckError(t, false, err)
+	defer parent.Close()
+
+	removeTree(int(parent.Fd()), link, make(chan struct{}, 1))
+
+	_, err = os.Lstat(link)
+	testutil.CheckDeepEqual(t, true, os.IsNotExist(err))
+	_, err = os.Lstat(victim)
+	testutil.CheckError(t, false, err)
+}
+
 func Test_RemoveVolumePathFromIgnoreList(t *testing.T) {
 	original := ignorelist
 	t.Cleanup(func() { ignorelist, volumes = original, []string{} })

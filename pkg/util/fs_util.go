@@ -33,6 +33,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -369,81 +370,89 @@ func walkDeletablePaths(onEntry func(path string, info fs.DirEntry) error) error
 	})
 }
 
-const deleteExpandDepth = 2
+const deleteBatchSize = 64
 
-func deleteFilesystemParallel(workers int) error {
-	var targets []string
-	var parents []string
-
-	err := walkDeletablePaths(func(path string, info fs.DirEntry) error {
-		if info.IsDir() {
-			expandDeleteDir(path, deleteExpandDepth, &targets, &parents)
-			return filepath.SkipDir
-		}
-		targets = append(targets, path)
-		return nil
-	})
-	if err != nil {
-		return err
+func unlinkAll(dirFd int, names []string) {
+	for _, name := range names {
+		_ = unix.Unlinkat(dirFd, name, 0)
 	}
-
-	if len(targets) > 0 {
-		nWorkers := min(workers, len(targets))
-		logrus.Debugf("Deleting %d filesystem entries across %d workers", len(targets), nWorkers)
-		var next atomic.Int64
-		g, ctx := errgroup.WithContext(context.Background())
-		for range nWorkers {
-			g.Go(func() error {
-				for ctx.Err() == nil {
-					i := next.Add(1) - 1
-					if i >= int64(len(targets)) {
-						return nil
-					}
-					err := os.RemoveAll(targets[i])
-					if err != nil {
-						return err
-					}
-				}
-				return nil
-			})
-		}
-		err = g.Wait()
-		if err != nil {
-			return err
-		}
-	}
-
-	for _, dir := range slices.Backward(parents) {
-		err = os.RemoveAll(dir)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
-// expandDeleteDir splits a non-ignored directory tree up to depth levels deep so
-// large subtrees like /usr fan out across delete workers. Parent directories are
-// appended in preorder so removing them in reverse deletes children before parents.
-func expandDeleteDir(dir string, depth int, targets *[]string, parents *[]string) {
-	if depth <= 0 {
-		*targets = append(*targets, dir)
-		return
-	}
-	entries, err := fs.ReadDir(FSys, dir)
+func deleteFilesystemParallel(workers int) error {
+	slots := make(chan struct{}, workers)
+	var g errgroup.Group
+	err := walkDeletablePaths(func(path string, info fs.DirEntry) error {
+		if !info.IsDir() {
+			return os.Remove(path)
+		}
+		slots <- struct{}{}
+		g.Go(func() error {
+			defer func() { <-slots }()
+			parent, err := os.Open(filepath.Dir(path))
+			if err != nil {
+				return err
+			}
+			defer parent.Close()
+			removeTree(int(parent.Fd()), path, slots)
+			return os.RemoveAll(path)
+		})
+		return filepath.SkipDir
+	})
+	return errors.Join(err, g.Wait())
+}
+
+// removeTree is best effort, the caller reports whatever is left over.
+// The caller holds a slot.
+func removeTree(parentFd int, path string, slots chan struct{}) {
+	name := filepath.Base(path)
+	fd, err := unix.Openat(parentFd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		*targets = append(*targets, dir)
+		_ = unix.Unlinkat(parentFd, name, 0)
 		return
 	}
-	*parents = append(*parents, dir)
-	for _, childEntry := range entries {
-		child := filepath.Join(dir, childEntry.Name())
-		if childEntry.IsDir() {
-			expandDeleteDir(child, depth-1, targets, parents)
-		} else {
-			*targets = append(*targets, child)
+	// ReadDir needs the full path where the filesystem does not report entry types
+	dir := os.NewFile(uintptr(fd), path)
+	entries, _ := dir.ReadDir(-1)
+
+	var wg sync.WaitGroup
+	spawned := false
+	run := func(task func()) {
+		select {
+		case slots <- struct{}{}:
+			spawned = true
+			wg.Go(func() {
+				defer func() { <-slots }()
+				task()
+			})
+		default:
+			task()
 		}
 	}
+
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			files = append(files, e.Name())
+			continue
+		}
+		sub := filepath.Join(path, e.Name())
+		run(func() { removeTree(fd, sub, slots) })
+	}
+	for len(files) > deleteBatchSize {
+		batch := files[:deleteBatchSize]
+		files = files[deleteBatchSize:]
+		run(func() { unlinkAll(fd, batch) })
+	}
+	unlinkAll(fd, files)
+
+	if spawned {
+		<-slots
+		wg.Wait()
+		slots <- struct{}{}
+	}
+
+	_ = dir.Close()
+	_ = unix.Unlinkat(parentFd, name, unix.AT_REMOVEDIR)
 }
 
 // isExists returns true if path exists
