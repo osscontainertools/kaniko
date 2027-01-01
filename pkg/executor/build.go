@@ -84,14 +84,14 @@ var (
 var deferredCachePushes errgroup.Group
 
 type snapShotter interface {
-	Init() error
-	TakeSnapshotFS() (string, []string, []string, error)
-	TakeSnapshot([]string, bool) (string, []string, []string, error)
-	TakeSnapshotDeleted([]string, map[string]struct{}) (string, []string, []string, error)
+	Init([]util.IgnoreListEntry) error
+	TakeSnapshotFS([]util.IgnoreListEntry) (string, []string, []string, error)
+	TakeSnapshot([]string, []util.IgnoreListEntry, bool) (string, []string, []string, error)
+	TakeSnapshotDeleted([]string, []util.IgnoreListEntry, map[string]struct{}) (string, []string, []string, error)
 	Unchanged([]string) []string
 	RemovedLater() map[string][]string
 	MetadataRewritten([]string) map[string]snapshot.Rewritten
-	TrackLayer([]string, []string) error
+	TrackLayer([]string, []string, []util.IgnoreListEntry) error
 	Reset()
 	Invalidate()
 	Synced() bool
@@ -853,7 +853,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	origins := map[string]snapshot.LayerOrigin{}
 	if opts.SingleSnapshot && !skipSnapshots && !initSnapshotTaken {
 		t := timing.StartCounted("Initial FS snapshot")
-		err := snapshotter.Init()
+		err := snapshotter.Init(util.IgnoreList())
 		t.End()
 		if err != nil {
 			return false, err
@@ -914,7 +914,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			// Take initial snapshot if command does not expect to return
 			// a list of files.
 			t := timing.StartCounted("Initial FS snapshot")
-			err := snapshotter.Init()
+			err := snapshotter.Init(util.IgnoreList())
 			t.End()
 			if err != nil {
 				return false, err
@@ -1111,7 +1111,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 					return false, fmt.Errorf("extracting fs from image: %w", err)
 				}
 				if config.FF.SnapshotTrackCachedLayers && !opts.SingleSnapshot && !skipSnapshots {
-					err := snapshotter.TrackLayer(extracted, whitedOut)
+					err := snapshotter.TrackLayer(extracted, whitedOut, util.IgnoreList())
 					if err != nil {
 						return false, fmt.Errorf("tracking cached layer: %w", err)
 					}
@@ -1323,11 +1323,11 @@ func takeSnapshot(files []string, shdDelete bool, deleted map[string]struct{}, o
 
 	t := timing.StartCounted("Snapshotting FS")
 	if files == nil || opts.SingleSnapshot {
-		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotFS()
+		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotFS(util.IgnoreList())
 	} else if deleted != nil {
-		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotDeleted(files, deleted)
+		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotDeleted(files, util.IgnoreList(), deleted)
 	} else {
-		snapshot, added, whiteouts, err = snapshotter.TakeSnapshot(files, shdDelete)
+		snapshot, added, whiteouts, err = snapshotter.TakeSnapshot(files, util.IgnoreList(), shdDelete)
 	}
 	if err == nil && t.IsRecording() {
 		t.SetAttributes(
@@ -2666,7 +2666,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			logrus.Info("Creating snapshot of build context")
 			t := timing.StartCounted("Snapshotting context")
 			var added []string
-			tarball, added, _, err = snapshotter.TakeSnapshotFS()
+			tarball, added, _, err = snapshotter.TakeSnapshotFS(util.IgnoreList())
 			if err == nil && t.IsRecording() {
 				t.SetAttributes(attribute.Int("kaniko.snapshot.files_added", len(added)))
 				fi, serr := os.Stat(tarball)

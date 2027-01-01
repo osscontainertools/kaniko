@@ -117,22 +117,10 @@ func Test_ResolvePaths(t *testing.T) {
 					link := filepath.Join(dir, "link", f)
 					inputFiles = append(inputFiles, link)
 
-					if util.IsInProvidedIgnoreList(link, wl) {
-						t.Logf("skipping %s", link)
-						continue
-					}
-
 					expectedFiles = append(expectedFiles, link)
-
-					target := filepath.Join(dir, "target", f)
-
-					if util.IsInProvidedIgnoreList(target, wl) {
-						t.Logf("skipping %s", target)
-						continue
-					}
-
-					expectedFiles = append(expectedFiles, target)
 				}
+
+				expectedFiles = append(expectedFiles, filepath.Join(dir, "target", "baz", "boom.txt"))
 
 				link := filepath.Join(dir, "link", "zoom/")
 

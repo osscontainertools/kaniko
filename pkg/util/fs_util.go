@@ -757,13 +757,9 @@ func IsInProvidedIgnoreList(path string, wl []IgnoreListEntry) bool {
 	return false
 }
 
-func IsInIgnoreList(path string) bool {
-	return IsInProvidedIgnoreList(path, ignorelist)
-}
-
-func CheckCleanedPathAgainstProvidedIgnoreList(path string, _ []IgnoreListEntry) bool {
-	for _, wl := range ignorelist {
-		if hasCleanedFilepathPrefix(path, wl.Path, wl.PrefixMatchOnly) {
+func CheckCleanedPathAgainstProvidedIgnoreList(path string, wl []IgnoreListEntry) bool {
+	for _, w := range wl {
+		if hasCleanedFilepathPrefix(path, w.Path, w.PrefixMatchOnly) {
 			return true
 		}
 	}
@@ -2052,6 +2048,7 @@ type walkFSResult struct {
 func WalkFS(
 	dir string,
 	existingPaths map[string]struct{},
+	wl []IgnoreListEntry,
 	changeFunc func(string) (FileState, bool, error),
 	workers int,
 ) ([]string, map[string]FileState, map[string]struct{}, error) {
@@ -2069,7 +2066,7 @@ func WalkFS(
 	ch := make(chan walkFSResult, 1)
 
 	go func() {
-		filesAdded, hashes, existingPaths, err := gowalkDir(dir, existingPaths, changeFunc, workers)
+		filesAdded, hashes, existingPaths, err := gowalkDir(dir, existingPaths, wl, changeFunc, workers)
 		ch <- walkFSResult{filesAdded, hashes, existingPaths, err}
 	}()
 
@@ -2085,7 +2082,7 @@ func WalkFS(
 	}
 }
 
-func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(string) (FileState, bool, error), workers int) ([]string, map[string]FileState, map[string]struct{}, error) {
+func gowalkDir(dir string, existingPaths map[string]struct{}, wl []IgnoreListEntry, changeFunc func(string) (FileState, bool, error), workers int) ([]string, map[string]FileState, map[string]struct{}, error) {
 	foundPaths := make([]string, 0)
 	hashes := map[string]FileState{}
 	deletedFiles := existingPaths // Make a reference.
@@ -2097,7 +2094,7 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 			return err
 		}
 
-		if IsInIgnoreList(path) {
+		if IsInProvidedIgnoreList(path, wl) {
 			if IsDestDir(path) && info.IsDir() {
 				logrus.Tracef("Skipping paths under '%s', as it is an ignored directory", path)
 				return filepath.SkipDir
