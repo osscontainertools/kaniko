@@ -22,7 +22,6 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
-	"slices"
 	"sync"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -76,6 +75,12 @@ func (f *fakeSnapShotter) TrackLayer(_, _ []string) error {
 }
 
 func (f *fakeSnapShotter) Reset() {}
+
+func (f *fakeSnapShotter) Invalidate() {}
+
+func (f *fakeSnapShotter) Synced() bool {
+	return false
+}
 
 type MockDockerCommand struct {
 	command             string
@@ -214,9 +219,8 @@ func (f *fakeLayerCache) RetrieveLayer(key string) (v1.Image, error) {
 	}
 
 	if len(f.keySequence) > 0 {
-		idx := slices.Index(f.keySequence, key)
-		if idx >= 0 {
-			f.keySequence = slices.Delete(f.keySequence, idx, idx+1)
+		if f.keySequence[0] == key {
+			f.keySequence = f.keySequence[1:]
 			return img, nil
 		}
 		return img, errors.New("could not find layer")

@@ -323,7 +323,7 @@ func TestCheckPushPermissions(t *testing.T) {
 	tests := []struct {
 		description                     string
 		cacheTo                         []string
-		checkPushPermsExpectedCallCount int
+		checkPushPermsExpectedCallCount int64
 		destinations                    []string
 		noPush                          bool
 	}{
@@ -390,9 +390,8 @@ func TestCheckPushPermissions(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := int(checkPushPermsCallCount.Load())
-			if got != test.checkPushPermsExpectedCallCount {
-				t.Errorf("expected check push permissions call count to be %d but it was %d", test.checkPushPermsExpectedCallCount, got)
+			if checkPushPermsCallCount.Load() != test.checkPushPermsExpectedCallCount {
+				t.Errorf("expected check push permissions call count to be %d but it was %d", test.checkPushPermsExpectedCallCount, checkPushPermsCallCount.Load())
 			}
 		})
 	}
@@ -402,7 +401,7 @@ func TestSkipPushPermission(t *testing.T) {
 	tests := []struct {
 		description                     string
 		cacheRepo                       string
-		checkPushPermsExpectedCallCount int
+		checkPushPermsExpectedCallCount int64
 		destinations                    []string
 		noPush                          bool
 		noPushCache                     bool
@@ -427,9 +426,8 @@ func TestSkipPushPermission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := int(checkPushPermsCallCount.Load())
-			if got != test.checkPushPermsExpectedCallCount {
-				t.Errorf("expected check push permissions call count to be %d but it was %d", test.checkPushPermsExpectedCallCount, got)
+			if checkPushPermsCallCount.Load() != test.checkPushPermsExpectedCallCount {
+				t.Errorf("expected check push permissions call count to be %d but it was %d", test.checkPushPermsExpectedCallCount, checkPushPermsCallCount.Load())
 			}
 		})
 	}

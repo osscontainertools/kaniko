@@ -1,0 +1,5 @@
+# mz1838: --reproducible takes SOURCE_DATE_EPOCH from a global ARG default. Breaks on v1.29.4.
+ARG IMAGE_REPO
+ARG SOURCE_DATE_EPOCH=1767225600
+FROM ${IMAGE_REPO}busybox
+RUN touch /new

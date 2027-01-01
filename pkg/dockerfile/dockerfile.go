@@ -422,7 +422,8 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	}
 	allStages := opts.WarmerMode && len(opts.Target) == 0
 	var prefetched map[remoteConfigKey]remoteConfigResult
-	if config.FF.ParallelPull {
+	// without scoped certificates MakeTransport, which lookups call, appends to a pool other lookups read
+	if config.FF.ParallelPull && config.FF.ScopedRegistryCertificates {
 		prefetched = prefetchRemoteConfigs(stages, stageByName, buildTargets, finalStage, allStages, platformArgs, metaArgs, opts)
 	}
 	for i := finalStage; i >= 0; i-- {
@@ -816,5 +817,6 @@ func Squash(a, b config.KanikoStage) config.KanikoStage {
 		Index:                  b.Index,
 		Platform:               a.Platform,
 		Reset:                  a.Reset,
+		BakeTarget:             b.BakeTarget,
 	}
 }

@@ -1,0 +1,10 @@
+# mz523: a stage reusing the filesystem of its base must still delete a file copied from cache, by its base or by itself.
+FROM busybox AS base
+COPY context/foo /seed
+COPY context/foo /victim
+RUN true
+
+FROM base
+COPY context/foo /other
+RUN rm /victim /other
+COPY --from=base /seed /seed-copy

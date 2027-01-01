@@ -25,6 +25,10 @@ func (e *errReadingBody) Error() string {
 	return fmt.Sprintf("failed to read part body: %v", e.err)
 }
 
+func (e *errReadingBody) Unwrap() error {
+	return e.err
+}
+
 type errInvalidRange struct {
 	max int64
 }
@@ -640,6 +644,7 @@ func (g *getter) get(ctx context.Context) (out *GetObjectOutput, err error) {
 			ExpectedBucketOwner:  g.in.ExpectedBucketOwner,
 			RequestPayer:         s3types.RequestPayer(g.in.RequestPayer),
 			VersionId:            g.in.VersionID,
+			IfMatch:              g.in.IfMatch,
 			IfModifiedSince:      g.in.IfModifiedSince,
 			IfUnmodifiedSince:    g.in.IfUnmodifiedSince,
 		}, clientOptions...)
@@ -670,6 +675,7 @@ func (g *getter) get(ctx context.Context) (out *GetObjectOutput, err error) {
 			ExpectedBucketOwner:  g.in.ExpectedBucketOwner,
 			RequestPayer:         s3types.RequestPayer(g.in.RequestPayer),
 			VersionId:            g.in.VersionID,
+			IfMatch:              g.in.IfMatch,
 			IfModifiedSince:      g.in.IfModifiedSince,
 			IfUnmodifiedSince:    g.in.IfUnmodifiedSince,
 		}, clientOptions...)

@@ -110,6 +110,14 @@ var (
 		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
 	}
+	worldWritableAdvice = advice{
+		SourceUnknown:   "restrict permissions with chmod o-w or COPY --chmod",
+		SourceContext:   "use COPY --chmod or fix the permissions in the build context",
+		SourceStage:     "restrict permissions in that stage or use COPY --chmod",
+		SourceImage:     "use COPY --chmod to restrict permissions",
+		SourceRun:       "restrict permissions with chmod o-w, and chown to the runtime user if it needs to write",
+		SourceRemoteAdd: "use ADD --chmod to restrict permissions",
+	}
 )
 
 // anchored rules match from the filesystem root, the others under any directory.
@@ -326,13 +334,19 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 	}
 	rules := append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...)
 	usage := make([]ruleUsage, len(rules))
+	var writable []string
 	for _, file := range files {
-		for i := range rules {
-			r := &rules[i]
-			dir := matchDir(file, r)
-			if dir != "" {
-				fi, err := os.Lstat(file)
-				if err == nil && fi.Mode().IsRegular() {
+		fi, err := os.Lstat(file)
+		if err != nil {
+			logrus.Debugf("Checking %s for hints: %v", file, err)
+			continue
+		}
+		mode := fi.Mode()
+		if mode.IsRegular() {
+			for i := range rules {
+				r := &rules[i]
+				dir := matchDir(file, r)
+				if dir != "" {
 					u := &usage[i]
 					if u.dirs == nil {
 						u.dirs = map[string]bool{}
@@ -342,6 +356,9 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 					u.files++
 				}
 			}
+		}
+		if mode&0o002 != 0 && (mode.IsRegular() || mode.IsDir() && mode&os.ModeSticky == 0) {
+			writable = append(writable, file)
 		}
 		if isSensitiveFile(file, source) {
 			hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
@@ -363,6 +380,19 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 			}
 			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
 		}
+	}
+	if len(writable) > 0 {
+		where := writable[0]
+		for _, path := range writable[1:] {
+			for where != "/" && path != where && !strings.HasPrefix(path, where+"/") {
+				where = filepath.Dir(where)
+			}
+		}
+		subject := where + " is"
+		if len(writable) > 1 {
+			subject = fmt.Sprintf("%d paths under %s are", len(writable), where)
+		}
+		hint.Report(hint.SnapshotWorldWritable, "%s world-writable, %s%s", subject, origin, worldWritableAdvice[source])
 	}
 }
 

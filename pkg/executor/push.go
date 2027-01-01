@@ -50,6 +50,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/sync/errgroup"
 )
 
 type withUserAgent struct {
@@ -133,13 +134,8 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		}
 	}
 
-	type permissionProbe struct {
-		destination string
-		destRef     name.Tag
-		tr          http.RoundTripper
-	}
-	var probes []permissionProbe
 	checked := map[string]bool{}
+	pending := []func() error{}
 	for _, destination := range targets {
 		destRef, err := name.NewTag(destination, name.WeakValidation)
 		if err != nil {
@@ -161,57 +157,48 @@ func CheckPushPermissions(opts *config.KanikoOptions) error {
 		if err != nil {
 			return fmt.Errorf("making transport for registry %q: %w", registryName, err)
 		}
-		probes = append(probes, permissionProbe{
-			destination: destination,
-			destRef:     destRef,
-			tr:          newRetry(rt),
-		})
-		checked[destRef.Context().String()] = true
-	}
-
-	runProbe := func(p permissionProbe) error {
-		switch {
-		case cacheFrom[p.destination]:
-			if !creds.PinPull(&opts.RegistryOptions, p.destRef.Context()) {
-				logrus.Warnf("no credential can pull from cache %s", p.destRef.Context())
+		tr := newRetry(rt)
+		check := func() error {
+			switch {
+			case cacheFrom[destination]:
+				if !creds.PinPull(&opts.RegistryOptions, destRef.Context()) {
+					logrus.Warnf("no credential can pull from cache %s", destRef.Context())
+				}
+			case config.FF.ProbeCredentials && creds.PinPush(&opts.RegistryOptions, destRef.Context()):
+			case cacheTo[destination]:
+				logrus.Warnf("no credential can push to cache %s", destRef.Context())
+			default:
+				err := checkRemotePushPermission(destRef, creds.GetKeychain(&opts.RegistryOptions), tr)
+				if err != nil {
+					return fmt.Errorf("checking push permission for %q: %w", destRef, err)
+				}
 			}
-		case config.FF.ProbeCredentials && creds.PinPush(&opts.RegistryOptions, p.destRef.Context()):
-		case cacheTo[p.destination]:
-			logrus.Warnf("no credential can push to cache %s", p.destRef.Context())
-		default:
-			err := checkRemotePushPermission(p.destRef, creds.GetKeychain(&opts.RegistryOptions), p.tr)
-			if err != nil {
-				return fmt.Errorf("checking push permission for %q: %w", p.destRef, err)
-			}
+			return nil
 		}
-		return nil
-	}
-
-	if config.FF.ParallelPull && len(probes) > 1 {
-		errs := make([]error, len(probes))
-		runBounded(len(probes), func(i int) {
-			errs[i] = runProbe(probes[i])
-		})
-		for _, err := range errs {
+		// without scoped certificates MakeTransport, which probes call again, appends to a pool the checks read
+		if config.FF.ParallelPushCheck && config.FF.ScopedRegistryCertificates {
+			pending = append(pending, check)
+		} else {
+			err = check()
 			if err != nil {
 				return err
 			}
 		}
-		return nil
+		checked[destRef.Context().String()] = true
 	}
-
-	for _, p := range probes {
-		err := runProbe(p)
-		if err != nil {
-			return err
-		}
+	checks := errgroup.Group{}
+	checks.SetLimit(8)
+	for _, check := range pending {
+		checks.Go(check)
 	}
-	return nil
+	return checks.Wait()
 }
 
 type Output struct {
 	Image v1.Image
 	Index v1.ImageIndex
+	// BakeTarget is the position of the image's options in the BuildImages call
+	BakeTarget int
 }
 
 func getDigest(image v1.Image) ([]byte, error) {

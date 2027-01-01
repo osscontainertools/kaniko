@@ -1,0 +1,4 @@
+# mz1838: --reproducible uses SOURCE_DATE_EPOCH and clamps newer file times. Breaks on v1.29.4.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+RUN touch -d '2000-01-01 00:00:00' /old && touch /new
