@@ -377,8 +377,17 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 	}
 	defer executor.WaitCachePushes()
 	tracing.Export(context.Background())
+	batchSize := 1
+	if config.FF.BakeSinglePass && len(targets) > 1 {
+		if sharesBuild(opts, targets, inputs) {
+			batchSize = len(targets)
+		} else {
+			logrus.Info("Targets differ in build context or caching, building them one by one")
+		}
+	}
+	var bakeTargets []*config.KanikoOptions
 	for i, target := range targets {
-		if i > 0 {
+		if i > 0 && len(bakeTargets) == 0 {
 			// Saved stages are keyed by stage index, so without this the next target
 			// can read the previous target's stage instead of building its own.
 			if !opts.Dryrun {
@@ -403,7 +412,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		if inputs != nil {
 			in := inputs[i]
-			if in.stored != "" {
+			if in.stored != "" && len(bakeTargets) == 0 {
 				if err := config.CleanupBuildContext(); err != nil {
 					return fmt.Errorf("cleaning build context before target %q: %w", target.ID, err)
 				}
@@ -420,8 +429,13 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		default:
 			logrus.Infof("Building target %q [stage: %q]", target.ID, target.Stage)
 		}
+		bakeTargets = append(bakeTargets, &topts)
+		if len(bakeTargets) < batchSize {
+			continue
+		}
 		_, endBuild := timing.Scope("Total Build Time")
-		out, err := executor.DoBuild(&topts)
+		outputs := make(chan *executor.Output, len(bakeTargets))
+		err := executor.BuildImages(bakeTargets, outputs)
 		endBuild()
 		if err != nil {
 			return fmt.Errorf("error building image: %w", err)
@@ -433,19 +447,39 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		} else {
 			executor.WaitCachePushes()
 		}
-		// mz992: a dryrun renders the plan and returns no image, there is nothing to push.
-		if !opts.Dryrun {
+		close(outputs)
+		for out := range outputs {
 			pushTimer := timing.Start("Total Push Time")
-			err := executor.DoPush(out, &topts, pushTimer)
+			err := executor.DoPush(out, bakeTargets[out.BakeTarget], pushTimer)
 			pushTimer.End()
 			if err != nil {
 				return fmt.Errorf("error pushing image: %w", err)
 			}
 		}
+		bakeTargets = nil
 	}
 	util.LogRegistryConnections()
 	tracing.Shutdown(nil)
 	return nil
+}
+
+func sharesBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget, inputs []targetInputs) bool {
+	cached := func(t bake.ResolvedTarget) bool {
+		return opts.Cache || len(t.CacheFrom) > 0 || len(t.CacheTo) > 0
+	}
+	for i, t := range targets {
+		if cached(t) != cached(targets[0]) {
+			return false
+		}
+		if inputs != nil {
+			if inputs[i].stored != inputs[0].stored || inputs[i].srcContext != inputs[0].srcContext {
+				return false
+			}
+		} else if t.Context != targets[0].Context || t.ContextSubPath != targets[0].ContextSubPath {
+			return false
+		}
+	}
+	return true
 }
 
 func resolveContext(opts *config.KanikoOptions) error {
@@ -484,7 +518,9 @@ func AddSharedBuildFlags(cmd *cobra.Command, opts *config.KanikoOptions) {
 	cmd.Flags().IntVar(&opts.SnapshotHashWorkers, "snapshot-hash-workers", min(runtime.GOMAXPROCS(0), 8), "Number of goroutines hashing files during a snapshot. Defaults to GOMAXPROCS, at most 8.")
 	cmd.Flags().StringVarP(&opts.CustomPlatform, "custom-platform", "", "", "Specify the build platform if different from the current host")
 	cmd.Flags().IntVar(&opts.ImageFSExtractRetry, "image-fs-extract-retry", 0, "Number of retries for image FS extraction")
-	cmd.Flags().StringVarP(&opts.KanikoDir, "kaniko-dir", "", "", "Path to the kaniko directory, this takes precedence over the KANIKO_DIR environment variable.")
+	if !config.FF.DeprecateKanikoDir {
+		cmd.Flags().StringVarP(&opts.KanikoDir, "kaniko-dir", "", "", "This flag is deprecated. Please use the KANIKO_DIR environment variable.")
+	}
 	cmd.Flags().StringVarP(&opts.TarPath, "tar-path", "", "", "Path to save the image in as a tarball instead of pushing")
 	cmd.Flags().BoolVarP(&opts.SingleSnapshot, "single-snapshot", "", false, "Take a single snapshot at the end of the build.")
 	cmd.Flags().BoolVarP(&opts.Reproducible, "reproducible", "", false, "Strip timestamps out of the image to make it reproducible")
@@ -621,6 +657,10 @@ func checkNoDeprecatedFlags() {
 
 	if opts.SkipUnusedStagesDeprecated {
 		logrus.Warn("Flag --skip-unused-stages is deprecated. This is the new default behaviour. If you want to build multiple independent stages pass them as --target instead")
+	}
+
+	if opts.KanikoDir != "" {
+		logrus.Warn("Flag --kaniko-dir is deprecated. Use the environment variable KANIKO_DIR instead")
 	}
 }
 

@@ -1,3 +1,28 @@
+# v0.6.13 (2026-12-30)
+
+* **Bug Fix**: Cancel ongoing transfers in `UploadDirectory` and `DownloadDirectory` when the failure policy returns an error.
+* **Bug Fix**: Multipart uploads of an `*os.File` now upload the size the file had when `UploadObject` was called. Data appended during the upload is not included, rather than causing the upload to fail at the server.
+* **Bug Fix**: Multipart uploads of an `*os.File`, `*bytes.Reader`, or `*strings.Reader` no longer advance the `Body` position while parts are being uploaded. The position is updated once the upload finishes. Use progress listeners to track an upload.
+* **Bug Fix**: Multipart uploads of an `*os.File`, `*bytes.Reader`, or `*strings.Reader` now read each part while it is being sent. Truncating a file during the upload now fails it with `io.ErrUnexpectedEOF` rather than failing at the server.
+* **Bug Fix**: Reduce `UploadObject` memory use for multipart uploads of an `*os.File`, `*bytes.Reader`, or `*strings.Reader` body by reading parts directly from it instead of copying them into buffers.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.6.12 (2026-12-29)
+
+* **Dependency Update**: Update to smithy-go v1.33.1.
+* **Dependency Update**: Updated to the latest SDK module versions
+
+# v0.6.11 (2026-12-28)
+
+* **Announcement**: BREAKFIX: A download response whose Content-Range range has more than one hyphen, such as "bytes 0-5-10/100", now returns an error. It was previously parsed using only the first two numbers.
+* **Announcement**: BREAKFIX: GetObject now sends IfMatch on its initial HeadObject request. A stale IfMatch value now fails with PreconditionFailed when GetObject is called. Previously it was ignored and the current object was returned.
+* **Announcement**: BREAKFIX: UploadObject no longer replaces UploadObjectInput.Body during multipart uploads. Rewinding the original Body and reusing the input now uploads the full payload again. Previously a reused input could upload an empty object or extra bytes, and code that read the replaced Body after the call no longer sees the read-ahead bytes.
+* **Announcement**: Directory progress listeners registered for one operation no longer receive callbacks for another overlapping operation, and adding a listener for one operation no longer changes the client's registered directory listeners. Code that relied on listeners being shared across operations through per-operation options must register them on the client instead.
+* **Bug Fix**: Return an error instead of panicking when a download response has a malformed Content-Range header.
+* **Bug Fix**: Stop GetObject from keeping a CPU core busy while it waits for buffer capacity during a multipart download.
+* **Dependency Update**: Update to smithy-go v1.33.0.
+* **Dependency Update**: Updated to the latest SDK module versions
+
 # v0.6.10 (2026-12-22)
 
 * **Dependency Update**: Update to smithy-go v1.32.0.

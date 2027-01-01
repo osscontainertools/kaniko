@@ -566,6 +566,10 @@ type downloader struct {
 	writer *internalio.AsyncWriterAt
 
 	directIO bool
+
+	// callerContext, if set, is used for failure reporting and progress listeners
+	// in place of the context of the download, which may be canceled to abort it.
+	callerContext context.Context
 }
 
 func (d *downloader) download(ctx context.Context) (*DownloadObjectOutput, error) {
@@ -727,7 +731,8 @@ func (d *downloader) init() error {
 
 	d.totalBytes = -1
 	d.emitter = &singleObjectProgressEmitter{
-		Listeners: d.options.ObjectProgressListeners,
+		Listeners:     d.options.ObjectProgressListeners,
+		callerContext: d.callerContext,
 	}
 	d.writer = internalio.NewAsyncWriterAt(d.in.WriterAt, internalio.Pools.Pool(int(getWriteSize(d.options.PartSizeBytes))))
 
@@ -956,6 +961,10 @@ func (d *downloader) checkContiguous() error {
 
 func (d *downloader) freshContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	if d.options.FailTimeout <= 0 {
+		if d.callerContext != nil {
+			return d.callerContext, func() {}
+		}
+
 		return ctx, func() {}
 	}
 	return context.WithTimeout(context.Background(), d.options.FailTimeout)
@@ -1004,12 +1013,18 @@ func getReqRange(rng string) (int64, int64, error) {
 
 func getRespRange(rng string) (int64, int64, error) {
 	// rng format "bytes %d-%d/%d"
-	ranges := strings.Split(strings.Split(strings.Split(rng, " ")[1], "/")[0], "-")
-	start, err := strconv.ParseInt(ranges[0], 10, 64)
+	var rangeParts []string
+	if parts := strings.Split(rng, " "); len(parts) >= 2 {
+		rangeParts = strings.Split(strings.Split(parts[1], "/")[0], "-")
+	}
+	if len(rangeParts) != 2 {
+		return -1, -1, fmt.Errorf("invalid content range format %q, should be \"bytes start-end/total\" format", rng)
+	}
+	start, err := strconv.ParseInt(rangeParts[0], 10, 64)
 	if err != nil {
 		return -1, -1, fmt.Errorf("error when parsing response start: %v", err)
 	}
-	end, err := strconv.ParseInt(ranges[1], 10, 64)
+	end, err := strconv.ParseInt(rangeParts[1], 10, 64)
 	if err != nil {
 		return -1, -1, fmt.Errorf("error when parsing response end: %v", err)
 	}
@@ -1027,5 +1042,7 @@ func (d *downloader) setErr(e error) {
 	d.m.Lock()
 	defer d.m.Unlock()
 
-	d.err = e
+	if d.err == nil || (isCancellationError(d.err) && !isCancellationError(e)) {
+		d.err = e
+	}
 }

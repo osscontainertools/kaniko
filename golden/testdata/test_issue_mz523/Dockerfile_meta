@@ -1,0 +1,13 @@
+FROM debian:12.10 AS base
+RUN touch base
+
+FROM base AS meta
+ENV META=1
+
+FROM meta AS side
+RUN touch side
+
+FROM meta AS final
+RUN touch final
+COPY --from=base /base /copied
+COPY --from=side /side /

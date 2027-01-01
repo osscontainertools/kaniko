@@ -76,6 +76,51 @@ const (
 // can be removed once buildkit releases this fix
 // https://github.com/moby/buildkit/issues/6712
 var imageChecks = map[string]func(*testing.T, string){
+	"Dockerfile_test_issue_mz1838": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		img, err := getImage(kanikoImage)
+		if err != nil {
+			t.Fatalf("getImage %s: %v", kanikoImage, err)
+		}
+		cfg, err := img.ConfigFile()
+		if err != nil {
+			t.Fatalf("config of %s: %v", kanikoImage, err)
+		}
+		layers, err := img.Layers()
+		if err != nil {
+			t.Fatalf("layers of %s: %v", kanikoImage, err)
+		}
+		// sync with the SOURCE_DATE_EPOCH build arg in argsMap
+		epoch := time.Unix(1767225600, 0)
+		if got := cfg.Created.Time; !got.Equal(epoch) {
+			t.Errorf("config created: got %v, want %v", got, epoch)
+		}
+		if got := cfg.History[len(cfg.History)-1].Created.Time; !got.Equal(epoch) {
+			t.Errorf("history created: got %v, want %v", got, epoch)
+		}
+		rc, err := layers[len(layers)-1].Uncompressed()
+		if err != nil {
+			t.Fatalf("top layer of %s: %v", kanikoImage, err)
+		}
+		defer rc.Close()
+		mtimes := map[string]time.Time{}
+		tr := tar.NewReader(rc)
+		for {
+			header, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatalf("top layer of %s: %v", kanikoImage, err)
+			}
+			mtimes[strings.TrimPrefix(header.Name, "/")] = header.ModTime
+		}
+		for file, want := range map[string]time.Time{"new": epoch, "old": time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)} {
+			if got := mtimes[file]; !got.Equal(want) {
+				t.Errorf("mtime of /%s: got %v, want %v", file, got, want)
+			}
+		}
+	},
 	"Dockerfile_test_run_secret_hint": func(t *testing.T, kanikoImage string) {
 		t.Helper()
 		img, err := getImage(kanikoImage)
@@ -284,6 +329,12 @@ func runIntegrationTests(m *testing.M) int {
 		fmt.Println("Couldn't generate tar fixtures", err)
 		return 1
 	}
+	defer removeCredentialFixtures(config)
+	err = generateCredentialFixtures(config)
+	if err != nil {
+		fmt.Println("Couldn't generate credential fixtures", err)
+		return 1
+	}
 
 	allDockerfiles, err = FindDockerFiles(dockerfilesPath, config.dockerfilesPattern)
 	if err != nil {
@@ -324,7 +375,8 @@ func buildRequiredImages() error {
 	}
 
 	fmt.Println("Building images")
-	cmd := exec.Command("docker", "buildx", "bake", "--allow=fs.read=..", "-f", "docker-bake.hcl")
+	// Parallel provenance lookups for the base image policy fail with "commit failed: blob exists".
+	cmd := exec.Command("docker", "buildx", "bake", "--allow=fs.read=..", "--policy=disabled=true", "-f", "docker-bake.hcl")
 	cmd.Env = append(os.Environ(), "IMAGE_REPO="+config.imageRepo, "COVER="+cover)
 	out, err := RunCommandWithoutTest(cmd)
 	if err != nil {
@@ -1220,7 +1272,7 @@ func TestBuildSkipFallback(t *testing.T) {
 	}
 }
 
-// TestKanikoDir tests that a build that sets --kaniko-dir produces the same output as the equivalent docker build.
+// TestKanikoDir tests that a build that sets KANIKO_DIR produces the same output as the equivalent docker build.
 func TestKanikoDir(t *testing.T) {
 	t.Parallel()
 	contextDir, err := filepath.Abs(dockerfilesPath)
@@ -1249,13 +1301,12 @@ func TestKanikoDir(t *testing.T) {
 	dockerRunFlags = addAuthFlags(dockerRunFlags)
 	dockerRunFlags = addCoverageFlags(dockerRunFlags)
 	dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
-	dockerRunFlags = append(dockerRunFlags, ExecutorImage,
+	dockerRunFlags = append(dockerRunFlags, "-e", "KANIKO_DIR=/not-kaniko", ExecutorImage,
 		"-f", "/workspace/Dockerfile_registry_mirror",
 		"-d", kanikoImage,
 		"-c", "/workspace")
 
 	kanikoCmd := exec.Command("docker", dockerRunFlags...)
-	kanikoCmd.Env = append(kanikoCmd.Env, "KANIKO_DIR=/not-kaniko")
 
 	out, err = RunCommandWithoutTest(kanikoCmd)
 	if err != nil {

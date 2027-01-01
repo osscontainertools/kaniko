@@ -43,8 +43,10 @@ var bakefileDirs = map[string]string{
 
 var bakeEnvs = map[string][]string{
 	// volumes only reach the ignore list without FF_KANIKO_SNAPSHOT_VOLUMES
-	"test_bake_volume":  {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
-	"test_issue_mz1679": {tracing.EndpointEnv + "=file:///dev/stdout"},
+	"test_bake_volume": {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	// buildx gets the same environment, so both must resolve the same variables
+	"test_bake_variables": {"RELEASE_MAJOR=2.0"},
+	"test_issue_mz1679":   {tracing.EndpointEnv + "=file:///dev/stdout"},
 }
 
 var bakeExpectErr = map[string]int{
@@ -148,6 +150,7 @@ func TestBake(t *testing.T) {
 
 			dockerCmd := exec.Command("docker", dockerFlags...)
 			dockerCmd.Dir = ctxDir
+			dockerCmd.Env = append(os.Environ(), bakeEnvs[name]...)
 			if out, err := RunCommandWithoutTest(dockerCmd); err != nil {
 				t.Fatalf("%v: %v\n%s", dockerCmd.Args, err, string(out))
 			}

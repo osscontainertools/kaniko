@@ -18,6 +18,7 @@ package snapshot
 
 import (
 	"archive/tar"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -107,6 +109,14 @@ var (
 		SourceImage:     "leave it out of the copy and use RUN --mount=type=secret",
 		SourceRun:       "use RUN --mount=type=secret or remove it in the same RUN",
 		SourceRemoteAdd: "fetch a narrower source or unpack only what you need",
+	}
+	worldWritableAdvice = advice{
+		SourceUnknown:   "restrict permissions with chmod o-w or COPY --chmod",
+		SourceContext:   "use COPY --chmod or fix the permissions in the build context",
+		SourceStage:     "restrict permissions in that stage or use COPY --chmod",
+		SourceImage:     "use COPY --chmod to restrict permissions",
+		SourceRun:       "restrict permissions with chmod o-w, and chown to the runtime user if it needs to write",
+		SourceRemoteAdd: "use ADD --chmod to restrict permissions",
 	}
 )
 
@@ -235,6 +245,72 @@ var sensitivePaths = []string{
 	"/.ssh/id_ecdsa",
 	"/.cargo/credentials.toml",
 	"/.gem/credentials",
+	"/.vault-token",
+}
+
+var sensitiveTokenPaths = []string{
+	"/.npmrc",
+	"/.yarnrc.yml",
+	"/.docker/config.json",
+	"/.kube/config",
+	"/.m2/settings.xml",
+	"/.composer/auth.json",
+	"/.config/gh/hosts.yml",
+}
+
+const maxSensitiveFileBytes = 1 << 20
+
+var base64Run = regexp.MustCompile(`[A-Za-z0-9+/]{32,}`)
+
+func isSensitiveFile(file string, source HintSource) bool {
+	hasSuffix := func(p string) bool { return strings.HasSuffix(file, p) }
+	always := false
+	switch {
+	case slices.ContainsFunc(sensitivePaths, hasSuffix):
+		always = true
+	case slices.ContainsFunc(sensitiveTokenPaths, hasSuffix):
+	case source == SourceContext && strings.HasPrefix(filepath.Base(file), ".env"):
+	default:
+		return false
+	}
+	fi, err := os.Lstat(file)
+	if err != nil {
+		logrus.Debugf("Checking %s for hints: %v", file, err)
+		return false
+	}
+	if !fi.Mode().IsRegular() || fi.Size() == 0 {
+		return false
+	}
+	if always {
+		return true
+	}
+	if fi.Size() > maxSensitiveFileBytes {
+		return false
+	}
+	f, err := util.FSys.Open(file)
+	if err != nil {
+		logrus.Debugf("Reading %s for hints: %v", file, err)
+		return false
+	}
+	data, err := io.ReadAll(f)
+	closeErr := f.Close()
+	if closeErr != nil {
+		logrus.Debugf("Closing %s for hints: %v", file, closeErr)
+	}
+	if err != nil {
+		logrus.Debugf("Reading %s for hints: %v", file, err)
+		return false
+	}
+	if hint.ContainsToken(string(data)) {
+		return true
+	}
+	for _, run := range base64Run.FindAllString(string(data), -1) {
+		decoded, err := base64.RawStdEncoding.DecodeString(run)
+		if err == nil && hint.ContainsToken(string(decoded)) {
+			return true
+		}
+	}
+	return false
 }
 
 type ruleUsage struct {
@@ -258,13 +334,19 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 	}
 	rules := append(slices.Clip(pathRules), cacheEnvRules(env, workdir)...)
 	usage := make([]ruleUsage, len(rules))
+	var writable []string
 	for _, file := range files {
-		for i := range rules {
-			r := &rules[i]
-			dir := matchDir(file, r)
-			if dir != "" {
-				fi, err := os.Lstat(file)
-				if err == nil && fi.Mode().IsRegular() {
+		fi, err := os.Lstat(file)
+		if err != nil {
+			logrus.Debugf("Checking %s for hints: %v", file, err)
+			continue
+		}
+		mode := fi.Mode()
+		if mode.IsRegular() {
+			for i := range rules {
+				r := &rules[i]
+				dir := matchDir(file, r)
+				if dir != "" {
 					u := &usage[i]
 					if u.dirs == nil {
 						u.dirs = map[string]bool{}
@@ -275,15 +357,11 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 				}
 			}
 		}
-		for _, p := range sensitivePaths {
-			if strings.HasSuffix(file, p) {
-				fi, err := os.Lstat(file)
-				if err != nil {
-					logrus.Debugf("Checking %s for hints: %v", file, err)
-				} else if fi.Mode().IsRegular() && fi.Size() > 0 {
-					hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
-				}
-			}
+		if mode&0o002 != 0 && (mode.IsRegular() || mode.IsDir() && mode&os.ModeSticky == 0) {
+			writable = append(writable, file)
+		}
+		if isSensitiveFile(file, source) {
+			hint.Report(hint.SnapshotSensitiveFile, "%s, %s%s", file, origin, sensitiveAdvice[source])
 		}
 	}
 	for i, u := range usage {
@@ -302,6 +380,19 @@ func ReportHints(files []string, source HintSource, from string, env []string, w
 			}
 			hint.Report(r.rule, "%s in %d files under %s, %s%s", units.HumanSize(float64(u.bytes)), u.files, where, origin, r.advice[source])
 		}
+	}
+	if len(writable) > 0 {
+		where := writable[0]
+		for _, path := range writable[1:] {
+			for where != "/" && path != where && !strings.HasPrefix(path, where+"/") {
+				where = filepath.Dir(where)
+			}
+		}
+		subject := where + " is"
+		if len(writable) > 1 {
+			subject = fmt.Sprintf("%d paths under %s are", len(writable), where)
+		}
+		hint.Report(hint.SnapshotWorldWritable, "%s world-writable, %s%s", subject, origin, worldWritableAdvice[source])
 	}
 }
 

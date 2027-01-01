@@ -17,10 +17,18 @@ allow if {
   input.image.ref == "docker.io/docker/buildkit-syft-scanner:stable-1"
 }
 
-# Require base images from Docker Hub, pinned by digest
+# Require base images from Docker Hub, pinned by digest, with SLSA provenance
 allow if {
   input.image
   input.image.host == "docker.io"
+  input.image.isCanonical
+  input.image.provenance.predicateType
+}
+
+# The official busybox image only ships an SBOM attestation
+allow if {
+  input.image
+  input.image.fullRepo == "docker.io/library/busybox"
   input.image.isCanonical
 }
 
@@ -67,6 +75,14 @@ deny_msg contains msg if {
   input.http
   input.http.checksum == ""
   msg := sprintf("download %s must include a checksum (--checksum=sha256:...)", [input.http.url])
+}
+
+deny_msg contains msg if {
+  not allow
+  input.image
+  input.image.ref != "scratch"
+  not input.image.provenance.predicateType
+  msg := sprintf("image %s must have a provenance attestation", [input.image.ref])
 }
 
 decision := {"allow": allow, "deny_msg": deny_msg}
