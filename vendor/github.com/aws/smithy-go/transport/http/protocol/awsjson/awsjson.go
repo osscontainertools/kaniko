@@ -41,6 +41,7 @@ func new(version string, service *smithy.ServiceSchema, opts ...func(*ProtocolOp
 	_, qc := smithy.SchemaTrait[*traits.AWSQueryCompatible](service.Schema)
 	return &Protocol{
 		version:         version,
+		contentType:     "application/x-amz-json-" + version,
 		queryCompatible: qc,
 		serviceName:     service.Schema.ID().Name,
 		bufs:            internalsync.NewBufferPool(),
@@ -56,6 +57,7 @@ func new(version string, service *smithy.ServiceSchema, opts ...func(*ProtocolOp
 // Protocol implements aws.protocols#awsJson1_0 and aws.protocols#awsJson1_1.
 type Protocol struct {
 	version         string
+	contentType     string
 	queryCompatible bool
 	serviceName     string
 
@@ -90,17 +92,15 @@ func (p *Protocol) SerializeRequest(
 		return nil
 	}
 
-	req.Header.Set("Content-Type", "application/x-amz-json-"+p.version)
+	req.Header.Set("Content-Type", p.contentType)
 	if p.queryCompatible {
 		req.Header.Set("X-Amzn-Query-Mode", "true")
 	}
 
 	if schema.Input == nil {
-		sreq, err := req.SetStream(strings.NewReader("{}"))
-		if err != nil {
+		if err := req.SetStreamNoClone(strings.NewReader("{}")); err != nil {
 			return fmt.Errorf("set stream: %w", err)
 		}
-		*req = *sreq
 		return nil
 	}
 
@@ -111,12 +111,10 @@ func (p *Protocol) SerializeRequest(
 		return &smithy.SerializationError{Err: err}
 	}
 
-	sreq, err := req.SetStream(bytes.NewReader(ss.Bytes()))
-	if err != nil {
+	if err := req.SetStreamNoClone(bytes.NewReader(ss.Bytes())); err != nil {
 		return fmt.Errorf("set stream: %w", err)
 	}
 
-	*req = *sreq
 	return nil
 }
 
