@@ -51,6 +51,7 @@ func startGitServer(dir string) (*gitServer, error) {
 		{"--git-dir", repo, "--work-tree", "..", "add", "."},
 		{"--git-dir", repo, "--work-tree", "..", "commit", "-q", "-m", "integration"},
 		{"--git-dir", repo, "--work-tree", "..", "commit", "-q", "-m", "tip", "--allow-empty"},
+		{"--git-dir", repo, "tag", "v1", "main~"},
 		{"--git-dir", repo, "rev-parse", "main~"},
 	} {
 		cmd := exec.Command(gitPath, args...)

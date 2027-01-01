@@ -1002,7 +1002,7 @@ func TestExpectError(t *testing.T) {
 	}
 }
 
-func testGitBuildcontextHelper(t *testing.T, dockerRef, kanikoRef, imageName string) {
+func testGitBuildcontextHelper(t *testing.T, dockerRef, kanikoRef, imageName string, kanikoExtraFlags ...string) {
 	dockerfile := fmt.Sprintf("%s/%s/Dockerfile_test_run_2", integrationPath, dockerfilesPath)
 
 	// Build with docker
@@ -1030,6 +1030,7 @@ func testGitBuildcontextHelper(t *testing.T, dockerRef, kanikoRef, imageName str
 		"-f", dockerfile,
 		"-d", kanikoImage,
 		"-c", gitContexts.kanikoContext("public", kanikoRef))
+	dockerRunFlags = append(dockerRunFlags, kanikoExtraFlags...)
 
 	kanikoCmd := exec.Command("docker", dockerRunFlags...)
 
@@ -1067,6 +1068,21 @@ func TestGitBuildcontextExplicitCommit(t *testing.T) {
 	t.Parallel()
 	ref := "#" + gitContexts.commit
 	testGitBuildcontextHelper(t, ref, ref, "Dockerfile_test_git_commit")
+}
+
+func TestGitBuildcontextPlainBranch(t *testing.T) {
+	t.Parallel()
+	testGitBuildcontextHelper(t, "#main", "#main", "Dockerfile_test_git_plain_branch")
+}
+
+func TestGitBuildcontextTag(t *testing.T) {
+	t.Parallel()
+	testGitBuildcontextHelper(t, "#refs/tags/v1", "#refs/tags/v1", "Dockerfile_test_git_tag")
+}
+
+func TestGitBuildcontextBranchFlag(t *testing.T) {
+	t.Parallel()
+	testGitBuildcontextHelper(t, "#main", "", "Dockerfile_test_git_branch_flag", "--git=branch=main")
 }
 
 func TestGitBuildcontextSubPath(t *testing.T) {
@@ -2226,6 +2242,7 @@ func TestWarmerTwice(t *testing.T) {
 			// mz364: run as host user so cache files can be removed
 			dockerRunFlags = append(dockerRunFlags, "-u", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()))
 			dockerRunFlags = addAuthFlags(dockerRunFlags)
+			dockerRunFlags = addCoverageFlags(dockerRunFlags)
 			for _, envVariable := range WarmerEnv {
 				dockerRunFlags = append(dockerRunFlags, "-e", envVariable)
 			}
