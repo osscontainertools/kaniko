@@ -194,6 +194,7 @@ func scanLayersPass(layers []v1.Layer, pending map[string][]string, requests map
 	whiteouts := make(map[string]struct{})
 	opaqueDirs := make(map[string]struct{})
 	shadowedPrefixes := make(map[string]struct{})
+	implicitDirs := make(map[string]struct{})
 
 	for i := len(layers) - 1; i >= 0 && len(pending) > 0; i-- {
 		prefixes := collectPrefixes(pending)
@@ -254,6 +255,12 @@ func scanLayersPass(layers []v1.Layer, pending map[string][]string, requests map
 					layerNonSymlinkPrefixes[name] = struct{}{}
 				}
 			}
+			for cur := path.Dir(name); cur != "."; cur = path.Dir(cur) {
+				_, wantedParent := pending[cur]
+				if wantedParent {
+					implicitDirs[cur] = struct{}{}
+				}
+			}
 			return nil
 		})
 		if err != nil {
@@ -295,25 +302,33 @@ func scanLayersPass(layers []v1.Layer, pending map[string][]string, requests map
 
 		for name, keys := range pending {
 			if isMaskedByUpperLayer(name, whiteouts, opaqueDirs) {
-				for _, key := range keys {
-					results[key] = fileEntry{exists: false}
-				}
+				resolveUnmatched(name, keys, implicitDirs, requests, results)
 				delete(pending, name)
 			}
 		}
 	}
 
 	for name, keys := range pending {
-		entry := fileEntry{exists: false}
-		if name == "." {
-			entry = fileEntry{exists: true, mode: os.ModeDir | 0o755}
-		}
-		for _, key := range keys {
-			results[key] = entry
-		}
+		resolveUnmatched(name, keys, implicitDirs, requests, results)
 	}
 
 	return nextPending, nil
+}
+
+func resolveUnmatched(name string, keys []string, implicitDirs map[string]struct{}, requests map[string]bool, results map[string]fileEntry) {
+	_, implicit := implicitDirs[name]
+	isDir := name == "." || implicit
+	for _, key := range keys {
+		if !isDir {
+			results[key] = fileEntry{exists: false}
+			continue
+		}
+		entry := fileEntry{exists: true, mode: os.ModeDir | 0o755}
+		if requests[key] {
+			entry.err = fmt.Errorf("%s is not a regular file", key)
+		}
+		results[key] = entry
+	}
 }
 
 func resolveLayerHardlinks(layer v1.Layer, hardlinks map[string]string, pending map[string][]string, requests map[string]bool, entries map[string]fileEntry) error {

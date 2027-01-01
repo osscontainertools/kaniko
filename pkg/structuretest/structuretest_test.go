@@ -537,3 +537,53 @@ func TestVolumePathInspectedFromImageLayers(t *testing.T) {
 		t.Fatalf("expected volume layer checks to pass, got: %v", err)
 	}
 }
+
+func TestImplicitDirectoriesInImageLayers(t *testing.T) {
+	baseLayer := makeLayer(t, []tarItem{
+		{name: "custom", typeflag: tar.TypeDir, mode: 0o750, uid: 1000, gid: 2000},
+		{name: "removed/old.txt", typeflag: tar.TypeReg, mode: 0o644, body: "old"},
+		{name: "recreated", typeflag: tar.TypeDir, mode: 0o700, uid: 500, gid: 500},
+		{name: "recreated/old.txt", typeflag: tar.TypeReg, mode: 0o644, body: "old"},
+	})
+	topLayer := makeLayer(t, []tarItem{
+		{name: "implicit/nested/file.txt", typeflag: tar.TypeReg, mode: 0o644, body: "hello"},
+		{name: "custom/child.txt", typeflag: tar.TypeReg, mode: 0o644, body: "child"},
+		{name: ".wh.removed", typeflag: tar.TypeReg},
+		{name: ".wh.recreated", typeflag: tar.TypeReg},
+		{name: "recreated/new.txt", typeflag: tar.TypeReg, mode: 0o644, body: "new"},
+	})
+	img := buildTestImage(t, v1.Config{}, baseLayer, topLayer)
+
+	passJSON := `{
+		"schemaVersion": "2.0.0",
+		"fileExistenceTests": [
+			{"name": "implicit parent exists", "path": "/implicit", "shouldExist": true, "permissions": "drwxr-xr-x", "uid": 0, "gid": 0},
+			{"name": "implicit nested dir exists", "path": "/implicit/nested", "shouldExist": true, "permissions": "drwxr-xr-x"},
+			{"name": "explicit base dir metadata preserved", "path": "/custom", "shouldExist": true, "permissions": "drwxr-x---", "uid": 1000, "gid": 2000},
+			{"name": "whited out implicit dir absent", "path": "/removed", "shouldExist": false},
+			{"name": "recreated implicit dir uses default metadata", "path": "/recreated", "shouldExist": true, "permissions": "drwxr-xr-x", "uid": 0, "gid": 0}
+		]
+	}`
+	cfg, err := Parse(strings.NewReader(passJSON))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	err = Run(cfg, img, t.TempDir(), false)
+	if err != nil {
+		t.Fatalf("expected implicit directory checks to pass, got: %v", err)
+	}
+
+	contentErrJSON := `{
+		"fileContentTests": [
+			{"name": "implicit dir not regular file", "path": "/implicit", "expectedContents": ["anything"]}
+		]
+	}`
+	contentCfg, err := Parse(strings.NewReader(contentErrJSON))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	err = Run(contentCfg, img, t.TempDir(), false)
+	if err == nil || !strings.Contains(err.Error(), "is not a regular file") {
+		t.Fatalf("expected non-regular file error, got: %v", err)
+	}
+}
