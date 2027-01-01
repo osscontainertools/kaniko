@@ -30,6 +30,9 @@ type KanikoStage struct {
 	BaseEnv                []string
 	Push                   bool
 	Final                  bool
+	Test                   bool
+	TestOnly               bool
+	UnpackedByTest         bool
 	BaseImageStoredLocally bool
 	SaveStage              bool
 	MetaArgs               []instructions.ArgCommand

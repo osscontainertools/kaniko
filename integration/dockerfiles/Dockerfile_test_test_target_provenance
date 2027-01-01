@@ -1,0 +1,10 @@
+FROM alpine@sha256:5ce5f501c457015c4b91f91a15ac69157d9b06f1a75cf9107bf2b62e0843983a AS app
+RUN echo provenance > /provenance
+
+FROM busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d AS test-tools
+RUN echo helper > /helper
+
+FROM app AS test
+COPY --from=test-tools /helper /helper
+COPY --from=busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d /etc/passwd /bb_passwd
+RUN test -f /provenance && test -f /helper && test -f /bb_passwd

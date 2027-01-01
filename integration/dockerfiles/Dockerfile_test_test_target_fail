@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}alpine AS app
+RUN echo app > /app
+
+FROM app AS test
+RUN echo "TEST_TARGET_FAILING" && exit 1

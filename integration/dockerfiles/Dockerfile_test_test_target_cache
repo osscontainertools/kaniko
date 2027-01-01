@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}alpine AS app
+RUN echo "cached-app" > /app.txt
+
+FROM app AS test
+RUN grep -qx "cached-app" /app.txt && echo "TEST_TARGET_CACHE_RAN" && touch /discarded

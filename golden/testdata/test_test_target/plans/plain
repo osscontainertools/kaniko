@@ -1,0 +1,31 @@
+FROM base.example.com/alpine:latest AS builder
+  FETCH base.example.com/alpine:latest
+  UNPACK base.example.com/alpine:latest
+  SKIP SNAPSHOTS
+RUN echo built > /artifact
+SAVE FILES [/artifact] /kaniko/deps/0
+CLEAN
+
+FROM base.example.com/alpine:latest AS app
+  FETCH base.example.com/alpine:latest
+  UNPACK base.example.com/alpine:latest
+COPY --from=builder /artifact /artifact
+RUN echo app > /app
+CLEAN
+
+FROM base.example.com/tools:latest AS test-tools
+  STREAM base.example.com/tools:latest
+  SKIP SNAPSHOTS
+RUN echo check > /check
+SAVE FILES [/check] /kaniko/deps/2
+CLEAN
+
+FROM app AS test
+  UNPACK app
+  SKIP SNAPSHOTS
+COPY --from=test-tools /check /check
+RUN /check /app
+PUSH [registry.example.com/app:latest]
+  UPLOAD sha256:958f4196fcbf9ef8afbef9884c934323f80e4592a12ca4919324881cc832f708
+  UPLOAD COPY --from=builder /artifact /artifact
+  UPLOAD RUN echo app > /app

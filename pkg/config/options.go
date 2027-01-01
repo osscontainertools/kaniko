@@ -79,6 +79,7 @@ type KanikoOptions struct {
 	TarPathDeprecated            string
 	KanikoDir                    string
 	Target                       []string
+	TestTarget                   string
 	CacheRepo                    string
 	CacheFrom                    []string
 	CacheTo                      []string
@@ -237,6 +238,7 @@ type WarmerOptions struct {
 	DockerfilePath string
 	BuildArgs      multiArg
 	Target         []string
+	TestTarget     string
 	Dryrun         bool
 	RequireDigest  bool
 	AddCache       bool

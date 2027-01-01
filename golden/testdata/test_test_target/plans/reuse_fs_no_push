@@ -1,0 +1,8 @@
+FROM base.example.com/alpine:latest AS app
+  STREAM base.example.com/alpine:latest
+  SKIP SNAPSHOTS
+RUN echo app > /app
+
+FROM app AS test
+  SKIP SNAPSHOTS
+RUN test -f /app

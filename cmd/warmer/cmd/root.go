@@ -164,6 +164,7 @@ func WarmTargets(opts *config.WarmerOptions, targets []bake.ResolvedTarget) erro
 		topts.BuildArgs = t.BuildArgs()
 		if config.FF.WarmerExecutorParity && t.Stage != "" {
 			topts.Target = []string{t.Stage}
+			topts.TestTarget = t.TestTarget
 		}
 		remote := strings.Contains(t.Context, "://")
 		switch {
@@ -189,6 +190,7 @@ func AddWarmerFlags(cmd *cobra.Command, opts *config.WarmerOptions) {
 	AddSharedWarmerFlags(cmd, opts)
 	cmd.Flags().VarP(&opts.BuildArgs, "build-arg", "", "This flag should be used in conjunction with the dockerfile flag for scenarios where dynamic replacement of the base image is required.")
 	cmd.Flags().StringSliceVarP(&opts.Target, "target", "", []string{}, "Target stage name(s) to warm. When specified, only base images needed to build these stages and their dependencies are cached.")
+	cmd.Flags().StringVar(&opts.TestTarget, "test-target", "", "Test-only stage (FROM <target> AS <test-target>) whose base and copy images should also be warmed.")
 }
 
 func AddSharedWarmerFlags(cmd *cobra.Command, opts *config.WarmerOptions) {

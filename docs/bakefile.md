@@ -28,6 +28,8 @@ target "tools" {
 
 `target` inside the block is the Dockerfile stage to build. Without it, the stage named after the block is built. With [`FF_KANIKO_BAKE_DEFAULT_LAST_STAGE`](feature-flags.md#flag-ff_kaniko_bake_default_last_stage) set to `true`, the last stage is built instead.
 
+`test_target` is a test-only Dockerfile stage written as `FROM <target> AS <test-target>` to run against the built target before pushing, like [`--test-target`](cli.md#flag---test-target). Requires `target` to be set. If the test stage fails, the build fails and the image is not pushed.
+
 `destination` is a list of references to push the image to. These are the same values [`--destination`](cli.md#flag---destination) takes.
 
 `cache_from` and `cache_to` are lists of layer caches the target reads from and pushes to. They take the same values as [`--cache-from`](cli.md#flag---cache-from) and [`--cache-to`](cli.md#flag---cache-to), which `bake` does not accept as flags. A target without either uses `--cache-repo`, or `<destination>/cache` with `--cache`.
@@ -168,7 +170,7 @@ executor bake /workspace/kaniko-bake.hcl \
   --context /workspace
 ```
 
-`context`, `context_sub_path` and `dockerfile` can also be overridden with `--set`. Relative paths resolve the same way as in the bakefile:
+`context`, `context_sub_path`, `dockerfile` and `test_target` can also be overridden with `--set`. Relative paths resolve the same way as in the bakefile:
 
 ```shell
 executor bake /workspace/kaniko-bake.hcl \
@@ -242,4 +244,4 @@ warmer bake /workspace/kaniko-bake.hcl app --cache-dir=/cache
 executor bake /workspace/kaniko-bake.hcl app --cache-dir=/cache
 ```
 
-`warmer bake` warms the base images of every stage in each target's dockerfile into `--cache-dir`. It reads `context`, `dockerfile` and `build_arg`, and ignores `target`, `destination`, `cache_from` and `cache_to`. A target with a remote `context` needs a `dockerfile` that is a local path or URL. `--var`, `--set` and `--print` work as in `executor bake`.
+`warmer bake` warms the base images of every stage in each target's dockerfile into `--cache-dir`. It reads `context`, `dockerfile` and `build_arg`, and ignores `target`, `test_target`, `destination`, `cache_from` and `cache_to` unless `FF_KANIKO_WARMER_EXECUTOR_PARITY=true` is set, in which case `target` and `test_target` select the stages to warm. A target with a remote `context` needs a `dockerfile` that is a local path or URL. `--var`, `--set` and `--print` work as in `executor bake`.

@@ -62,6 +62,12 @@ func ValidateBakeBuild(opts *config.KanikoOptions, targets []bake.ResolvedTarget
 		if !opts.NoPush && len(t.Destination) == 0 {
 			return fmt.Errorf("target %q has no destination, set one in the bakefile or use --no-push", t.ID)
 		}
+		if t.TestTarget != "" && t.Stage == "" {
+			return fmt.Errorf("target %q sets test_target %q without target, set target in the bakefile", t.ID, t.TestTarget)
+		}
+		if t.TestTarget != "" && strings.EqualFold(t.Stage, t.TestTarget) {
+			return fmt.Errorf("target %q sets test_target %q equal to target", t.ID, t.TestTarget)
+		}
 	}
 	if len(targets) > 1 {
 		for _, f := range []struct{ name, value string }{

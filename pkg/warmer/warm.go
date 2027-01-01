@@ -83,6 +83,8 @@ func WarmCache(opts *config.WarmerOptions) error {
 			dockerfileImages, addSources, err = DockerfileImages(opts)
 		case len(opts.Target) > 0:
 			err = fmt.Errorf("--target requires FF_KANIKO_WARMER_EXECUTOR_PARITY=true")
+		case opts.TestTarget != "":
+			err = fmt.Errorf("--test-target requires FF_KANIKO_WARMER_EXECUTOR_PARITY=true")
 		default:
 			var baseNames []string
 			baseNames, err = ParseDockerfile(opts)
@@ -399,6 +401,7 @@ func DockerfileImages(opts *config.WarmerOptions) ([]WarmImage, []addcache.Sourc
 		BuildArgs:       opts.BuildArgs,
 		RequireDigest:   opts.RequireDigest,
 		Target:          opts.Target,
+		TestTarget:      opts.TestTarget,
 		WarmerMode:      true,
 	}
 	kanikoStages, externalImages, err := dockerfile.MakeKanikoStages(kanikoOpts, stages, metaArgs)

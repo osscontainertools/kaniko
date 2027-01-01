@@ -1,0 +1,10 @@
+FROM base.example.com/alpine:latest AS app
+  STREAM base.example.com/alpine:latest
+RUN echo app > /app
+
+FROM app AS test
+  SKIP SNAPSHOTS
+RUN test -f /app
+PUSH [base.example.com/app:latest]
+  MOUNT sha256:958f4196fcbf9ef8afbef9884c934323f80e4592a12ca4919324881cc832f708 FROM base.example.com/alpine
+  UPLOAD RUN echo app > /app

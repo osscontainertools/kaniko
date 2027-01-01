@@ -1,0 +1,18 @@
+{
+  "target": {
+    "app": {
+      "target": "app",
+      "test_target": "app-test",
+      "destination": [
+        "registry.example.com/app:latest"
+      ]
+    },
+    "worker": {
+      "target": "worker",
+      "test_target": "worker-test",
+      "destination": [
+        "registry.example.com/worker:latest"
+      ]
+    }
+  }
+}

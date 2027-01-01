@@ -61,7 +61,7 @@ func provenanceStatement(image v1.Image, opts *config.KanikoOptions, stages []co
 	type platformImage struct{ image, platform string }
 	images := map[platformImage]string{}
 	for _, s := range stages {
-		if !s.BaseImageStoredLocally && s.BaseName != constants.NoBaseImage {
+		if !s.TestOnly && !s.BaseImageStoredLocally && s.BaseName != constants.NoBaseImage {
 			images[platformImage{s.BaseName, s.Platform}] = s.BaseImageDigest
 		}
 	}
