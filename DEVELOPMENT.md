@@ -38,6 +38,7 @@ pkg/
   commands/       # Dockerfile command implementations (COPY, RUN, ADD, …)
   executor/       # core build logic (build.go is the heart of the build loop)
   snapshot/       # filesystem snapshotting
+  filesystem/     # path resolution
   dockerfile/     # Dockerfile parsing
   buildcontext/   # build context sources (local, GCS, S3, git, …)
   image/          # image pulling and pushing

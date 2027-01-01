@@ -1,6 +1,7 @@
 FROM alpine:3.11 AS base-dev
   FETCH alpine:3.11
   UNPACK alpine:3.11
+  SKIP SNAPSHOTS
 RUN echo dev > /hi
 SAVE FILES [/hi] /kaniko/deps/0
 CLEAN
@@ -8,6 +9,7 @@ CLEAN
 FROM alpine:3.11 AS base-prod
   FETCH alpine:3.11
   UNPACK alpine:3.11
+  SKIP SNAPSHOTS
 RUN echo prod > /hi
 SAVE FILES [/hi] /kaniko/deps/1
 CLEAN
@@ -15,6 +17,7 @@ CLEAN
 FROM alpine:3.11
   FETCH alpine:3.11
   UNPACK alpine:3.11
+  SKIP SNAPSHOTS
 COPY --from=base-dev /hi /finalhidev
 COPY --from=base-prod /hi /finalhiprod
 RUN cat /finalhidev

@@ -12,6 +12,8 @@ FF_KANIKO_ADD_FOLLOW_SYMLINK=true
 FF_KANIKO_ADD_RESOLVE_ONCE=true
 FF_KANIKO_ALIGN_HISTORY=true
 FF_KANIKO_ARG_LITERAL_NAME=true
+FF_KANIKO_BAKE_DEFAULT_LAST_STAGE=true
+FF_KANIKO_BAKE_RESET_VOLUMES=true
 FF_KANIKO_CACHE_ADD_SOURCES=true
 FF_KANIKO_CACHE_COPY_FROM=true
 FF_KANIKO_CACHE_IMAGE_INDEX=true
@@ -28,6 +30,7 @@ FF_KANIKO_DOCKERFILE_UNSET=true
 FF_KANIKO_ENV_OVERRIDE_ARG=true
 FF_KANIKO_EXTRACT_FIFOS=true
 FF_KANIKO_FAST_SECUREJOIN=true
+FF_KANIKO_FIXED_UMASK=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_LEX_ONCE=true
 FF_KANIKO_FROM_PLATFORM=true
@@ -39,16 +42,20 @@ FF_KANIKO_IGNORE_CACHE_DIR=true
 FF_KANIKO_INHERIT_COMPRESSION=true
 FF_KANIKO_ISOLATE_CACHE_PUSH=true
 FF_KANIKO_LITERAL_PATH_PREFIX=true
+FF_KANIKO_LOCAL_CONTEXT_SUB_PATH=true
 FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
 FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_NEW_RUN_DELETES=true
+FF_KANIKO_PARALLEL_CACHE_LOOKUP=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
+FF_KANIKO_PARALLEL_PUSH_CHECK=true
 FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
 FF_KANIKO_REPRODUCIBLE_SKIP_BASE_REWRITE=true
+FF_KANIKO_REPRODUCIBLE_STREAM=true
 FF_KANIKO_RESUME_BLOB_DOWNLOADS=true
 FF_KANIKO_REUSE_SNAPSHOT_LAYER=true
 FF_KANIKO_RUN_CROSS_STAGE_BIND_MOUNT=true
@@ -59,11 +66,14 @@ FF_KANIKO_RUN_MOUNT_TMPFS=true
 FF_KANIKO_RUN_NETWORK_NONE=true
 FF_KANIKO_SHALLOW_SUBMODULES=true
 FF_KANIKO_SHARED_LAYER_CACHE=true
+FF_KANIKO_SKIP_CACHED_SOURCES=true
 FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=true
+FF_KANIKO_SKIP_UNREAD_SNAPSHOTS=true
 FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
+FF_KANIKO_SOURCE_DATE_EPOCH=true
 FF_KANIKO_STAT_HASH_CACHE=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_TAR_IMPLICIT_DIR_MODE=true
@@ -85,6 +95,7 @@ FF_KANIKO_COPY_AS_ROOT=true
 FF_KANIKO_COPY_CHMOD_ON_IMPLICIT_DIRS=true
 FF_KANIKO_COPY_LINK=true
 FF_KANIKO_SNAPSHOT_VOLUMES=true
+FF_KANIKO_STRIP_LAYER_ANNOTATIONS=true
 FF_KANIKO_USER_DEFAULT_ROOT_GROUP=true
 ```
 
@@ -135,6 +146,36 @@ An `ARG` whose name contains a variable, ie. `ARG ${NAME}=value`, expands the va
 Set this flag to `true` to keep the `ARG` name as written.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_BAKE_DEFAULT_LAST_STAGE`
+
+A bakefile target without `target` builds the stage named after the block, and fails if there is none.
+Set this flag to `true` to build the last stage instead.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_BAKE_ENV_VARS`
+
+`kaniko bake` and `warmer bake` set bakefile variables from `--var` only.
+Set this flag to `true` to also take a variable's value from the environment variable of the same name.
+`--var` wins over the environment.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_BAKE_RESET_VOLUMES`
+
+With several bakefile targets, files in a `VOLUME` of one target can remain on disk for the next one.
+Set this flag to `true` to delete them between targets.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_BAKE_SINGLE_PASS`
+
+`kaniko bake` builds its targets one after the other and pushes each image before building the next.
+Set this flag to `true` to build all targets in one pass and push the images once all of them are built.
+This applies when all targets share one build context and either all or none use the layer cache.
+A target that uses an image an earlier target of the same run pushes gets what the registry held before that push.
+Defaults to `false`.
 
 ## Flag `FF_KANIKO_CACHE_ADD_SOURCES`
 
@@ -305,6 +346,12 @@ Every stage waits for its cache layers to finish uploading before the next stage
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_DEPRECATE_KANIKO_DIR`
+
+The `--kaniko-dir` flag is deprecated in favour of the `KANIKO_DIR` environment variable. Set this flag to `true` to remove `--kaniko-dir`, a build that passes it then fails.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES`
 
 Before `v1.25.0` a command that changed no files, `WORKDIR /` for example, was cached as an entry without a layer. kaniko no longer writes such entries, but on a hit it still accepts one and logs `No files were changed, appending empty layer to config`. Set this flag to `true` to reject them.
@@ -350,6 +397,14 @@ Becomes default in `v1.30.0`.
 Extracting layers with many files is slow.
 Set this flag to `true` to check a faster way of extracting them against the current one. A mismatch fails the build.
 Running both makes extraction slower for now. It gets faster once the check is dropped.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_FIXED_UMASK`
+
+What `RUN` creates, and the parent directories `COPY` creates, take their mode from the umask of the process that started kaniko, so the same Dockerfile can produce different permissions depending on how kaniko was launched.
+Set this flag to `true` to build under a fixed umask of `022`, whatever umask kaniko was started with.
+This also applies to the files kaniko writes for you, such as `--tar-path`, `--digest-file` and `--oci-layout-path`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -460,6 +515,13 @@ Set this flag to `true` to match these paths literally, in `.dockerignore`, `VOL
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_LOCAL_CONTEXT_SUB_PATH`
+
+`--context-sub-path` is ignored when `--context` is a local directory, so `COPY` and `ADD` sources are resolved against the context root instead of the sub path.
+Set this flag to `true` to apply `--context-sub-path` to a local directory context as well.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR`
 
 `ADD` takes any local compressed file for a tar archive, so a gzip file whose content is not a tar fails with `unpacking local tar: unexpected EOF`.
@@ -511,6 +573,20 @@ Becomes default in `v1.30.0`.
 
 After each `RUN`, kaniko hashes the files of the whole filesystem one at a time, which is slow for large images.
 Set this flag to `true` to hash them in parallel. [`--snapshot-hash-workers`](cli.md#flag---snapshot-hash-workers) sets how many at once.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PARALLEL_CACHE_LOOKUP`
+
+kaniko looks up cached layers one at a time.
+Set this flag to `true` to look them up in parallel.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PARALLEL_PUSH_CHECK`
+
+Before building, kaniko checks its permissions on each destination and cache repository one at a time.
+Set this flag to `true` to check them in parallel.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -605,6 +681,14 @@ Will be deprecated in `v1.30.0`.
 
 `--reproducible` reads the whole base image a second time and holds each base layer in memory, which is slow and can run out of memory on large bases.
 Set this flag to `true` to only process the layers kaniko added. The built image is the same.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_REPRODUCIBLE_STREAM`
+
+`--reproducible` holds every layer in memory while it rewrites the timestamps, so a build with large layers can run out of memory.
+Set this flag to `true` to rewrite the layers through files under `/kaniko/layers` instead. The image is the same.
+Only takes effect together with `FF_KANIKO_ALIGN_HISTORY`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -735,6 +819,13 @@ Set this flag to `true` to store such a layer under `/kaniko/layers` the first t
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_SKIP_CACHED_SOURCES`
+
+A `COPY --from` that is served from the cache still downloads and extracts the image or stage it copies from, even though the files are never used. The same goes for a cached `RUN` with a bind mount from another image or stage.
+Set this flag to `true` to skip the download when every step that reads the files is cached.
+Requires `--cache-copy-layers`. Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_SKIP_CACHED_STAGES`
 
 When a multi-stage build uses `COPY --from=<stage>`, the downstream cache key depends on the copied files. So the entire source stage has to be built and unpacked, only to then realize that we had a cache hit and can throw away the upstream stage. We recently introduced `FF_KANIKO_INFER_CROSS_STAGE_CACHE_KEY`, `FF_KANIKO_CACHE_LOOKAHEAD` and `FF_KANIKO_ROLLING_CACHE_KEY`, with that we can know a-priori whether we will have a cache hit or not. `FF_KANIKO_SKIP_CACHED_STAGES` is the logical conclusion then, it simply runs another elision pass over the now updated list of stages and drops all stages that are no longer required to be built. Where a key cannot be inferred the stage is built as before. A fully cached build collapses into a single stage with nothing to unpack.
@@ -742,10 +833,18 @@ Set this flag to `true` to run the second elision pass.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
+## Flag `FF_KANIKO_SKIP_INTERSTAGE_CLEANUP`
+
+Kaniko cleans the filesystem between stages and unpacks the base image of the next stage.
+Set this flag to `true` to instead keep the filesystem of a stage for a stage built `FROM` it, which speeds up such multi-stage builds.
+It has no effect if `FF_KANIKO_IMAGE_STAGES` is disabled.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_SKIP_RELABEL_RECOMPRESS`
 
 When a cached layer is reused in an image of a different media-type vendor, kaniko not only relabels the layer but re-gzips it too. if the compression is unchanged, the re-encoded blob is byte-identical to the original.
-Set this flag to `true` to skip the unecessary re-compression and serve the relabeled already-compressed blob.
+Set this flag to `true` to skip the unnecessary re-compression and serve the relabeled already-compressed blob.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
@@ -753,6 +852,13 @@ Will be deprecated in `v1.30.0`.
 
 With `--compressed-caching`, kaniko keeps every compressed layer in memory until the build ends, even layers nothing reads again. A build with `--no-push` and without `--tar-path` or `--oci-layout-path` holds all of them.
 Set this flag to `true` to keep only layers that are pushed, written out or used by a later stage.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_SKIP_UNREAD_SNAPSHOTS`
+
+Kaniko creates layers for every stage, even for stages whose layers are never used, such as a stage that only provides files to `COPY --from`, or the final stage of a `--no-push` build that writes no output.
+Set this flag to `true` to skip creating these layers.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -796,6 +902,16 @@ Set this flag to `true` to keep these files.
 Defaults to `false`.
 Currently no plans to activate.
 
+## Flag `FF_KANIKO_SOURCE_DATE_EPOCH`
+
+`--reproducible` sets all timestamps to zero.
+Set this flag to `true` to date your image with `SOURCE_DATE_EPOCH` instead, for example the time of your last commit: `--build-arg SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)`.
+The image is then marked as created at that time, and newer files are dated back to it.
+You can also set it as an environment variable, or give a default with `ARG SOURCE_DATE_EPOCH=...` before the first `FROM`.
+To use the value in a `RUN` instruction, declare `ARG SOURCE_DATE_EPOCH` in that stage.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_STAGE_SKIP_MOUNTS`
 
 Saving a stage root for a later `COPY --from` or cross-stage `RUN --mount=type=bind` walks live container mounts such as `/proc` and `/sys`, which can fail the build when reading virtual or transient kernel files.
@@ -817,6 +933,14 @@ Becomes default in `v1.30.0`.
 Set this flag to `true` to apply the whiteouts and to fail the extraction on such an entry.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_STRIP_LAYER_ANNOTATIONS`
+
+The image you build keeps the annotations of your base image's layers.
+Set this flag to `true` to remove them.
+Annotations that are needed to pull or decrypt a layer are kept.
+Defaults to `false`.
+Currently no plans to activate.
 
 ## Flag `FF_KANIKO_TAR_IMPLICIT_DIR_MODE`
 

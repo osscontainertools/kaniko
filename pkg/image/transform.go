@@ -19,6 +19,7 @@ package image
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -63,6 +64,10 @@ func ReplaceBase(img, base v1.Image, outMediaType types.MediaType) (v1.Image, er
 	if err != nil {
 		return nil, err
 	}
+	baseMan, err := base.Manifest()
+	if err != nil {
+		return nil, err
+	}
 
 	// img must have at least as many layers as base; otherwise base can't be a prefix of img.
 	assert.Assert("image.replacebase.base-layer-fit", len(baseLayers) <= len(imgLayers),
@@ -99,6 +104,9 @@ func ReplaceBase(img, base v1.Image, outMediaType types.MediaType) (v1.Image, er
 					return img, nil
 				}
 				a.Layer = baseLayers[li]
+				// A rewrapped layer carries no descriptor, so these come from the manifest.
+				a.Annotations = baseMan.Layers[li].Annotations
+				a.URLs = baseMan.Layers[li].URLs
 			} else {
 				a.Layer = imgLayers[li]
 			}
@@ -312,6 +320,46 @@ func (n *noAnnotationsImage) Digest() (v1.Hash, error) {
 	return partial.Digest(n)
 }
 
+// Appending a layer copies the descriptor it carries, so a rewritten manifest alone is not enough.
+func WithoutLayerAnnotations(img v1.Image) (v1.Image, error) {
+	man, err := img.Manifest()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := img.ConfigFile()
+	if err != nil {
+		return nil, err
+	}
+	layers, err := img.Layers()
+	if err != nil {
+		return nil, err
+	}
+	addendums := make([]mutate.Addendum, len(layers))
+	for i, l := range layers {
+		desc := man.Layers[i].DeepCopy()
+		maps.DeleteFunc(desc.Annotations, func(k, _ string) bool {
+			return !strings.HasPrefix(k, "containerd.io/snapshot/") &&
+				!strings.HasPrefix(k, "org.opencontainers.image.enc.") &&
+				k != "io.containers.estargz.uncompressed-size"
+		})
+		addendums[i] = mutate.Addendum{Layer: withLayerMediaType(l, desc.MediaType), Annotations: desc.Annotations, URLs: desc.URLs}
+	}
+	empties := mutate.ConfigMediaType(mutate.MediaType(empty.Image, man.MediaType), man.Config.MediaType)
+	rebuilt, err := mutate.Append(empties, addendums...)
+	if err != nil {
+		return nil, err
+	}
+	return mutate.ConfigFile(rebuilt, cfg)
+}
+
+func withLayerMediaType(l v1.Layer, mt types.MediaType) v1.Layer {
+	ml, ok := l.(*remote.MountableLayer)
+	if ok {
+		return &remote.MountableLayer{Layer: &mediaTypeLayer{Layer: ml.Layer, mediaType: mt}, Reference: ml.Reference}
+	}
+	return &mediaTypeLayer{Layer: l, mediaType: mt}
+}
+
 // ggcr drops diff IDs, history and config changes when the config descriptor is not labelled as an image config.
 func WithImageConfigType(img v1.Image) (v1.Image, error) {
 	man, err := img.Manifest()
@@ -389,11 +437,7 @@ func (i *layerRelabeledImage) relabel(l v1.Layer) (v1.Layer, error) {
 	if err != nil {
 		return nil, err
 	}
-	ml, ok := l.(*remote.MountableLayer)
-	if ok {
-		return &remote.MountableLayer{Layer: &mediaTypeLayer{Layer: ml.Layer, mediaType: relabeled}, Reference: ml.Reference}, nil
-	}
-	return &mediaTypeLayer{Layer: l, mediaType: relabeled}, nil
+	return withLayerMediaType(l, relabeled), nil
 }
 
 func (i *layerRelabeledImage) Layers() ([]v1.Layer, error) {

@@ -11,6 +11,7 @@ variable "TAG" {
 }
 
 target "app" {
+  target      = "app"
   destination = ["${IMAGE}:${TAG}"]
   build_arg   = { VERSION = TAG }
 }

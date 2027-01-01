@@ -390,10 +390,15 @@ func GetActiveUserGroup(configUser string, chownStr string, replacementEnvs []st
 
 	if configUser != "" {
 		configOwner, err := GetUserGroup(configUser, replacementEnvs)
-		if err != nil {
+		_, statErr := os.Stat("/etc/passwd")
+		_, numErr := strconv.Atoi(configUser)
+		switch {
+		case err == nil:
+			owner = *configOwner
+		// without a passwd file a name cannot resolve and the current user stays the owner
+		case !os.IsNotExist(statErr) || strings.Contains(configUser, ":") || !errors.Is(numErr, strconv.ErrSyntax):
 			return nil, fmt.Errorf("identifying uid and gid for user %s: %w", configUser, err)
 		}
-		owner = *configOwner
 	}
 
 	if chownStr != "" {
@@ -515,6 +520,10 @@ func getGID(groupStr string) (uint32, error) {
 func getGIDFromName(groupStr string) (uint32, error) {
 	group, err := user.LookupGroup(groupStr)
 	if err != nil {
+		// root is gid 0 even when there is no /etc/group to name it, such as on scratch
+		if groupStr == "root" && errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
 		// unknown group error could relate to a non existing group
 		_, ok := errors.AsType[user.UnknownGroupError](err)
 		if ok {

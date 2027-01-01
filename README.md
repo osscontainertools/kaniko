@@ -62,6 +62,7 @@ expect - see [Known Issues](#known-issues).
       - [Caching Layers](#caching-layers)
       - [Caching Base Images](#caching-base-images)
     - [Pushing to Different Registries](#pushing-to-different-registries)
+    - [Custom Root Certificates](#custom-root-certificates)
     - [Subcommands](#subcommands)
       - [Subcommand `login`](#subcommand-login)
       - [Subcommand `push`](#subcommand-push)
@@ -111,6 +112,14 @@ We thank L3montree for their generous support and commitment to open-source sust
 **[Siemens](https://opensource.siemens.com)**
 
 We thank Siemens for their generous support, and especially the team behind [opensource.siemens.com](https://opensource.siemens.com).
+
+### In kind
+
+- **[Docker](https://www.docker.com)**: Docker-Sponsored Open Source programme
+- **[CodeRabbit](https://www.coderabbit.ai)**: code reviews
+- **[Firn](https://firnlayers.com)**: build and cache insights (run by kaniko maintainers)
+- **[GitLab](https://about.gitlab.com)**: CI minutes through GitLab for Open Source
+- **[Anthropic](https://www.anthropic.com)**: Claude subscription and security scanning
 
 ### Individuals
 <table>
@@ -600,6 +609,10 @@ for how to use with kubernetes clusters and persistent cache volumes.
 For registry-specific setup instructions (Docker Hub, GCR, ECR, ACR, JFrog,
 registry mirrors and maps) see **[docs/registries.md](docs/registries.md)**.
 
+### Custom Root Certificates
+
+You can add or replace trusted root CAs for each new kaniko run using volume mounts (`/kaniko/ssl/certs/`) or `SSL_CERT_DIR`/`SSL_CERT_FILE` without rebuilding the kaniko image. To add a CA for one registry, use `--registry-certificate`. See [Custom root certificates](docs/certificates.md).
+
 ### Subcommands
 
 In addition to the default build-and-push flow, the `executor` binary exposes a small set of subcommands.
@@ -626,10 +639,12 @@ The artifact must contain exactly one image. Multi-image tarballs and indexes ar
 
 ```hcl
 target "app" {
+  target      = "app"
   destination = ["registry.example.com/app:latest"]
 }
 
 target "tools" {
+  target      = "tools"
   destination = ["registry.example.com/tools:latest"]
 }
 ```

@@ -2015,6 +2015,11 @@ func createParentDirectory(path string, owner *Owner, dirPerm ...os.FileMode) er
 	return nil
 }
 
+func ResetVolumes() error {
+	volumes = []string{}
+	return InitIgnoreList()
+}
+
 // InitIgnoreList will initialize the ignore list using:
 // - defaultIgnoreList
 // - mounted paths via DetectFilesystemIgnoreList()

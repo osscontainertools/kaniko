@@ -1,9 +1,11 @@
 FROM scratch AS src
+  SKIP SNAPSHOTS
 RUN echo source
 SAVE FILES [/env/f] /kaniko/deps/0
 CLEAN
 
 FROM scratch
+  SKIP SNAPSHOTS
 ARG FOO=arg
 ENV FOO=env
 COPY --from=src /$FOO/f /f

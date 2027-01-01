@@ -424,7 +424,7 @@ func DockerfileImages(opts *config.WarmerOptions) ([]WarmImage, []addcache.Sourc
 
 	var addSources []addcache.Source
 	if config.FF.CacheAddSources && config.FF.AddChecksum && opts.AddCache {
-		_, _, _, sources, err := executor.CalculateDependencies(kanikoStages, kanikoOpts, util.FileContext{})
+		_, _, _, sources, err := executor.CalculateDependencies(kanikoStages, kanikoOpts, util.FileContext{}, nil)
 		if err != nil {
 			return nil, nil, fmt.Errorf("resolving ADD sources: %w", err)
 		}

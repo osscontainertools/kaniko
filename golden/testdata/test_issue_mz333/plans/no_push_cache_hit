@@ -1,0 +1,11 @@
+FROM busybox AS base
+  STREAM busybox
+  SKIP SNAPSHOTS
+RUN touch blubb
+  CACHE HIT: 81b7170b0f89295152391f3442796c8f1b7b39128446f8d091b3585636efb7e8
+SAVE FILES [blubb] /kaniko/deps/0
+CLEAN
+
+FROM scratch AS final
+  SKIP SNAPSHOTS
+COPY --from=base blubb .

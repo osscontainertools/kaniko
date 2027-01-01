@@ -7,6 +7,7 @@ SAVE STAGE /kaniko/stages/0
 
 FROM common AS first
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 RUN touch /first
   CACHE MISS: 23244ba7d9d1a0f4973c5fbb4116b7e52206de0db62fb6c4ac20ce439d38d0ea
 SAVE FILES [/first] /kaniko/deps/1
@@ -14,6 +15,7 @@ CLEAN
 
 FROM common AS second
   UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
 RUN touch /second
   CACHE MISS: c9f15910450f4350a6ce63eb85650fc388c9fdd7fa06165e898f09e14cbf430e
 SAVE FILES [/second] /kaniko/deps/2
@@ -28,6 +30,7 @@ SAVE STAGE /kaniko/stages/3
 
 FROM meta AS third
   UNPACK /kaniko/stages/3
+  SKIP SNAPSHOTS
 RUN touch /third
   CACHE MISS: 6142999372d60181cbe00480847235f789d8fc689f65c90e5f3db30f8d3a1771
 SAVE FILES [/third] /kaniko/deps/4
@@ -35,6 +38,7 @@ CLEAN
 
 FROM meta AS fourth
   UNPACK /kaniko/stages/3
+  SKIP SNAPSHOTS
 RUN touch /fourth
   CACHE MISS: ce523f0b3400c5c6c18fab7d4dd3dd1c044ea20d3e780f07642478521425e9be
 SAVE FILES [/fourth] /kaniko/deps/5
@@ -43,6 +47,7 @@ CLEAN
 FROM busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
   FETCH busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
   UNPACK busybox@sha256:fd8d9aa63ba2f0982b5304e1ee8d3b90a210bc1ffb5314d980eb6962f1a9715d
+  SKIP SNAPSHOTS
 COPY --from=first /first /first
   CACHE REDIRECT MISS: d2d29e7153a16760fb73573ba93903ca970c433292220cfa8bd4706c759ae97c
 COPY --from=second /second /second

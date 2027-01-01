@@ -1,0 +1,10 @@
+FROM busybox AS base
+  STREAM busybox
+RUN touch blubb
+  CACHE MISS: 81b7170b0f89295152391f3442796c8f1b7b39128446f8d091b3585636efb7e8
+  UPLOAD example.com/cache:81b7170b0f89295152391f3442796c8f1b7b39128446f8d091b3585636efb7e8
+SAVE FILES [blubb] /kaniko/deps/0
+CLEAN
+
+FROM scratch AS final
+COPY --from=base blubb .
