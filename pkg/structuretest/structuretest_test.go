@@ -166,6 +166,11 @@ func TestParseValidation(t *testing.T) {
 			wantErr: "invalid regex",
 		},
 		{
+			name:    "missing shouldExist rejected",
+			input:   `{"fileExistenceTests": [{"name": "x", "path": "/a"}]}`,
+			wantErr: "shouldExist must be set",
+		},
+		{
 			name:    "invalid isExecutableBy",
 			input:   `{"fileExistenceTests": [{"name": "x", "path": "/a", "shouldExist": true, "isExecutableBy": "world"}]}`,
 			wantErr: "invalid isExecutableBy",

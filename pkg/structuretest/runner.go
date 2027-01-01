@@ -200,13 +200,14 @@ func evalFileExistenceTest(t FileExistenceTest, entry fileEntry) []string {
 	if entry.err != nil {
 		return []string{fmt.Sprintf("fileExistenceTest %q (%s): %v", t.Name, t.Path, entry.err)}
 	}
+	shouldExist := *t.ShouldExist
 	if !entry.exists {
-		if t.ShouldExist {
+		if shouldExist {
 			return []string{fmt.Sprintf("fileExistenceTest %q (%s): file does not exist", t.Name, t.Path)}
 		}
 		return nil
 	}
-	if !t.ShouldExist {
+	if !shouldExist {
 		return []string{fmt.Sprintf("fileExistenceTest %q (%s): file should not exist", t.Name, t.Path)}
 	}
 

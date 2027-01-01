@@ -85,7 +85,7 @@ func (u *UnboundEnvVar) UnmarshalJSON(data []byte) error {
 type FileExistenceTest struct {
 	Name           string `json:"name"`
 	Path           string `json:"path"`
-	ShouldExist    bool   `json:"shouldExist"`
+	ShouldExist    *bool  `json:"shouldExist"`
 	Permissions    string `json:"permissions"`
 	UID            *int   `json:"uid"`
 	GID            *int   `json:"gid"`
@@ -210,6 +210,9 @@ func (f *FileExistenceTest) validate(idx int) error {
 	}
 	if f.Path == "" {
 		return fmt.Errorf("fileExistenceTests[%d] (%s): path must not be empty", idx, f.Name)
+	}
+	if f.ShouldExist == nil {
+		return fmt.Errorf("fileExistenceTests[%d] (%s): shouldExist must be set", idx, f.Name)
 	}
 	switch f.IsExecutableBy {
 	case "", "owner", "group", "other", "any":
