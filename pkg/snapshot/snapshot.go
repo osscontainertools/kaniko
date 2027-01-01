@@ -43,14 +43,13 @@ var snapshotPathPrefix = ""
 type Snapshotter struct {
 	l           *LayeredMap
 	directory   string
-	ignorelist  []util.IgnoreListEntry
 	synced      bool
 	hashWorkers int
 }
 
 // NewSnapshotter creates a new snapshotter rooted at d
 func NewSnapshotter(l *LayeredMap, d string, hashWorkers int) *Snapshotter {
-	return &Snapshotter{l: l, directory: d, ignorelist: util.IgnoreList(), hashWorkers: hashWorkers}
+	return &Snapshotter{l: l, directory: d, hashWorkers: hashWorkers}
 }
 
 func (s *Snapshotter) Reset() {
@@ -67,7 +66,7 @@ func (s *Snapshotter) Synced() bool {
 }
 
 // TrackLayer records a layer that was extracted onto the filesystem without a snapshot.
-func (s *Snapshotter) TrackLayer(added, whitedOut []string) error {
+func (s *Snapshotter) TrackLayer(added, whitedOut []string, ignorelist []util.IgnoreListEntry) error {
 	s.l.Snapshot("")
 	removed, err := s.replacedByNonDirectories(added)
 	if err != nil {
@@ -88,7 +87,7 @@ func (s *Snapshotter) TrackLayer(added, whitedOut []string) error {
 		// Init picks up the added files
 		return nil
 	}
-	files, err := filesystem.ResolvePaths(added, s.ignorelist)
+	files, err := filesystem.ResolvePaths(added, ignorelist)
 	if err != nil {
 		return err
 	}
@@ -123,11 +122,11 @@ func (s *Snapshotter) replacedByNonDirectories(files []string) (map[string]struc
 }
 
 // Init initializes a new snapshotter
-func (s *Snapshotter) Init() error {
+func (s *Snapshotter) Init(ignorelist []util.IgnoreListEntry) error {
 	assert.Assert("snapshot.init.layeredmap-set", s.l != nil, "Snapshotter.Init: layered map must be set")
 	assert.Assert("snapshot.init.directory-set", s.directory != "", "Snapshotter.Init: directory must be non-empty")
 	logrus.Info("Initializing snapshotter ...")
-	_, deleted, err := s.scanFullFilesystem("")
+	_, deleted, err := s.scanFullFilesystem("", ignorelist)
 	if err != nil {
 		return err
 	}
@@ -138,12 +137,12 @@ func (s *Snapshotter) Init() error {
 
 // TakeSnapshot takes a snapshot of the specified files, avoiding directories in the ignorelist, and creates
 // a tarball of the changed files. Returns the tarball path and the number of files snapshotted.
-func (s *Snapshotter) TakeSnapshot(files []string, shdCheckDelete bool) (string, []string, []string, error) {
-	return s.takeSnapshot(files, shdCheckDelete, nil)
+func (s *Snapshotter) TakeSnapshot(files []string, ignorelist []util.IgnoreListEntry, shdCheckDelete bool) (string, []string, []string, error) {
+	return s.takeSnapshot(files, ignorelist, shdCheckDelete, nil)
 }
 
 // TakeSnapshotDeleted is TakeSnapshot with the files deleted since the last snapshot already known.
-func (s *Snapshotter) TakeSnapshotDeleted(files []string, deleted map[string]struct{}) (string, []string, []string, error) {
+func (s *Snapshotter) TakeSnapshotDeleted(files []string, ignorelist []util.IgnoreListEntry, deleted map[string]struct{}) (string, []string, []string, error) {
 	for path := range deleted {
 		_, statErr := os.Lstat(path)
 		gone := errors.Is(statErr, fs.ErrNotExist)
@@ -157,10 +156,10 @@ func (s *Snapshotter) TakeSnapshotDeleted(files []string, deleted map[string]str
 		}
 		assert.Assert("snapshot.takesnapshot.deleted-gone", gone, "Snapshotter.TakeSnapshotDeleted: deleted %s no longer exists (lstat: %v)", path, statErr)
 	}
-	return s.takeSnapshot(files, true, deleted)
+	return s.takeSnapshot(files, ignorelist, true, deleted)
 }
 
-func (s *Snapshotter) takeSnapshot(files []string, shdCheckDelete bool, deletedFiles map[string]struct{}) (string, []string, []string, error) {
+func (s *Snapshotter) takeSnapshot(files []string, ignorelist []util.IgnoreListEntry, shdCheckDelete bool, deletedFiles map[string]struct{}) (string, []string, []string, error) {
 	assert.Assert("snapshot.takesnapshot.layeredmap-set", s.l != nil, "Snapshotter.TakeSnapshot: layered map must be set")
 	assert.Assert("snapshot.takesnapshot.directory-set", s.directory != "", "Snapshotter.TakeSnapshot: directory must be non-empty")
 	err := os.MkdirAll(config.KanikoLayersDir, 0o755)
@@ -175,7 +174,7 @@ func (s *Snapshotter) takeSnapshot(files []string, shdCheckDelete bool, deletedF
 
 	s.l.Snapshot(f.Name())
 
-	filesToAdd, err := filesystem.ResolvePaths(files, s.ignorelist)
+	filesToAdd, err := filesystem.ResolvePaths(files, ignorelist)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -207,7 +206,7 @@ func (s *Snapshotter) takeSnapshot(files []string, shdCheckDelete bool, deletedF
 	var filesToWhiteout []string
 	if shdCheckDelete && deletedFiles == nil {
 		assert.Assert("snapshot.takesnapshot.synced", s.synced, "Snapshotter.TakeSnapshot: layered map must be synced with the filesystem before detecting deletes")
-		_, _, deletedFiles, err = util.WalkFS(s.directory, s.l.GetCurrentPaths(), func(_ string) (util.FileState, bool, error) {
+		_, _, deletedFiles, err = util.WalkFS(s.directory, s.l.GetCurrentPaths(), ignorelist, func(_ string) (util.FileState, bool, error) {
 			return util.FileState{}, true, nil
 		}, 0)
 		if err != nil {
@@ -249,7 +248,7 @@ func (s *Snapshotter) MetadataRewritten(files []string) map[string]Rewritten {
 
 // TakeSnapshotFS takes a snapshot of the filesystem, avoiding directories in the ignorelist, and creates
 // a tarball of the changed files. Returns the tarball path and the files added and whited out.
-func (s *Snapshotter) TakeSnapshotFS() (string, []string, []string, error) {
+func (s *Snapshotter) TakeSnapshotFS(ignorelist []util.IgnoreListEntry) (string, []string, []string, error) {
 	assert.Assert("snapshot.takesnapshotfs.layeredmap-set", s.l != nil, "Snapshotter.TakeSnapshotFS: layered map must be set")
 	assert.Assert("snapshot.takesnapshotfs.directory-set", s.directory != "", "Snapshotter.TakeSnapshotFS: directory must be non-empty")
 	err := os.MkdirAll(config.KanikoLayersDir, 0o755)
@@ -265,7 +264,7 @@ func (s *Snapshotter) TakeSnapshotFS() (string, []string, []string, error) {
 	t := util.NewTar(f)
 	defer t.Close()
 
-	filesToAdd, filesToWhiteOut, err := s.scanFullFilesystem(f.Name())
+	filesToAdd, filesToWhiteOut, err := s.scanFullFilesystem(f.Name(), ignorelist)
 	if err != nil {
 		return "", nil, nil, err
 	}
@@ -284,7 +283,7 @@ func (s *Snapshotter) getSnashotPathPrefix() string {
 	return snapshotPathPrefix
 }
 
-func (s *Snapshotter) scanFullFilesystem(tar string) ([]string, []string, error) {
+func (s *Snapshotter) scanFullFilesystem(tar string, ignorelist []util.IgnoreListEntry) ([]string, []string, error) {
 	logrus.Info("Taking snapshot of full filesystem...")
 
 	// Some of the operations that follow (e.g. hashing) depend on the file system being synced,
@@ -322,7 +321,7 @@ func (s *Snapshotter) scanFullFilesystem(tar string) ([]string, []string, error)
 	if config.FF.ParallelHash {
 		workers = s.hashWorkers
 	}
-	changedPaths, hashes, deletedPaths, err := util.WalkFS(s.directory, s.l.GetCurrentPaths(), s.l.CheckFileChange, workers)
+	changedPaths, hashes, deletedPaths, err := util.WalkFS(s.directory, s.l.GetCurrentPaths(), ignorelist, s.l.CheckFileChange, workers)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -331,17 +330,17 @@ func (s *Snapshotter) scanFullFilesystem(tar string) ([]string, []string, error)
 	var paths []string
 	if config.FF.SnapshotSkipLinkTargets {
 		paths = slices.DeleteFunc(changedPaths, func(path string) bool {
-			return util.IsInProvidedIgnoreList(path, s.ignorelist)
+			return util.IsInProvidedIgnoreList(path, ignorelist)
 		})
 	} else {
-		paths, err = filesystem.ResolvePaths(changedPaths, s.ignorelist)
+		paths, err = filesystem.ResolvePaths(changedPaths, ignorelist)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
 	filesToAdd := []string{}
 	for _, path := range paths {
-		if util.CheckIgnoreList(path) {
+		if util.CheckCleanedPathAgainstProvidedIgnoreList(filepath.Clean(path), ignorelist) {
 			logrus.Debugf("Not adding %s to layer, as it's ignored", path)
 			continue
 		}
