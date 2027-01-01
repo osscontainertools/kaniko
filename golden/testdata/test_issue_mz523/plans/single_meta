@@ -1,0 +1,28 @@
+FROM debian:12.10 AS base
+  FETCH debian:12.10
+  UNPACK debian:12.10
+RUN touch base
+SAVE FILES [/base] /kaniko/deps/0
+CLEAN
+
+FROM base AS meta
+ENV META=1
+SAVE STAGE /kaniko/stages/1
+
+FROM meta AS side
+  UNPACK /kaniko/stages/1
+  SKIP SNAPSHOTS
+RUN touch side
+SAVE FILES [/side] /kaniko/deps/2
+CLEAN
+
+FROM meta AS final
+  UNPACK /kaniko/stages/1
+RUN touch final
+COPY --from=base /base /copied
+COPY --from=side /side /
+PUSH [example.com/img:latest]
+  UPLOAD sha256:cf05a52c02353f0b2b6f9be0549ac916c3fb1dc8d4bacd405eac7f28562ec9f2
+  UPLOAD RUN touch base
+  UPLOAD ENV META=1
+  UPLOAD COPY --from=side /side /

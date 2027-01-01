@@ -835,6 +835,7 @@ Will be deprecated in `v1.30.0`.
 
 Kaniko cleans the filesystem between stages and unpacks the base image of the next stage.
 Set this flag to `true` to instead keep the filesystem of a stage for a stage built `FROM` it, which speeds up such multi-stage builds.
+With `--single-snapshot` and without `--cache`, the image can have one layer less for such a pair of stages.
 It has no effect if `FF_KANIKO_IMAGE_STAGES` is disabled.
 Defaults to `false`.
 Becomes default in `v1.30.0`.

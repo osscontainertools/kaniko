@@ -87,3 +87,32 @@ var VolumeTests = types.GoldenTests{
 		},
 	},
 }
+
+var SingleTests = types.GoldenTests{
+	Name:       "test_issue_mz523",
+	Dockerfile: "Dockerfile_single",
+	Tests: []types.GoldenTest{
+		{
+			Args: []string{"-d", "example.com/img:latest", "--single-snapshot"},
+			Env: map[string]string{
+				"FF_KANIKO_SKIP_INTERSTAGE_CLEANUP": "1",
+			},
+			Plan: "single",
+		},
+	},
+}
+
+// a child that does not touch the filesystem leaves the snapshot to its base
+var SingleMetaTests = types.GoldenTests{
+	Name:       "test_issue_mz523",
+	Dockerfile: "Dockerfile_meta",
+	Tests: []types.GoldenTest{
+		{
+			Args: []string{"-d", "example.com/img:latest", "--single-snapshot"},
+			Env: map[string]string{
+				"FF_KANIKO_SKIP_INTERSTAGE_CLEANUP": "1",
+			},
+			Plan: "single_meta",
+		},
+	},
+}
