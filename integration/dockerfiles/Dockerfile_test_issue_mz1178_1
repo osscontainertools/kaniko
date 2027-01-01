@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+# mz1178: COPY --link over a directory that contains an ignored path fails explicitly.
+# Fails with EISDIR since main@718fecf01 with FF_KANIKO_COPY_LINK after partially clearing the directory.
+# /etc holds /etc/mtab from the default ignore list, so it cannot be removed to place a file there.
+COPY --link context/foo /etc

@@ -1,0 +1,6 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+# mz1178: COPY --link over an ignored directory fails explicitly.
+# Fails with EISDIR since main@718fecf01 with FF_KANIKO_COPY_LINK because the directory is left in place.
+# /proc is mounted and on the ignore list, so it cannot be removed to place a file there.
+COPY --link context/foo /proc

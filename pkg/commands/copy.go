@@ -66,14 +66,14 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 	srcs, dest := c.cmd.SourcePaths, c.cmd.DestPath
 	var kept []string
 	if kConfig.FF.CopyParents && c.cmd.Parents {
-		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		resolvedSrcs, resolvedKept, resolvedDest, err := resolveParentsSources(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs, kConfig.FF.CopyLink && c.cmd.Link)
 		if err != nil {
 			return fmt.Errorf("resolving src: %w", err)
 		}
 		srcs, kept, dest = resolvedSrcs, resolvedKept, resolvedDest
 	} else if !c.srcsResolved {
 		// sources from the Copy command are resolved with wildcards {*?[}
-		resolvedSrcs, resolvedDest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs)
+		resolvedSrcs, resolvedDest, err := util.ResolveEnvAndWildcards(c.cmd.SourcesAndDest, c.fileContext, replacementEnvs, kConfig.FF.CopyLink && c.cmd.Link)
 		if err != nil {
 			return fmt.Errorf("resolving src: %w", err)
 		}
@@ -142,7 +142,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 			excludePrefix = kept[i]
 		} else {
-			destPath, err = util.DestinationFilepath(fullPath, dest, cwd)
+			destPath, err = util.DestinationFilepath(fullPath, dest, cwd, kConfig.FF.CopyLink && c.cmd.Link)
 			if err != nil {
 				return fmt.Errorf("find destination path: %w", err)
 			}
@@ -153,10 +153,45 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			intoDir = filepath.Clean(destPath) != filepath.Clean(named)
 		}
 
-		if kConfig.FF.CopyLink && c.cmd.Link {
-			err = materializeLinkDest(destPath)
+		if !fi.IsDir() && c.fileContext.ExcludesFile(srcPath) {
+			logrus.Debugf("%s found in .dockerignore, ignoring", srcPath)
+			continue
+		}
+		if !fi.IsDir() && !util.IsSymlink(fi) && fi.Mode()&os.ModeNamedPipe == 0 && !fi.Mode().IsRegular() && kConfig.FF.CopySkipSpecialFiles {
+			logrus.Warnf("Ignoring special file %s, not copying to %s", srcPath, destPath)
+			continue
+		}
+
+		var dirFiles []string
+		if fi.IsDir() {
+			dirFiles, err = util.DirFiles(srcPath, c.fileContext, exclude, excludePrefix)
 			if err != nil {
-				return fmt.Errorf("materializing link destination: %w", err)
+				return fmt.Errorf("copying dir: %w", err)
+			}
+		}
+
+		if kConfig.FF.CopyLink && c.cmd.Link {
+			materialize := !fi.IsDir()
+			for _, file := range dirFiles {
+				entryPath := filepath.Join(srcPath, file)
+				if c.fileContext.ExcludesFile(entryPath) {
+					continue
+				}
+				entry, err := os.Lstat(entryPath)
+				if err != nil {
+					return fmt.Errorf("copying dir: %w", err)
+				}
+				if !entry.IsDir() && !util.IsSymlink(entry) && entry.Mode()&os.ModeNamedPipe == 0 && !entry.Mode().IsRegular() && kConfig.FF.CopySkipSpecialFiles {
+					continue
+				}
+				materialize = true
+				break
+			}
+			if materialize {
+				err = materializeLinkDest(destPath, fi.IsDir())
+				if err != nil {
+					return fmt.Errorf("materializing link destination: %w", err)
+				}
 			}
 		} else {
 			// If the destination dir is a symlink we need to resolve the path and use
@@ -179,7 +214,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		}
 
 		if fi.IsDir() {
-			copiedFiles, err := util.CopyDir(srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, exclude, excludePrefix)
+			copiedFiles, err := util.CopyDirFiles(dirFiles, srcPath, destPath, c.fileContext, owner, chmod, useDefaultChmod, kConfig.FF.CopyLink && c.cmd.Link)
 			if err != nil {
 				return fmt.Errorf("copying dir: %w", err)
 			}
@@ -204,9 +239,6 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 				continue
 			}
 			c.snapshotFiles = append(c.snapshotFiles, destPath)
-		} else if !fi.Mode().IsRegular() && kConfig.FF.CopySkipSpecialFiles {
-			logrus.Warnf("Ignoring special file %s, not copying to %s", srcPath, destPath)
-			continue
 		} else {
 			// ... Else, we want to copy over a file
 			exclude, err := util.CopyFile(srcPath, destPath, fi, c.fileContext, owner, chmod, useDefaultChmod, false, intoDir)
@@ -227,7 +259,7 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 		if !filepath.IsAbs(cwd) {
 			cwd = filepath.Join(kConfig.RootDir, cwd)
 		}
-		destPath, err := util.DestinationFilepath(fullPath, dest, cwd)
+		destPath, err := util.DestinationFilepath(fullPath, dest, cwd, kConfig.FF.CopyLink && c.cmd.Link)
 		if err != nil {
 			return fmt.Errorf("find destination path: %w", err)
 		}
@@ -244,6 +276,12 @@ func (c *CopyCommand) ExecuteCommand(config *v1.Config, buildArgs *dockerfile.Bu
 			}
 			if err := util.ConfineDest(destPath, filepath.Clean(destPath) != filepath.Clean(named)); err != nil {
 				return err
+			}
+		}
+		if kConfig.FF.CopyLink && c.cmd.Link {
+			err = materializeLinkDest(destPath, false)
+			if err != nil {
+				return fmt.Errorf("materializing link destination: %w", err)
 			}
 		}
 
@@ -449,33 +487,37 @@ func (cr *CachingCopyCommand) HasIndependentCacheKey() bool {
 	return true
 }
 
-// materializeLinkDest drops the symlinks along destPath. A --link copy writes
-// to the literal path, not through what the layers below put there.
-func materializeLinkDest(destPath string) error {
+func materializeLinkDest(destPath string, isDir bool) error {
 	if !filepath.IsAbs(destPath) {
 		return errors.New("dest path must be abs")
 	}
 
 	names := strings.Trim(destPath, "/")
+	if names == "" {
+		return nil
+	}
 
+	parts := strings.Split(names, "/")
 	// shallowest first. lstat on a deeper path resolves through an ancestor
 	// symlink, so the remove below would land wherever that symlink points.
 	p := "/"
-	for name := range strings.SplitSeq(names, "/") {
+	for i, name := range parts {
 		p = filepath.Join(p, name)
 		fi, err := os.Lstat(p)
 		if os.IsNotExist(err) {
-			continue
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("lstat %s: %w", p, err)
 		}
-		if util.IsSymlink(fi) {
-			logrus.Debugf("Removing symlink %s for a --link copy", p)
-			err = os.Remove(p)
-			if err != nil {
-				return err
+		if i == len(parts)-1 && !isDir {
+			if fi.Mode().IsRegular() {
+				return nil
 			}
+			return util.RemoveLinkConflict(p)
+		}
+		if !fi.IsDir() {
+			return util.RemoveLinkConflict(p)
 		}
 	}
 
@@ -543,8 +585,8 @@ func resolveIfSymlink(destPath string) (string, error) {
 	return filepath.Clean(newPath), nil
 }
 
-func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string) ([]string, []string, string, error) {
-	dest, err := util.ResolveEnvironmentReplacement(sd.DestPath, envs, true)
+func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string, link bool) ([]string, []string, string, error) {
+	dest, err := util.ResolveDest(sd.DestPath, envs, link)
 	if err != nil {
 		return nil, nil, "", err
 	}
@@ -561,7 +603,7 @@ func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.File
 	if err != nil {
 		return nil, nil, "", err
 	}
-	return srcs, kept, dest, util.IsSrcsValid(sd, srcs, fileContext)
+	return srcs, kept, dest, util.IsSrcsValid(sd, srcs, fileContext, link)
 }
 
 func ParentsSources(patterns []string, root string) ([]string, []string, error) {
@@ -654,10 +696,10 @@ func copyCmdFilesUsedFromContext(
 	var srcs []string
 	var err error
 	if kConfig.FF.CopyParents && cmd.Parents {
-		srcs, _, _, err = resolveParentsSources(cmd.SourcesAndDest, fileContext, replacementEnvs)
+		srcs, _, _, err = resolveParentsSources(cmd.SourcesAndDest, fileContext, replacementEnvs, kConfig.FF.CopyLink && cmd.Link)
 	} else {
 		srcs, _, err = util.ResolveEnvAndWildcards(
-			cmd.SourcesAndDest, fileContext, replacementEnvs,
+			cmd.SourcesAndDest, fileContext, replacementEnvs, kConfig.FF.CopyLink && cmd.Link,
 		)
 	}
 	if err != nil {
