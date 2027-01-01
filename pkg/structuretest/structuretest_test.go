@@ -465,3 +465,70 @@ func TestKanikoDirExcluded(t *testing.T) {
 		t.Fatalf("expected kaniko directory error, got: %v", err)
 	}
 }
+
+func TestVolumePathInspectedFromImageLayers(t *testing.T) {
+	origFS := util.FSys
+	util.FSys = util.OSFS{}
+	defer func() { util.FSys = origFS }()
+
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	appDir := filepath.Join(root, "app")
+	err := os.MkdirAll(dataDir, 0o755)
+	if err != nil {
+		t.Fatalf("mkdir data: %v", err)
+	}
+	err = os.MkdirAll(appDir, 0o755)
+	if err != nil {
+		t.Fatalf("mkdir app: %v", err)
+	}
+	err = os.WriteFile(filepath.Join(dataDir, "before.txt"), []byte("from-layer\n"), 0o644)
+	if err != nil {
+		t.Fatalf("writeFile before: %v", err)
+	}
+	err = os.WriteFile(filepath.Join(dataDir, "after.txt"), []byte("ephemeral\n"), 0o644)
+	if err != nil {
+		t.Fatalf("writeFile after: %v", err)
+	}
+	err = os.Symlink("/data/after.txt", filepath.Join(appDir, "after-link"))
+	if err != nil {
+		t.Fatalf("symlink: %v", err)
+	}
+
+	origRoot := config.RootDir
+	config.RootDir = root
+	defer func() { config.RootDir = origRoot }()
+
+	util.AddVolumePathToIgnoreList(dataDir)
+	defer util.RemoveVolumePathFromIgnoreList(dataDir)
+
+	layer := makeLayer(t, []tarItem{
+		{name: "data", typeflag: tar.TypeDir, mode: 0o755},
+		{name: "data/before.txt", typeflag: tar.TypeReg, mode: 0o644, body: "from-layer\n"},
+		{name: "app", typeflag: tar.TypeDir, mode: 0o755},
+		{name: "app/after-link", typeflag: tar.TypeSymlink, linkname: "/data/after.txt"},
+	})
+	img := buildTestImage(t, v1.Config{
+		Volumes: map[string]struct{}{"/data": {}},
+	}, layer)
+
+	cfgJSON := `{
+		"schemaVersion": "2.0.0",
+		"fileExistenceTests": [
+			{"name": "pre-volume file in image", "path": "/data/before.txt", "shouldExist": true, "permissions": "-rw-r--r--"},
+			{"name": "post-volume file omitted from image", "path": "/data/after.txt", "shouldExist": false},
+			{"name": "symlink to post-volume file omitted", "path": "/app/after-link", "shouldExist": false}
+		],
+		"fileContentTests": [
+			{"name": "pre-volume content from layer", "path": "/data/before.txt", "expectedContents": ["from-layer"]}
+		]
+	}`
+	cfg, err := Parse(strings.NewReader(cfgJSON))
+	if err != nil {
+		t.Fatalf("Parse failed: %v", err)
+	}
+	err = Run(cfg, img, root, true)
+	if err != nil {
+		t.Fatalf("expected volume layer checks to pass, got: %v", err)
+	}
+}

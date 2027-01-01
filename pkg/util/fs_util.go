@@ -779,12 +779,6 @@ func CheckCleanedPathAgainstIgnoreList(path string) bool {
 	return CheckCleanedPathAgainstProvidedIgnoreList(path, ignorelist)
 }
 
-// CheckMountIgnoreList reports whether path matches a live mount or default
-// ignored path, excluding Dockerfile VOLUME entries.
-func CheckMountIgnoreList(path string) bool {
-	return checkMountIgnoreList(path)
-}
-
 // volumes are the last len(volumes) entries; only live mounts and default ignored paths are skipped
 func checkMountIgnoreList(path string) bool {
 	cleaned := filepath.Clean(path)

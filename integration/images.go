@@ -209,6 +209,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_cg574":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz1702":                {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_structure_config_volume":     {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz1133_2":              {"FF_KANIKO_COPY_AS_ROOT=0"},
 	"Dockerfile_test_issue_mz881":                 {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 	"Dockerfile_test_confine_context_root_kaniko": {"FF_KANIKO_CONFINE_CONTEXT_ROOT=0"},
@@ -502,6 +503,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_structure_config":            {"--structure-config=/workspace/testdata/structure_config_pass.json"},
 	"Dockerfile_test_structure_config_fail":       {"--structure-config=/workspace/testdata/structure_config_fail.json"},
 	"Dockerfile_test_structure_config_no_unpack":  {"--structure-config=testdata/structure_config_no_unpack_pass.json"},
+	"Dockerfile_test_structure_config_volume":     {"--structure-config=/workspace/testdata/structure_config_volume_pass.json"},
 	"Dockerfile_test_issue_mz1375":                {"--require-add-checksum"},
 	"Dockerfile_test_issue_mz1375_fail":           {"--require-add-checksum"},
 	"Dockerfile_test_issue_mz1375_arg_fail":       {"--require-add-checksum"},
@@ -663,7 +665,8 @@ var diffArgsMap = map[string][]string{
 	// the variable taken from the environment lands in /version
 	"TestBake/test_bake_variables/app": {"--extra-ignore-file-content=false"},
 	// kaniko leaves volume content out of the image without FF_KANIKO_SNAPSHOT_VOLUMES
-	"TestBake/test_bake_volume/first": {"--extra-ignore-files=vol/", "--extra-ignore-layer-length-mismatch"},
+	"TestBake/test_bake_volume/first":                      {"--extra-ignore-files=vol/", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_structure_config_volume": {"--extra-ignore-files=data/", "--extra-ignore-layer-length-mismatch"},
 	// mz511: We delete the builtin file /etc/nsswitch.conf to verify that secrets are persisted
 	// But we discovered a new issue with this. For builtins, buildkit will emit "whiteout" files,
 	// to remember that it was removed, we don't. So we end up with a diff in the resulting image.

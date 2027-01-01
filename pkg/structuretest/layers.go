@@ -64,7 +64,7 @@ func inspectFiles(img v1.Image, rootDir string, unpacked bool, requests map[stri
 			results[cleanPath] = fileEntry{exists: false}
 			continue
 		}
-		if checkKanikoDir && util.CheckMountIgnoreList(joined) {
+		if checkKanikoDir && util.CheckIgnoreList(joined) {
 			layerReqs[cleanPath] = needContent
 			continue
 		}
@@ -96,7 +96,7 @@ func inspectRootFSFile(rootDir, kanikoDir string, checkKanikoDir bool, cleanPath
 	if checkKanikoDir && hasPathPrefix(resolved, kanikoDir) {
 		return fileEntry{err: fmt.Errorf("path %s resolves into the kaniko directory", cleanPath)}, false
 	}
-	if checkKanikoDir && util.CheckMountIgnoreList(resolved) {
+	if checkKanikoDir && util.CheckIgnoreList(resolved) {
 		return fileEntry{}, true
 	}
 
