@@ -73,6 +73,7 @@ FF_KANIKO_SKIP_UNSET_BUILD_ARGS=true
 FF_KANIKO_SNAPSHOT_FILE_STATE=true
 FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=true
 FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=true
+FF_KANIKO_SOURCE_DATE_EPOCH=true
 FF_KANIKO_STRICT_WHITEOUTS=true
 FF_KANIKO_TAR_IMPLICIT_DIR_MODE=true
 FF_KANIKO_UNESCAPE_MOUNT_PATHS=true
@@ -899,6 +900,16 @@ Files that a build step writes below a `VOLUME` path are left out of the image.
 Set this flag to `true` to keep these files.
 Defaults to `false`.
 Currently no plans to activate.
+
+## Flag `FF_KANIKO_SOURCE_DATE_EPOCH`
+
+`--reproducible` sets all timestamps to zero.
+Set this flag to `true` to date your image with `SOURCE_DATE_EPOCH` instead, for example the time of your last commit: `--build-arg SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)`.
+The image is then marked as created at that time, and newer files are dated back to it.
+You can also set it as an environment variable, or give a default with `ARG SOURCE_DATE_EPOCH=...` before the first `FROM`.
+To use the value in a `RUN` instruction, declare `ARG SOURCE_DATE_EPOCH` in that stage.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_STAGE_SKIP_MOUNTS`
 

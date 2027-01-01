@@ -2222,6 +2222,31 @@ func DoBuild(opts *config.KanikoOptions) (*Output, error) {
 	return <-outputs, nil
 }
 
+func sourceDateEpoch(metaArgs []instructions.ArgCommand, buildArgs []string) (time.Time, error) {
+	var value string
+	for _, cmd := range metaArgs {
+		for _, arg := range cmd.Args {
+			if arg.Key == "SOURCE_DATE_EPOCH" && arg.Value != nil {
+				value = *arg.Value
+			}
+		}
+	}
+	for _, arg := range buildArgs {
+		key, v, _ := strings.Cut(arg, "=")
+		if key == "SOURCE_DATE_EPOCH" {
+			value = v
+		}
+	}
+	if value == "" {
+		return time.Time{}, nil
+	}
+	seconds, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || seconds < 0 {
+		return time.Time{}, fmt.Errorf("invalid SOURCE_DATE_EPOCH %q, want a non-negative integer", value)
+	}
+	return time.Unix(seconds, 0).UTC(), nil
+}
+
 // bake targets share one build context and either all or none use the cache, see sharesBuild
 func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (retErr error) {
 	opts := bakeTargets[0]
@@ -2240,6 +2265,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		}
 	}
 
+	bakeTargets = slices.Clone(bakeTargets)
 	var kanikoStages []config.KanikoStage
 	externalImages := make([][]string, len(bakeTargets))
 	offset := 0
@@ -2248,11 +2274,25 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		if bakeTarget.CustomPlatform != opts.CustomPlatform {
 			return fmt.Errorf("bake targets must share one platform, got %q and %q", opts.CustomPlatform, bakeTarget.CustomPlatform)
 		}
+		useSourceDateEpoch := bakeTarget.Reproducible && config.FF.SourceDateEpoch
+		if env, ok := os.LookupEnv("SOURCE_DATE_EPOCH"); ok && useSourceDateEpoch {
+			// first, so that an explicit --build-arg wins
+			local := *bakeTarget
+			local.BuildArgs = append([]string{"SOURCE_DATE_EPOCH=" + env}, bakeTarget.BuildArgs...)
+			bakeTarget = &local
+			bakeTargets[i] = bakeTarget
+		}
 		t := timing.Start("Parsing Dockerfile")
 		stages, metaArgs, err := dockerfile.ParseStages(bakeTarget.DockerfilePath, predefinedArgs, bakeTarget.BuildArgs)
 		t.End()
 		if err != nil {
 			return err
+		}
+		if useSourceDateEpoch {
+			bakeTarget.SourceDateEpoch, err = sourceDateEpoch(metaArgs, bakeTarget.BuildArgs)
+			if err != nil {
+				return err
+			}
 		}
 		own, external, err := dockerfile.MakeKanikoStages(bakeTarget, stages, metaArgs)
 		if err != nil {
@@ -2293,6 +2333,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			last.SaveStage = false
 		}
 	}
+	opts = bakeTargets[0]
 	stageNames := map[int]string{}
 	targetOf := map[int]int{}
 	for _, s := range kanikoStages {
@@ -2403,7 +2444,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 					return fmt.Errorf("precompute: %w", err)
 				}
 			}
-			if config.FF.AlignHistory {
+			// CanonicalStream needs aligned history
+			if config.FF.AlignHistory || !opts.SourceDateEpoch.IsZero() {
 				baseImage, err = image_util.AlignHistory(baseImage)
 				if err != nil {
 					return fmt.Errorf("precompute: %w", err)
@@ -2735,7 +2777,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 				return err
 			}
 		}
-		if config.FF.AlignHistory {
+		if config.FF.AlignHistory || !opts.SourceDateEpoch.IsZero() {
 			baseImage, err = image_util.AlignHistory(baseImage)
 			if err != nil {
 				return err
@@ -2901,7 +2943,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 				}
 				skipBaseRewrite := false
 				// sync with pushStageRereadsBase
-				if config.FF.AlignHistory && config.FF.ReproduciblePreserveBaseLayers && config.FF.ReproducibleSkipBaseRewrite {
+				if (config.FF.AlignHistory || !opts.SourceDateEpoch.IsZero()) && config.FF.ReproduciblePreserveBaseLayers && config.FF.ReproducibleSkipBaseRewrite {
 					skippable, err := image_util.BaseRewriteSkippable(remoteBaseImage[stage.Index], outMediaType)
 					if err != nil {
 						reproducibleTimer.End()
@@ -2910,7 +2952,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 					skipBaseRewrite = skippable
 				}
 				switch {
-				case config.FF.AlignHistory && config.FF.ReproducibleStream:
+				// mutate.Canonical can only zero timestamps
+				case !opts.SourceDateEpoch.IsZero() || (config.FF.AlignHistory && config.FF.ReproducibleStream):
 					format := defaultCanonicalFormat
 					if config.FF.ReproduciblePreserveFormat {
 						format = canonicalLayerFormat(outMediaType, stageOpts)
@@ -2924,7 +2967,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 						}
 						baseHistory = len(baseCfg.History)
 					}
-					sourceImage, err = image_util.CanonicalStream(sourceImage, baseHistory, image_util.StreamLayers(config.KanikoLayersDir, format))
+					sourceImage, err = image_util.CanonicalStream(sourceImage, baseHistory, image_util.StreamLayers(config.KanikoLayersDir, format, opts.SourceDateEpoch), opts.SourceDateEpoch)
 				case skipBaseRewrite && config.FF.ReproduciblePreserveFormat:
 					sourceImage, err = image_util.CanonicalAboveBase(sourceImage, remoteBaseImage[stage.Index], getLayerOptionsForImage(outMediaType, stageOpts)...)
 				case skipBaseRewrite:
@@ -2967,6 +3010,9 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 					maps.Copy(annotations, buildenv.Annotations(opts.ContextSource))
 					annotations[buildenv.AnnotationCreated] = created.UTC().Format(time.RFC3339)
 				}
+				if !opts.SourceDateEpoch.IsZero() {
+					annotations[buildenv.AnnotationCreated] = opts.SourceDateEpoch.UTC().Format(time.RFC3339)
+				}
 				base := remoteBase[stage.Index]
 				if base.BaseName != constants.NoBaseImage {
 					annotations[buildenv.AnnotationBaseImageName] = buildenv.QualifiedReference(base.BaseName)
@@ -2991,6 +3037,9 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 					maps.Copy(indexAnnotations, buildenv.Annotations(opts.ContextSource))
 					if !opts.Reproducible {
 						indexAnnotations[buildenv.AnnotationCreated] = created.UTC().Format(time.RFC3339)
+					}
+					if !opts.SourceDateEpoch.IsZero() {
+						indexAnnotations[buildenv.AnnotationCreated] = opts.SourceDateEpoch.UTC().Format(time.RFC3339)
 					}
 				}
 				maps.Copy(indexAnnotations, opts.Annotations)
@@ -3523,7 +3572,7 @@ func pushStageRereadsBase(stage config.KanikoStage, opts *config.KanikoOptions) 
 	if opts.Reproducible && layersRead(stage.SaveStage, stage.Final, stage.Push, opts) {
 		skipBaseRewrite := false
 		// sync with the skipBaseRewrite decision in DoBuild
-		if config.FF.AlignHistory && config.FF.ReproduciblePreserveBaseLayers && config.FF.ReproducibleSkipBaseRewrite {
+		if (config.FF.AlignHistory || !opts.SourceDateEpoch.IsZero()) && config.FF.ReproduciblePreserveBaseLayers && config.FF.ReproducibleSkipBaseRewrite {
 			base, err := image_util.RetrieveSourceImage(stage, opts)
 			if err != nil {
 				return false, err

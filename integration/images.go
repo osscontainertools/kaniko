@@ -176,6 +176,8 @@ var argsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1539":                {`BASE="debian:13.7"`},
 	"Dockerfile_test_issue_mz1548":                {"UNSET_ARG", "EMPTY_ENV_ARG", "SET_ENV_ARG", "EXPLICIT_EMPTY="},
 	"Dockerfile_test_issue_mz1561":                {"BASE=", "REF=tag=busybox:1.38", "UNDECLARED=missing", "LATE=missing", "TARGETARCH=early-arch"},
+	// sync with the imageChecks entry
+	"Dockerfile_test_issue_mz1838": {"SOURCE_DATE_EPOCH=1767225600"},
 }
 
 var argsMapVersion1 = map[string][]string{
@@ -322,6 +324,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS=1",
 	"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=1",
 	"FF_KANIKO_SNAPSHOT_VOLUMES=1",
+	"FF_KANIKO_SOURCE_DATE_EPOCH=1",
 	"FF_KANIKO_STAGE_SKIP_MOUNTS=1",
 	"FF_KANIKO_STRICT_WHITEOUTS=1",
 	"FF_KANIKO_STRIP_LAYER_ANNOTATIONS=1",
@@ -513,6 +516,8 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1038":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1480":                      {"--reproducible"},
 	"Dockerfile_test_issue_mz1814":                      {"--reproducible"},
+	"Dockerfile_test_issue_mz1838":                      {"--reproducible"},
+	"Dockerfile_test_issue_mz1838_default":              {"--reproducible", "--predefined-annotations", "--provenance"},
 	"Dockerfile_test_issue_mz1565":                      {"-c", "/ctx[1]"},
 	"Dockerfile_test_issue_cg574":                       {"-c", `/vol[1]/ctx\x`},
 	"Dockerfile_test_issue_mz1644":                      {"-c", "/ctx dir"},
@@ -1166,6 +1171,11 @@ var expectedAnnotations = map[string]struct{ Index, Manifest map[string]string }
 		Index:    map[string]string{"org.opencontainers.image.revision": "override"},
 		Manifest: map[string]string{"org.opencontainers.image.revision": "override"},
 	},
+	// sync with the ARG SOURCE_DATE_EPOCH default in the Dockerfile
+	"Dockerfile_test_issue_mz1838_default": {
+		Index:    map[string]string{"org.opencontainers.image.created": "2026-01-01T00:00:00Z"},
+		Manifest: map[string]string{"org.opencontainers.image.created": "2026-01-01T00:00:00Z"},
+	},
 }
 
 // {image.digest} is the digest of the image the attestation is linked to, {git.revision}
@@ -1486,6 +1496,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz1230_reproducible":  {},
 		"Dockerfile_test_issue_mz1230_oci":           {},
 		"Dockerfile_test_issue_mz1230_tar":           {},
+		"Dockerfile_test_issue_mz1838_default":       {},
 		// docker would take the tampered fetches
 		"Dockerfile_test_digest_retry": {},
 	}

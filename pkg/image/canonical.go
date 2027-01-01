@@ -44,18 +44,18 @@ type LayerFormat struct {
 
 type LayerFunc func(v1.Layer) (v1.Layer, error)
 
-func StreamLayers(dir string, f LayerFormat) LayerFunc {
+func StreamLayers(dir string, f LayerFormat, epoch time.Time) LayerFunc {
 	return func(layer v1.Layer) (_ v1.Layer, retErr error) {
 		rc, err := layer.Uncompressed()
 		if err != nil {
 			return nil, fmt.Errorf("getting layer: %w", err)
 		}
 		defer assignIfNil(&retErr, rc.Close)
-		return CanonicalTar(rc, dir, f)
+		return CanonicalTar(rc, dir, f, epoch)
 	}
 }
 
-func CanonicalTar(r io.Reader, dir string, f LayerFormat) (_ v1.Layer, retErr error) {
+func CanonicalTar(r io.Reader, dir string, f LayerFormat, epoch time.Time) (_ v1.Layer, retErr error) {
 	err := os.MkdirAll(dir, 0o755)
 	if err != nil {
 		return nil, err
@@ -87,7 +87,7 @@ func CanonicalTar(r io.Reader, dir string, f LayerFormat) (_ v1.Layer, retErr er
 	}
 	diffID := sha256.New()
 	tw := tar.NewWriter(io.MultiWriter(compressor, diffID))
-	err = zeroTarTimes(tar.NewReader(r), tw)
+	err = zeroTarTimes(tar.NewReader(r), tw, epoch)
 	if err != nil {
 		return nil, errors.Join(err, compressor.Close())
 	}
@@ -122,7 +122,7 @@ func CanonicalTar(r io.Reader, dir string, f LayerFormat) (_ v1.Layer, retErr er
 }
 
 // Keep in sync with materializeLayerTime in go-containerregistry's mutate package.
-func zeroTarTimes(tr *tar.Reader, tw *tar.Writer) error {
+func zeroTarTimes(tr *tar.Reader, tw *tar.Writer, epoch time.Time) error {
 	t := time.Time{}
 	for {
 		header, err := tr.Next()
@@ -133,7 +133,12 @@ func zeroTarTimes(tr *tar.Reader, tw *tar.Writer) error {
 			return fmt.Errorf("reading layer: %w", err)
 		}
 
-		header.ModTime = t
+		switch {
+		case epoch.IsZero():
+			header.ModTime = t
+		case header.ModTime.After(epoch):
+			header.ModTime = epoch
+		}
 
 		// PAX and GNU Format support additional timestamps in the header
 		if header.Format == tar.FormatPAX || header.Format == tar.FormatGNU {
@@ -164,7 +169,7 @@ func newCompressor(w io.Writer, f LayerFormat) (io.WriteCloser, error) {
 }
 
 // Keep in sync with mutate.Canonical in go-containerregistry.
-func CanonicalStream(img v1.Image, baseHistory int, canonical LayerFunc) (v1.Image, error) {
+func CanonicalStream(img v1.Image, baseHistory int, canonical LayerFunc, epoch time.Time) (v1.Image, error) {
 	imgCfg, err := img.ConfigFile()
 	if err != nil {
 		return nil, err
@@ -176,7 +181,7 @@ func CanonicalStream(img v1.Image, baseHistory int, canonical LayerFunc) (v1.Ima
 	addendums := historyAddendums(imgCfg.History, layers)
 	for i := baseHistory; i < len(addendums); i++ {
 		a := &addendums[i]
-		a.History.Created = v1.Time{}
+		a.History.Created = v1.Time{Time: epoch}
 		a.History.Author = ""
 		if a.Layer == nil {
 			continue
@@ -187,6 +192,7 @@ func CanonicalStream(img v1.Image, baseHistory int, canonical LayerFunc) (v1.Ima
 		}
 	}
 	cfg := &v1.ConfigFile{
+		Created:      v1.Time{Time: epoch},
 		Architecture: imgCfg.Architecture,
 		OS:           imgCfg.OS,
 		OSVersion:    imgCfg.OSVersion,
