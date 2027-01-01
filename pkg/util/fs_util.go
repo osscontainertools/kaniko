@@ -401,7 +401,6 @@ func deleteFilesystemParallel(workers int) error {
 	return errors.Join(err, g.Wait())
 }
 
-// removeTree is best effort, the caller reports whatever is left over.
 // The caller holds a slot.
 func removeTree(parentFd int, path string, slots chan struct{}) {
 	name := filepath.Base(path)
