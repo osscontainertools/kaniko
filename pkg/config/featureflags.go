@@ -95,6 +95,7 @@ type FeatureFlags struct {
 	OCIScratchBase                 bool
 	ParallelCacheLookup            bool
 	ParallelGunzip                 bool
+	ParallelGzip                   bool
 	ParallelHash                   bool
 	ParallelPushCheck              bool
 	PathScopedRegistryAuth         bool
@@ -256,6 +257,7 @@ func InitFeatureFlags() {
 		OCIScratchBase:                 featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
 		ParallelCacheLookup:            featureFlag("FF_KANIKO_PARALLEL_CACHE_LOOKUP", false),
 		ParallelGunzip:                 featureFlag("FF_KANIKO_PARALLEL_GUNZIP", false),
+		ParallelGzip:                   featureFlag("FF_KANIKO_PARALLEL_GZIP", false),
 		ParallelHash:                   featureFlag("FF_KANIKO_PARALLEL_HASH", false),
 		ParallelPushCheck:              featureFlag("FF_KANIKO_PARALLEL_PUSH_CHECK", false),
 		PathScopedRegistryAuth:         featureFlag("FF_KANIKO_PATH_SCOPED_REGISTRY_AUTH", true),
