@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "2.0.0",
+  "metadataTest": {
+    "envVars": [
+      {"key": "APP_ENV", "value": "production"},
+      {"key": "APP_VERSION", "value": "^v[0-9]+\\.[0-9]+$", "isRegex": true}
+    ],
+    "unboundEnvVars": ["DEBUG_ONLY"],
+    "labels": [
+      {"key": "org.example.app", "value": "structure-test"},
+      {"key": "org.example.rev", "value": "^[0-9a-f]{6}$", "isRegex": true}
+    ],
+    "exposedPorts": ["8080", "8080/tcp"],
+    "unexposedPorts": ["22"],
+    "volumes": ["/data"],
+    "unmountedVolumes": ["/var/log"],
+    "entrypoint": ["/app/run.sh"],
+    "cmd": ["--serve"],
+    "workdir": "/app",
+    "user": "1000:1000"
+  },
+  "fileExistenceTests": [
+    {
+      "name": "entrypoint script exists and is executable",
+      "path": "/app/run.sh",
+      "shouldExist": true,
+      "permissions": "-rwxr-xr-x",
+      "uid": 0,
+      "gid": 0,
+      "isExecutableBy": "any"
+    },
+    {
+      "name": "config file copied from builder",
+      "path": "/app/config.ini",
+      "shouldExist": true,
+      "permissions": "-rw-r--r--"
+    },
+    {
+      "name": "builder-only file absent from target stage",
+      "path": "/only-in-builder",
+      "shouldExist": false
+    },
+    {
+      "name": "deleted temp file absent",
+      "path": "/app/removed.txt",
+      "shouldExist": false
+    },
+    {
+      "name": "kaniko directory absent",
+      "path": "/kaniko/executor",
+      "shouldExist": false
+    }
+  ],
+  "fileContentTests": [
+    {
+      "name": "config contents via symlink",
+      "path": "/app/current.ini",
+      "expectedContents": ["mode=production", "port=8080"],
+      "excludedContents": ["debug=true"]
+    }
+  ]
+}

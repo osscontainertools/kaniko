@@ -1,0 +1,4 @@
+# Verify --structure-config fails the build when checks fail.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+ENV APP_ENV=staging

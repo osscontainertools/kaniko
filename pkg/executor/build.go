@@ -64,6 +64,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/mounts"
 	"github.com/osscontainertools/kaniko/pkg/provenance"
 	"github.com/osscontainertools/kaniko/pkg/snapshot"
+	"github.com/osscontainertools/kaniko/pkg/structuretest"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -1346,7 +1347,8 @@ func layersRead(saveStage, final, push bool, opts *config.KanikoOptions) bool {
 	case push:
 		// sync with the outputs written by DoPush
 		return !opts.NoPush || opts.TarPath != "" || opts.OCILayoutPath != "" || opts.IndexFile != "" ||
-			opts.DigestFile != "" || opts.ImageNameDigestFile != "" || opts.ImageNameTagDigestFile != ""
+			opts.DigestFile != "" || opts.ImageNameDigestFile != "" || opts.ImageNameTagDigestFile != "" ||
+			opts.StructureConfig != ""
 	}
 	return false
 }
@@ -2572,6 +2574,17 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		return err
 	}
 
+	structureConfigs := make([]*structuretest.Config, len(bakeTargets))
+	for i, bakeTarget := range bakeTargets {
+		if bakeTarget.StructureConfig != "" {
+			sc, err := structuretest.Load(bakeTarget.StructureConfig)
+			if err != nil {
+				return err
+			}
+			structureConfigs[i] = sc
+		}
+	}
+
 	var tarball string
 	err = util.InitIgnoreList()
 	if err != nil {
@@ -2949,6 +2962,15 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 				pushIndex, err = provenance.Index(pushImage, attestation, indexAnnotations)
 				if err != nil {
 					return fmt.Errorf("creating index: %w", err)
+				}
+			}
+			structureCfg := structureConfigs[stage.BakeTarget]
+			if structureCfg != nil {
+				t := timing.Start("Running structure tests")
+				err := structuretest.Run(structureCfg, pushImage, config.RootDir, needsRootFS)
+				t.End()
+				if err != nil {
+					return err
 				}
 			}
 			outputs <- &Output{Image: pushImage, Index: pushIndex, BakeTarget: stage.BakeTarget}

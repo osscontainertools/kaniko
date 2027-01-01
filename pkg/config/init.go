@@ -48,6 +48,9 @@ var KanikoDir = func() string {
 // DockerfilePath is the path the Dockerfile is copied to
 var DockerfilePath = KanikoDir + "/Dockerfile"
 
+// StructureConfigPath is the path the structure test config is copied to
+var StructureConfigPath = KanikoDir + "/structure-config.json"
+
 // BuildContextDir is the directory a build context will be unpacked into,
 // for example, a tarball from a GCS bucket will be unpacked here
 var BuildContextDir = KanikoDir + "/buildcontext/"
@@ -150,6 +153,10 @@ func CleanupBuildContext() error {
 
 func Cleanup() error {
 	err := safeRemove(DockerfilePath)
+	if err != nil {
+		return err
+	}
+	err = safeRemove(StructureConfigPath)
 	if err != nil {
 		return err
 	}

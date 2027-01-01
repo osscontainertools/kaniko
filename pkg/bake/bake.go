@@ -40,15 +40,16 @@ import (
 )
 
 type Target struct {
-	Name           string            `hcl:"name,label"`
-	Context        string            `hcl:"context,optional"`
-	ContextSubPath string            `hcl:"context_sub_path,optional"`
-	Dockerfile     string            `hcl:"dockerfile,optional"`
-	Target         string            `hcl:"target,optional"`
-	Destination    []string          `hcl:"destination,optional"`
-	CacheFrom      []string          `hcl:"cache_from,optional"`
-	CacheTo        []string          `hcl:"cache_to,optional"`
-	BuildArg       map[string]string `hcl:"build_arg,optional"`
+	Name            string            `hcl:"name,label"`
+	Context         string            `hcl:"context,optional"`
+	ContextSubPath  string            `hcl:"context_sub_path,optional"`
+	Dockerfile      string            `hcl:"dockerfile,optional"`
+	Target          string            `hcl:"target,optional"`
+	Destination     []string          `hcl:"destination,optional"`
+	CacheFrom       []string          `hcl:"cache_from,optional"`
+	CacheTo         []string          `hcl:"cache_to,optional"`
+	BuildArg        map[string]string `hcl:"build_arg,optional"`
+	StructureConfig string            `hcl:"structure_config,optional"`
 	// The label of the block, which differs from Name for a matrix instance.
 	Block string
 }
@@ -65,15 +66,16 @@ type Bakefile struct {
 }
 
 type ResolvedTarget struct {
-	ID             string            `json:"-"`
-	Context        string            `json:"context,omitempty"`
-	ContextSubPath string            `json:"context_sub_path,omitempty"`
-	Dockerfile     string            `json:"dockerfile,omitempty"`
-	Stage          string            `json:"target,omitempty"`
-	Destination    []string          `json:"destination,omitempty"`
-	CacheFrom      []string          `json:"cache_from,omitempty"`
-	CacheTo        []string          `json:"cache_to,omitempty"`
-	BuildArg       map[string]string `json:"build_arg,omitempty"`
+	ID              string            `json:"-"`
+	Context         string            `json:"context,omitempty"`
+	ContextSubPath  string            `json:"context_sub_path,omitempty"`
+	Dockerfile      string            `json:"dockerfile,omitempty"`
+	Stage           string            `json:"target,omitempty"`
+	Destination     []string          `json:"destination,omitempty"`
+	CacheFrom       []string          `json:"cache_from,omitempty"`
+	CacheTo         []string          `json:"cache_to,omitempty"`
+	BuildArg        map[string]string `json:"build_arg,omitempty"`
+	StructureConfig string            `json:"structure_config,omitempty"`
 }
 
 func Parse(path string, vars map[string]string) (*Bakefile, error) {
@@ -532,9 +534,12 @@ func Load(path string, selection, set, vars []string) ([]ResolvedTarget, error) 
 	for i := range targets {
 		t := &targets[i]
 		remote := strings.Contains(t.Context, "://")
-		// A relative dockerfile in a remote context is joined once the context is unpacked.
+		// A relative dockerfile or structure config in a remote context is joined once the context is unpacked.
 		if t.Dockerfile != "" && t.Context != "" && !filepath.IsAbs(t.Dockerfile) && !strings.Contains(t.Dockerfile, "://") && !remote {
 			t.Dockerfile = filepath.Join(t.Context, t.Dockerfile)
+		}
+		if t.StructureConfig != "" && t.Context != "" && !filepath.IsAbs(t.StructureConfig) && !remote {
+			t.StructureConfig = filepath.Join(t.Context, t.StructureConfig)
 		}
 	}
 	return targets, nil
@@ -588,15 +593,16 @@ func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
 			return nil, fmt.Errorf("unknown target %q", id)
 		}
 		resolved = append(resolved, ResolvedTarget{
-			ID:             id,
-			Context:        t.Context,
-			ContextSubPath: t.ContextSubPath,
-			Dockerfile:     t.Dockerfile,
-			Stage:          t.Target,
-			Destination:    t.Destination,
-			CacheFrom:      t.CacheFrom,
-			CacheTo:        t.CacheTo,
-			BuildArg:       maps.Clone(t.BuildArg),
+			ID:              id,
+			Context:         t.Context,
+			ContextSubPath:  t.ContextSubPath,
+			Dockerfile:      t.Dockerfile,
+			Stage:           t.Target,
+			Destination:     t.Destination,
+			CacheFrom:       t.CacheFrom,
+			CacheTo:         t.CacheTo,
+			BuildArg:        maps.Clone(t.BuildArg),
+			StructureConfig: t.StructureConfig,
 		})
 	}
 	return resolved, nil
@@ -647,6 +653,7 @@ func ApplyOverrides(targets []ResolvedTarget, overrides []Override) error {
 	contexts := map[int]string{}
 	contextSubPaths := map[int]string{}
 	dockerfiles := map[int]string{}
+	structureConfigs := map[int]string{}
 	for _, o := range overrides {
 		i, ok := idx[o.Target]
 		if !ok {
@@ -665,6 +672,8 @@ func ApplyOverrides(targets []ResolvedTarget, overrides []Override) error {
 			contextSubPaths[i] = o.Value
 		case "dockerfile":
 			dockerfiles[i] = o.Value
+		case "structure_config":
+			structureConfigs[i] = o.Value
 		default:
 			key, ok := strings.CutPrefix(o.Field, "build_arg.")
 			if !ok || key == "" {
@@ -693,6 +702,9 @@ func ApplyOverrides(targets []ResolvedTarget, overrides []Override) error {
 	}
 	for i, df := range dockerfiles {
 		targets[i].Dockerfile = df
+	}
+	for i, sc := range structureConfigs {
+		targets[i].StructureConfig = sc
 	}
 	return nil
 }
