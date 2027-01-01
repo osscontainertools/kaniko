@@ -1,9 +1,0 @@
-# mz523: a stage FROM a stage with a VOLUME must not get the files below it from the filesystem.
-FROM busybox AS base
-RUN echo base > /base && mkdir /data && echo before > /data/x
-VOLUME /data
-RUN echo changed > /data/x
-
-FROM base
-RUN echo hi > /data/y
-COPY --from=base /base /copied

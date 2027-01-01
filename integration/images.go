@@ -209,7 +209,7 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_cg574":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz1702":                {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
-	"Dockerfile_test_issue_mz523_volume":          {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_mz523":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz523_cache":           {"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=0", "FF_KANIKO_NEW_RUN_DELETES=0"},
 	"Dockerfile_test_issue_mz1133_2":              {"FF_KANIKO_COPY_AS_ROOT=0"},
 	"Dockerfile_test_issue_mz881":                 {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
@@ -664,7 +664,7 @@ var diffArgsMap = map[string][]string{
 	// kaniko leaves volume content out of the image without FF_KANIKO_SNAPSHOT_VOLUMES
 	"TestBake/test_bake_volume/first": {"--extra-ignore-files=vol/", "--extra-ignore-layer-length-mismatch"},
 	// mz523: the write after VOLUME stays out of the kaniko image
-	"TestRun/test_Dockerfile_test_issue_mz523_volume": {"--extra-ignore-files=data/x", "--extra-ignore-layer-length-mismatch"},
+	"TestRun/test_Dockerfile_test_issue_mz523": {"--extra-ignore-files=data/x", "--extra-ignore-layer-length-mismatch"},
 	// mz511: We delete the builtin file /etc/nsswitch.conf to verify that secrets are persisted
 	// But we discovered a new issue with this. For builtins, buildkit will emit "whiteout" files,
 	// to remember that it was removed, we don't. So we end up with a diff in the resulting image.

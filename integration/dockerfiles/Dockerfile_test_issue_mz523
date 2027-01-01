@@ -1,5 +1,6 @@
 # mz523: with FF_KANIKO_SKIP_INTERSTAGE_CLEANUP the filesystem of a stage is kept for a stage built FROM it.
-# A second stage FROM the same base must not see what the first one wrote.
+# A second stage FROM the same base must not see what the first one wrote,
+# and a stage FROM a stage with a VOLUME must not get the files below it from the filesystem.
 FROM busybox AS base
 RUN echo base > /base
 
@@ -9,6 +10,14 @@ RUN echo one >> /base && echo one > /one
 FROM base AS two
 RUN test ! -e /one && test "$(cat /base)" = base && echo two > /two
 
-FROM busybox
+# the VOLUME stage comes last, an ignored VOLUME ends reuse for every stage after it
+FROM busybox AS volume
+RUN echo base > /volume-base && mkdir /data && echo before > /data/x
+VOLUME /data
+RUN echo changed > /data/x
+
+FROM volume
+RUN echo hi > /data/y
+COPY --from=volume /volume-base /copied
 COPY --from=one /base /one /from-one/
 COPY --from=two /base /two /from-two/
