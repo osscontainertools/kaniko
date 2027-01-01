@@ -379,26 +379,34 @@ func unlinkAll(dirFd int, names []string) {
 }
 
 func deleteFilesystemParallel(workers int) error {
-	slots := make(chan struct{}, workers)
-	var g errgroup.Group
+	var trees []string
 	err := walkDeletablePaths(func(path string, info fs.DirEntry) error {
 		if !info.IsDir() {
 			return os.Remove(path)
 		}
-		slots <- struct{}{}
-		g.Go(func() error {
-			defer func() { <-slots }()
-			parent, err := os.Open(filepath.Dir(path))
-			if err != nil {
-				return err
-			}
-			defer parent.Close()
-			removeTree(int(parent.Fd()), path, slots)
-			return os.RemoveAll(path)
-		})
+		trees = append(trees, path)
 		return filepath.SkipDir
 	})
-	return errors.Join(err, g.Wait())
+	slots := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for _, tree := range trees {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			parent, openErr := os.Open(filepath.Dir(tree))
+			if openErr != nil {
+				return
+			}
+			defer parent.Close()
+			removeTree(int(parent.Fd()), tree, slots)
+		})
+	}
+	wg.Wait()
+	// serially, the workers have released their file descriptors
+	for _, tree := range trees {
+		err = errors.Join(err, os.RemoveAll(tree))
+	}
+	return err
 }
 
 // The caller holds a slot.
