@@ -94,6 +94,7 @@ type KanikoOptions struct {
 	ImageFSExtractRetry          int
 	SingleSnapshot               bool
 	Reproducible                 bool
+	SourceDateEpoch              time.Time
 	NoPush                       bool
 	NoPushCache                  bool
 	Cache                        bool

@@ -76,6 +76,51 @@ const (
 // can be removed once buildkit releases this fix
 // https://github.com/moby/buildkit/issues/6712
 var imageChecks = map[string]func(*testing.T, string){
+	"Dockerfile_test_issue_mz1838": func(t *testing.T, kanikoImage string) {
+		t.Helper()
+		img, err := getImage(kanikoImage)
+		if err != nil {
+			t.Fatalf("getImage %s: %v", kanikoImage, err)
+		}
+		cfg, err := img.ConfigFile()
+		if err != nil {
+			t.Fatalf("config of %s: %v", kanikoImage, err)
+		}
+		layers, err := img.Layers()
+		if err != nil {
+			t.Fatalf("layers of %s: %v", kanikoImage, err)
+		}
+		// sync with the SOURCE_DATE_EPOCH build arg in argsMap
+		epoch := time.Unix(1767225600, 0)
+		if got := cfg.Created.Time; !got.Equal(epoch) {
+			t.Errorf("config created: got %v, want %v", got, epoch)
+		}
+		if got := cfg.History[len(cfg.History)-1].Created.Time; !got.Equal(epoch) {
+			t.Errorf("history created: got %v, want %v", got, epoch)
+		}
+		rc, err := layers[len(layers)-1].Uncompressed()
+		if err != nil {
+			t.Fatalf("top layer of %s: %v", kanikoImage, err)
+		}
+		defer rc.Close()
+		mtimes := map[string]time.Time{}
+		tr := tar.NewReader(rc)
+		for {
+			header, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				t.Fatalf("top layer of %s: %v", kanikoImage, err)
+			}
+			mtimes[strings.TrimPrefix(header.Name, "/")] = header.ModTime
+		}
+		for file, want := range map[string]time.Time{"new": epoch, "old": time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)} {
+			if got := mtimes[file]; !got.Equal(want) {
+				t.Errorf("mtime of /%s: got %v, want %v", file, got, want)
+			}
+		}
+	},
 	"Dockerfile_test_run_secret_hint": func(t *testing.T, kanikoImage string) {
 		t.Helper()
 		img, err := getImage(kanikoImage)

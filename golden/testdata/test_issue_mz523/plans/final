@@ -1,0 +1,16 @@
+FROM debian:12.10 AS base
+  FETCH debian:12.10
+  UNPACK debian:12.10
+RUN touch base
+SAVE STAGE /kaniko/stages/0
+CLEAN
+
+FROM base AS side
+  UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
+ENV SIDE=1
+
+FROM base AS final
+  UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
+ENV FINAL=1

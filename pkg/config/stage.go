@@ -38,4 +38,6 @@ type KanikoStage struct {
 	Reset                  []string
 	Unpack                 bool
 	BakeTarget             int
+	InheritFS              bool
+	KeepFS                 bool
 }

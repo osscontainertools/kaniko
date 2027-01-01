@@ -129,6 +129,7 @@ type FeatureFlags struct {
 	SharedLayerCache               bool
 	SkipCachedSources              bool
 	SkipCachedStages               bool
+	SkipInterstageCleanup          bool
 	SkipRelabelRecompress          bool
 	SkipUnreadLayerCache           bool
 	SkipUnreadSnapshots            bool
@@ -138,6 +139,7 @@ type FeatureFlags struct {
 	SnapshotSkipLinkTargets        bool
 	SnapshotTrackCachedLayers      bool
 	SnapshotVolumes                bool
+	SourceDateEpoch                bool
 	StageSkipMounts                bool
 	StrictWhiteouts                bool
 	StripLayerAnnotations          bool
@@ -289,6 +291,7 @@ func InitFeatureFlags() {
 		SharedLayerCache:               featureFlag("FF_KANIKO_SHARED_LAYER_CACHE", false),
 		SkipCachedSources:              featureFlag("FF_KANIKO_SKIP_CACHED_SOURCES", false),
 		SkipCachedStages:               featureFlag("FF_KANIKO_SKIP_CACHED_STAGES", true),
+		SkipInterstageCleanup:          featureFlag("FF_KANIKO_SKIP_INTERSTAGE_CLEANUP", false),
 		SkipRelabelRecompress:          featureFlag("FF_KANIKO_SKIP_RELABEL_RECOMPRESS", true),
 		SkipUnreadLayerCache:           featureFlag("FF_KANIKO_SKIP_UNREAD_LAYER_CACHE", false),
 		SkipUnreadSnapshots:            featureFlag("FF_KANIKO_SKIP_UNREAD_SNAPSHOTS", false),
@@ -298,6 +301,7 @@ func InitFeatureFlags() {
 		SnapshotSkipLinkTargets:        featureFlag("FF_KANIKO_SNAPSHOT_SKIP_LINK_TARGETS", false),
 		SnapshotTrackCachedLayers:      featureFlag("FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS", false),
 		SnapshotVolumes:                featureFlag("FF_KANIKO_SNAPSHOT_VOLUMES", false),
+		SourceDateEpoch:                featureFlag("FF_KANIKO_SOURCE_DATE_EPOCH", false),
 		StageSkipMounts:                featureFlag("FF_KANIKO_STAGE_SKIP_MOUNTS", false),
 		StrictWhiteouts:                featureFlag("FF_KANIKO_STRICT_WHITEOUTS", false),
 		StripLayerAnnotations:          featureFlag("FF_KANIKO_STRIP_LAYER_ANNOTATIONS", false),
