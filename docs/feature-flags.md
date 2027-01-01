@@ -831,6 +831,14 @@ Set this flag to `true` to run the second elision pass.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
 
+## Flag `FF_KANIKO_SKIP_INTERSTAGE_CLEANUP`
+
+Kaniko cleans the filesystem between stages and unpacks the base image of the next stage.
+Set this flag to `true` to instead keep the filesystem of a stage for a stage built `FROM` it, which speeds up such multi-stage builds.
+It has no effect if `FF_KANIKO_IMAGE_STAGES` is disabled.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_SKIP_RELABEL_RECOMPRESS`
 
 When a cached layer is reused in an image of a different media-type vendor, kaniko not only relabels the layer but re-gzips it too. if the compression is unchanged, the re-encoded blob is byte-identical to the original.

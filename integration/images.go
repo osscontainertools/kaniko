@@ -209,6 +209,8 @@ var envsMap = map[string][]string{
 	"Dockerfile_test_issue_mz1565_volume":         {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_cg574":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
 	"Dockerfile_test_issue_mz1702":                {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_mz523":                 {"FF_KANIKO_SNAPSHOT_VOLUMES=0"},
+	"Dockerfile_test_issue_mz523_cache":           {"FF_KANIKO_SNAPSHOT_TRACK_CACHED_LAYERS=0", "FF_KANIKO_NEW_RUN_DELETES=0"},
 	"Dockerfile_test_issue_mz1133_2":              {"FF_KANIKO_COPY_AS_ROOT=0"},
 	"Dockerfile_test_issue_mz881":                 {"KANIKO_127_0_0_2:5001_USER=kanikotest", "KANIKO_127_0_0_2:5001_PASSWORD=kanikotest"},
 	"Dockerfile_test_confine_context_root_kaniko": {"FF_KANIKO_CONFINE_CONTEXT_ROOT=0"},
@@ -310,6 +312,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_SHARED_BASE_CACHE=1",
 	"FF_KANIKO_SHARED_LAYER_CACHE=1",
 	"FF_KANIKO_SKIP_CACHED_SOURCES=1",
+	"FF_KANIKO_SKIP_INTERSTAGE_CLEANUP=1",
 	"FF_KANIKO_SKIP_RELABEL_RECOMPRESS=1",
 	"FF_KANIKO_SKIP_UNREAD_LAYER_CACHE=1",
 	"FF_KANIKO_SKIP_UNREAD_SNAPSHOTS=1",
@@ -448,6 +451,7 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_issue_mz876_link":           {"--cache-copy-layers=true", "--reproducible"},
 	"Dockerfile_test_issue_mz879":                {"--cache-copy-layers=true", "--use-new-run"},
 	"Dockerfile_test_issue_mz896":                {"--cache-copy-layers=true", "--cache-run-layers=false"},
+	"Dockerfile_test_issue_mz523_cache":          {"--cache-copy-layers=true", "--cache-run-layers=false", "--use-new-run"},
 	"Dockerfile_test_issue_mz1647_cache":         {"--cache-copy-layers=true", "--cache-run-layers=false"},
 	"Dockerfile_test_issue_mz787":                {"--cache=true"},
 	"Dockerfile_test_issue_mz789":                {"--cache=true", "--target=final,nosquash"},
@@ -659,6 +663,8 @@ var diffArgsMap = map[string][]string{
 	"TestBake/test_bake_variables/app": {"--extra-ignore-file-content=false"},
 	// kaniko leaves volume content out of the image without FF_KANIKO_SNAPSHOT_VOLUMES
 	"TestBake/test_bake_volume/first": {"--extra-ignore-files=vol/", "--extra-ignore-layer-length-mismatch"},
+	// mz523: the write after VOLUME stays out of the kaniko image
+	"TestRun/test_Dockerfile_test_issue_mz523": {"--extra-ignore-files=data/x", "--extra-ignore-layer-length-mismatch"},
 	// mz511: We delete the builtin file /etc/nsswitch.conf to verify that secrets are persisted
 	// But we discovered a new issue with this. For builtins, buildkit will emit "whiteout" files,
 	// to remember that it was removed, we don't. So we end up with a diff in the resulting image.
@@ -1054,6 +1060,14 @@ var outputChecks = map[string]func(string, []byte) error{
 }
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
+	"Dockerfile_test_issue_mz523_cache": func(_ string, out []byte) error {
+		for _, dest := range []string{"/victim", "/other"} {
+			if !strings.Contains(string(out), "Using caching version of cmd: COPY context/foo "+dest) {
+				return fmt.Errorf("expected a cached COPY to %s", dest)
+			}
+		}
+		return nil
+	},
 	"Dockerfile_test_run_secret_hint": func(_ string, out []byte) error {
 		if n := strings.Count(string(out), "Found cached layer"); n < 4 {
 			return fmt.Errorf("expected four cached RUN layers, got %d", n)
@@ -1393,6 +1407,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_cache_shared_base":  {},
 		"Dockerfile_test_run_secret_hint":    {},
 		"Dockerfile_test_issue_3429":         {},
+		"Dockerfile_test_issue_mz523_cache":  {},
 		"Dockerfile_test_issue_workdir":      {},
 		"Dockerfile_test_issue_add":          {},
 		"Dockerfile_test_issue_empty":        {},
