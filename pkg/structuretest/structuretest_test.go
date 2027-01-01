@@ -141,6 +141,11 @@ func TestParseValidation(t *testing.T) {
 			wantErr: "unknown field",
 		},
 		{
+			name:    "unknown unboundEnvVars field rejected",
+			input:   `{"metadataTest": {"unboundEnvVars": [{"key": "A", "extra": true}]}}`,
+			wantErr: "unknown field",
+		},
+		{
 			name:    "trailing JSON rejected",
 			input:   `{"schemaVersion": "2.0.0"} {"extra": true}`,
 			wantErr: "trailing",

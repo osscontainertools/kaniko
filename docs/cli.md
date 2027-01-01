@@ -401,14 +401,6 @@ Set this flag as `--secret id=MY_SECRET[,src=/file][,env=VAR][,type=file|env]` t
 This flag takes a single snapshot of the filesystem at the end of the build, so
 only one layer will be appended to the base image.
 
-## Flag `--structure-config`
-
-Path to a container-structure-test v2 JSON configuration file to validate the target stage after it is built and before it is pushed.
-Supports `metadataTest`, `fileExistenceTests`, and `fileContentTests` (`commandTests` and `licenseTests` are not supported).
-Checks are read-only and do not modify the built image. If any check fails, the build fails and the image is not pushed.
-In a [bakefile](bakefile.md), each target can also set its own `structure_config` attribute or override it with `--set <target>.structure_config=<path>`.
-Defaults to empty (no structure tests are run).
-
 ## Flag `--skip-push-permission-check`
 
 Set this flag to skip push permission check. This can be useful to delay Kanikos
@@ -452,6 +444,14 @@ kaniko will snapshot the filesystem.
 
 - If `--snapshot-mode=time` is set, only file mtime will be considered when
   snapshotting (see [limitations related to mtime](../README.md#mtime-and-snapshotting)).
+
+## Flag `--structure-config`
+
+Path to a container-structure-test v2 JSON configuration file to validate the target stage after it is built and before it is pushed.
+Supports `metadataTest`, `fileExistenceTests`, and `fileContentTests` (`commandTests` and `licenseTests` are not supported).
+Checks are read-only and do not modify the built image. If any check fails, the build fails and the image is not pushed.
+In a [bakefile](bakefile.md), each target can also set its own `structure_config` attribute or override it with `--set <target>.structure_config=<path>`.
+Defaults to empty (no structure tests are run).
 
 ## Flag `--tar-path`
 

@@ -17,6 +17,7 @@ limitations under the License.
 package structuretest
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,16 +65,16 @@ type UnboundEnvVar struct {
 }
 
 func (u *UnboundEnvVar) UnmarshalJSON(data []byte) error {
-	var key string
-	err := json.Unmarshal(data, &key)
-	if err == nil {
-		u.Key = key
-		return nil
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) > 0 && trimmed[0] == '"' {
+		return json.Unmarshal(trimmed, &u.Key)
 	}
 	var obj struct {
 		Key string `json:"key"`
 	}
-	err = json.Unmarshal(data, &obj)
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.DisallowUnknownFields()
+	err := dec.Decode(&obj)
 	if err != nil {
 		return err
 	}
