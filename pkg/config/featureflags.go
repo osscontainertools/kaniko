@@ -141,6 +141,7 @@ type FeatureFlags struct {
 	SnapshotVolumes                bool
 	SourceDateEpoch                bool
 	StageSkipMounts                bool
+	StatHashCache                  bool
 	StrictWhiteouts                bool
 	StripLayerAnnotations          bool
 	TarImplicitDirMode             bool
@@ -303,6 +304,7 @@ func InitFeatureFlags() {
 		SnapshotVolumes:                featureFlag("FF_KANIKO_SNAPSHOT_VOLUMES", false),
 		SourceDateEpoch:                featureFlag("FF_KANIKO_SOURCE_DATE_EPOCH", false),
 		StageSkipMounts:                featureFlag("FF_KANIKO_STAGE_SKIP_MOUNTS", false),
+		StatHashCache:                  featureFlag("FF_KANIKO_STAT_HASH_CACHE", false),
 		StrictWhiteouts:                featureFlag("FF_KANIKO_STRICT_WHITEOUTS", false),
 		StripLayerAnnotations:          featureFlag("FF_KANIKO_STRIP_LAYER_ANNOTATIONS", false),
 		TarImplicitDirMode:             featureFlag("FF_KANIKO_TAR_IMPLICIT_DIR_MODE", false),
