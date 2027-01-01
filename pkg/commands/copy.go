@@ -502,45 +502,25 @@ func resolveIfSymlink(destPath string) (string, error) {
 		return "", errors.New("dest path must be abs")
 	}
 
-	var nonexistentPaths []string
-	newPath := destPath
+	dir, base := destPath, ""
 
 	// Do not resolve a destination symlink itself: COPY must replace it rather
 	// than write through it to its target.
 	if fi, err := os.Lstat(destPath); err == nil && util.IsSymlink(fi) {
-		nonexistentPaths = append(nonexistentPaths, filepath.Base(destPath))
-		newPath = filepath.Dir(destPath)
+		dir, base = filepath.Dir(destPath), filepath.Base(destPath)
 	}
 
-	for newPath != "/" {
-		_, err := os.Lstat(newPath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				dir, file := filepath.Split(newPath)
-				newPath = filepath.Clean(dir)
-				nonexistentPaths = append(nonexistentPaths, file)
-				continue
-			} else {
-				return "", fmt.Errorf("failed to lstat: %w", err)
-			}
-		}
-
-		newPath, err = filepath.EvalSymlinks(newPath)
-		if err != nil {
-			return "", fmt.Errorf("failed to eval symlinks: %w", err)
-		}
-		break
+	resolved, err := util.ContainedJoin("/", filepath.Clean(dir))
+	if err != nil {
+		return "", fmt.Errorf("resolving symlinks: %w", err)
 	}
-
-	for _, nonexistentPath := range slices.Backward(nonexistentPaths) {
-		newPath = filepath.Join(newPath, nonexistentPath)
-	}
+	newPath := filepath.Join(resolved, base)
 
 	if destPath != newPath {
 		logrus.Tracef("Updating destination path from %v to %v due to symlink", destPath, newPath)
 	}
 
-	return filepath.Clean(newPath), nil
+	return newPath, nil
 }
 
 func resolveParentsSources(sd instructions.SourcesAndDest, fileContext util.FileContext, envs []string) ([]string, []string, string, error) {

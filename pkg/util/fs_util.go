@@ -127,7 +127,7 @@ func CheckSource(src string, context FileContext) error {
 
 // A write follows every symlink on the way, a dangling last one included.
 func CheckDest(dest string) error {
-	resolved, err := containedJoin("/", filepath.Clean(dest))
+	resolved, err := ContainedJoin("/", filepath.Clean(dest))
 	if err != nil {
 		return err
 	}
@@ -276,7 +276,7 @@ func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []st
 		base := filepath.Base(path)
 
 		if strings.HasPrefix(base, archive.WhiteoutPrefix) {
-			securePath, err := containedJoin(root, cleanedName)
+			securePath, err := ContainedJoin(root, cleanedName)
 			if err != nil {
 				return nil, nil, fmt.Errorf("resolving whiteout path for %q: %w", hdr.Name, err)
 			}
@@ -607,7 +607,7 @@ func ExtractFileWithChown(dest string, hdr *tar.Header, cleanedName string, tr i
 	// the full name would resolve the final component when it is a symlink we
 	// mean to overwrite, writing through it and creating loops like
 	// bin/sh -> dash -> dash.
-	secureDir, err := containedJoin(dest, filepath.Dir(cleanedName))
+	secureDir, err := ContainedJoin(dest, filepath.Dir(cleanedName))
 	if err != nil {
 		if !errors.Is(err, syscall.ELOOP) {
 			return fmt.Errorf("resolving path for %q: %w", hdr.Name, err)
@@ -2074,7 +2074,8 @@ func createParentDirectory(path string, owner *Owner, dirPerm ...os.FileMode) er
 		perm = dirPerm[0]
 	}
 	baseDir := filepath.Dir(path)
-	if info, err := os.Lstat(baseDir); os.IsNotExist(err) {
+	info, err := os.Lstat(baseDir)
+	if os.IsNotExist(err) {
 		logrus.Tracef("BaseDir %s for file %s does not exist. Creating.", baseDir, path)
 
 		dir := baseDir
@@ -2107,6 +2108,8 @@ func createParentDirectory(path string, owner *Owner, dirPerm ...os.FileMode) er
 				return err
 			}
 		}
+	} else if err != nil {
+		return err
 	} else if IsSymlink(info) {
 		logrus.Infof("Destination cannot be a symlink %v", baseDir)
 		return errors.New("destination cannot be a symlink")

@@ -43,9 +43,9 @@ var openat2Usable = sync.OnceValue(func() bool {
 	}
 })
 
-// containedJoin resolves unsafePath within root like securejoin.SecureJoin.
+// ContainedJoin resolves unsafePath within root like securejoin.SecureJoin.
 // unsafePath must be cleaned and must not start with "..".
-func containedJoin(root, unsafePath string) (string, error) {
+func ContainedJoin(root, unsafePath string) (string, error) {
 	// SecureJoin needs at most one lstat for a single element, a successful openat2 needs a close as well.
 	if !config.FF.FastSecureJoin || !openat2Usable() || !strings.Contains(strings.TrimPrefix(unsafePath, "/"), "/") {
 		return securejoin.SecureJoin(root, unsafePath)
