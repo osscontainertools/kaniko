@@ -520,6 +520,10 @@ func getGID(groupStr string) (uint32, error) {
 func getGIDFromName(groupStr string) (uint32, error) {
 	group, err := user.LookupGroup(groupStr)
 	if err != nil {
+		// root is gid 0 even when there is no /etc/group to name it, such as on scratch
+		if groupStr == "root" && errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
 		// unknown group error could relate to a non existing group
 		_, ok := errors.AsType[user.UnknownGroupError](err)
 		if ok {

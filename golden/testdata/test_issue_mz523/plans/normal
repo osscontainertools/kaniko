@@ -1,0 +1,39 @@
+FROM debian:12.10 AS base
+  FETCH debian:12.10
+  UNPACK debian:12.10
+RUN touch base
+SAVE STAGE /kaniko/stages/0
+CLEAN
+
+FROM base AS meta
+  UNPACK /kaniko/stages/0
+ENV META=1
+SAVE STAGE /kaniko/stages/1
+
+FROM base AS one
+  UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
+RUN touch one
+SAVE FILES [one] /kaniko/deps/2
+CLEAN
+
+FROM base AS two
+  UNPACK /kaniko/stages/0
+  SKIP SNAPSHOTS
+RUN touch two
+SAVE FILES [two] /kaniko/deps/3
+CLEAN
+
+FROM meta AS three
+  UNPACK /kaniko/stages/1
+  SKIP SNAPSHOTS
+RUN touch three
+SAVE FILES [three] /kaniko/deps/4
+CLEAN
+
+FROM meta AS final
+  UNPACK /kaniko/stages/1
+  SKIP SNAPSHOTS
+COPY --from=one one one
+COPY --from=two two two
+COPY --from=three three three

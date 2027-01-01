@@ -683,5 +683,6 @@ func Squash(a, b config.KanikoStage) config.KanikoStage {
 		Index:                  b.Index,
 		Platform:               a.Platform,
 		Reset:                  a.Reset,
+		BakeTarget:             b.BakeTarget,
 	}
 }

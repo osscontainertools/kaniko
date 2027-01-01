@@ -30,6 +30,7 @@ FF_KANIKO_DOCKERFILE_UNSET=true
 FF_KANIKO_ENV_OVERRIDE_ARG=true
 FF_KANIKO_EXTRACT_FIFOS=true
 FF_KANIKO_FAST_SECUREJOIN=true
+FF_KANIKO_FIXED_UMASK=true
 FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY=true
 FF_KANIKO_FROM_LEX_ONCE=true
 FF_KANIKO_FROM_PLATFORM=true
@@ -46,8 +47,10 @@ FF_KANIKO_LOCAL_UNPACK_REQUIRES_TAR=true
 FF_KANIKO_MAINTAINER=true
 FF_KANIKO_NATIVE_INIT=true
 FF_KANIKO_NEW_RUN_DELETES=true
+FF_KANIKO_PARALLEL_CACHE_LOOKUP=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
+FF_KANIKO_PARALLEL_PUSH_CHECK=true
 FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
 FF_KANIKO_REJECT_FORWARD_STAGE_REFS=true
@@ -150,12 +153,28 @@ Set this flag to `true` to build the last stage instead.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_BAKE_ENV_VARS`
+
+`kaniko bake` and `warmer bake` set bakefile variables from `--var` only.
+Set this flag to `true` to also take a variable's value from the environment variable of the same name.
+`--var` wins over the environment.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_BAKE_RESET_VOLUMES`
 
 With several bakefile targets, files in a `VOLUME` of one target can remain on disk for the next one.
 Set this flag to `true` to delete them between targets.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_BAKE_SINGLE_PASS`
+
+`kaniko bake` builds its targets one after the other and pushes each image before building the next.
+Set this flag to `true` to build all targets in one pass and push the images once all of them are built.
+This applies when all targets share one build context and either all or none use the layer cache.
+A target that uses an image an earlier target of the same run pushes gets what the registry held before that push.
+Defaults to `false`.
 
 ## Flag `FF_KANIKO_CACHE_ADD_SOURCES`
 
@@ -326,6 +345,12 @@ Every stage waits for its cache layers to finish uploading before the next stage
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
+## Flag `FF_KANIKO_DEPRECATE_KANIKO_DIR`
+
+The `--kaniko-dir` flag is deprecated in favour of the `KANIKO_DIR` environment variable. Set this flag to `true` to remove `--kaniko-dir`, a build that passes it then fails.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
 ## Flag `FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES`
 
 Before `v1.25.0` a command that changed no files, `WORKDIR /` for example, was cached as an entry without a layer. kaniko no longer writes such entries, but on a hit it still accepts one and logs `No files were changed, appending empty layer to config`. Set this flag to `true` to reject them.
@@ -371,6 +396,14 @@ Becomes default in `v1.30.0`.
 Extracting layers with many files is slow.
 Set this flag to `true` to check a faster way of extracting them against the current one. A mismatch fails the build.
 Running both makes extraction slower for now. It gets faster once the check is dropped.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_FIXED_UMASK`
+
+What `RUN` creates, and the parent directories `COPY` creates, take their mode from the umask of the process that started kaniko, so the same Dockerfile can produce different permissions depending on how kaniko was launched.
+Set this flag to `true` to build under a fixed umask of `022`, whatever umask kaniko was started with.
+This also applies to the files kaniko writes for you, such as `--tar-path`, `--digest-file` and `--oci-layout-path`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -539,6 +572,20 @@ Becomes default in `v1.30.0`.
 
 After each `RUN`, kaniko hashes the files of the whole filesystem one at a time, which is slow for large images.
 Set this flag to `true` to hash them in parallel. [`--snapshot-hash-workers`](cli.md#flag---snapshot-hash-workers) sets how many at once.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PARALLEL_CACHE_LOOKUP`
+
+kaniko looks up cached layers one at a time.
+Set this flag to `true` to look them up in parallel.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PARALLEL_PUSH_CHECK`
+
+Before building, kaniko checks its permissions on each destination and cache repository one at a time.
+Set this flag to `true` to check them in parallel.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
@@ -784,6 +831,14 @@ When a multi-stage build uses `COPY --from=<stage>`, the downstream cache key de
 Set this flag to `true` to run the second elision pass.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_SKIP_INTERSTAGE_CLEANUP`
+
+Kaniko cleans the filesystem between stages and unpacks the base image of the next stage.
+Set this flag to `true` to instead keep the filesystem of a stage for a stage built `FROM` it, which speeds up such multi-stage builds.
+It has no effect if `FF_KANIKO_IMAGE_STAGES` is disabled.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_SKIP_RELABEL_RECOMPRESS`
 

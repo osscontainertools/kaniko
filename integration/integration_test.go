@@ -1272,7 +1272,7 @@ func TestBuildSkipFallback(t *testing.T) {
 	}
 }
 
-// TestKanikoDir tests that a build that sets --kaniko-dir produces the same output as the equivalent docker build.
+// TestKanikoDir tests that a build that sets KANIKO_DIR produces the same output as the equivalent docker build.
 func TestKanikoDir(t *testing.T) {
 	t.Parallel()
 	contextDir, err := filepath.Abs(dockerfilesPath)
@@ -1301,13 +1301,12 @@ func TestKanikoDir(t *testing.T) {
 	dockerRunFlags = addAuthFlags(dockerRunFlags)
 	dockerRunFlags = addCoverageFlags(dockerRunFlags)
 	dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
-	dockerRunFlags = append(dockerRunFlags, ExecutorImage,
+	dockerRunFlags = append(dockerRunFlags, "-e", "KANIKO_DIR=/not-kaniko", ExecutorImage,
 		"-f", "/workspace/Dockerfile_registry_mirror",
 		"-d", kanikoImage,
 		"-c", "/workspace")
 
 	kanikoCmd := exec.Command("docker", dockerRunFlags...)
-	kanikoCmd.Env = append(kanikoCmd.Env, "KANIKO_DIR=/not-kaniko")
 
 	out, err = RunCommandWithoutTest(kanikoCmd)
 	if err != nil {

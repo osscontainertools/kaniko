@@ -155,11 +155,12 @@ func exportLocked(ctx context.Context) {
 			logrus.Warnf("%s=%q is not a valid boolean; Dockerfile content WILL be exported", OmitDockerfileEnv, raw)
 		}
 	}
-	if cerr == nil && !config.EnvBool(OmitDockerfileEnv) {
+	omitDockerfile := config.EnvBool(OmitDockerfileEnv)
+	if cerr == nil && !omitDockerfile {
 		span.SetAttributes(attribute.String("kaniko.dockerfile.content", string(content)))
 	}
 	ignorePath := util.DockerignorePath(opts.DockerfilePath, opts.SrcContext)
-	if ignorePath != "" {
+	if ignorePath != "" && !omitDockerfile {
 		ignoreContent, ierr := os.ReadFile(ignorePath)
 		if ierr != nil {
 			logrus.Debugf("tracing: .dockerignore not readable, kaniko.dockerignore.content omitted: %v", ierr)

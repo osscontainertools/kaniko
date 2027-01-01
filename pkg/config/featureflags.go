@@ -35,7 +35,9 @@ type FeatureFlags struct {
 	AlignHistory                   bool
 	ArgLiteralName                 bool
 	BakeDefaultLastStage           bool
+	BakeEnvVars                    bool
 	BakeResetVolumes               bool
+	BakeSinglePass                 bool
 	CacheAddSources                bool
 	CacheCopyFrom                  bool
 	CacheHashBlake3                bool
@@ -60,6 +62,7 @@ type FeatureFlags struct {
 	CopySymlinkOwner               bool
 	CrossRepoMount                 bool
 	DeferCachePush                 bool
+	DeprecateKanikoDir             bool
 	DeprecateLayerlessCacheEntries bool
 	DisableHTTP2                   bool
 	DockerfileUnset                bool
@@ -67,6 +70,7 @@ type FeatureFlags struct {
 	ExpandHeredoc                  bool
 	ExtractFifos                   bool
 	FastSecureJoin                 bool
+	FixedUmask                     bool
 	FormatIndependentCacheKey      bool
 	FromLexOnce                    bool
 	FromPlatform                   bool
@@ -89,8 +93,10 @@ type FeatureFlags struct {
 	NativeInit                     bool
 	NewRunDeletes                  bool
 	OCIScratchBase                 bool
+	ParallelCacheLookup            bool
 	ParallelGunzip                 bool
 	ParallelHash                   bool
+	ParallelPushCheck              bool
 	PathScopedRegistryAuth         bool
 	PeekArchiveHeader              bool
 	PlatformCacheKey               bool
@@ -123,6 +129,7 @@ type FeatureFlags struct {
 	SharedLayerCache               bool
 	SkipCachedSources              bool
 	SkipCachedStages               bool
+	SkipInterstageCleanup          bool
 	SkipRelabelRecompress          bool
 	SkipUnreadLayerCache           bool
 	SkipUnreadSnapshots            bool
@@ -190,7 +197,9 @@ func InitFeatureFlags() {
 		AlignHistory:                   featureFlag("FF_KANIKO_ALIGN_HISTORY", false),
 		ArgLiteralName:                 featureFlag("FF_KANIKO_ARG_LITERAL_NAME", false),
 		BakeDefaultLastStage:           featureFlag("FF_KANIKO_BAKE_DEFAULT_LAST_STAGE", false),
+		BakeEnvVars:                    featureFlag("FF_KANIKO_BAKE_ENV_VARS", false),
 		BakeResetVolumes:               featureFlag("FF_KANIKO_BAKE_RESET_VOLUMES", false),
+		BakeSinglePass:                 featureFlag("FF_KANIKO_BAKE_SINGLE_PASS", false),
 		CacheAddSources:                featureFlag("FF_KANIKO_CACHE_ADD_SOURCES", false),
 		CacheCopyFrom:                  featureFlag("FF_KANIKO_CACHE_COPY_FROM", false),
 		CacheHashBlake3:                featureFlag("FF_KANIKO_CACHE_HASH_BLAKE3", true),
@@ -215,6 +224,7 @@ func InitFeatureFlags() {
 		CopySymlinkOwner:               featureFlag("FF_KANIKO_COPY_SYMLINK_OWNER", false),
 		CrossRepoMount:                 featureFlag("FF_KANIKO_CROSS_REPO_MOUNT", true),
 		DeferCachePush:                 featureFlag("FF_KANIKO_DEFER_CACHE_PUSH", false),
+		DeprecateKanikoDir:             featureFlag("FF_KANIKO_DEPRECATE_KANIKO_DIR", false),
 		DeprecateLayerlessCacheEntries: featureFlag("FF_KANIKO_DEPRECATE_LAYERLESS_CACHE_ENTRIES", true),
 		DisableHTTP2:                   featureFlag("FF_KANIKO_DISABLE_HTTP2", false),
 		DockerfileUnset:                featureFlag("FF_KANIKO_DOCKERFILE_UNSET", false),
@@ -222,6 +232,7 @@ func InitFeatureFlags() {
 		ExpandHeredoc:                  featureFlag("FF_KANIKO_EXPAND_HEREDOC", true),
 		ExtractFifos:                   featureFlag("FF_KANIKO_EXTRACT_FIFOS", false),
 		FastSecureJoin:                 featureFlag("FF_KANIKO_FAST_SECUREJOIN", false),
+		FixedUmask:                     featureFlag("FF_KANIKO_FIXED_UMASK", false),
 		FormatIndependentCacheKey:      featureFlag("FF_KANIKO_FORMAT_INDEPENDENT_CACHE_KEY", false),
 		FromLexOnce:                    featureFlag("FF_KANIKO_FROM_LEX_ONCE", false),
 		FromPlatform:                   featureFlag("FF_KANIKO_FROM_PLATFORM", false),
@@ -244,8 +255,10 @@ func InitFeatureFlags() {
 		NativeInit:                     featureFlag("FF_KANIKO_NATIVE_INIT", false),
 		NewRunDeletes:                  featureFlag("FF_KANIKO_NEW_RUN_DELETES", false),
 		OCIScratchBase:                 featureFlag("FF_KANIKO_OCI_SCRATCH_BASE", false),
+		ParallelCacheLookup:            featureFlag("FF_KANIKO_PARALLEL_CACHE_LOOKUP", false),
 		ParallelGunzip:                 featureFlag("FF_KANIKO_PARALLEL_GUNZIP", false),
 		ParallelHash:                   featureFlag("FF_KANIKO_PARALLEL_HASH", false),
+		ParallelPushCheck:              featureFlag("FF_KANIKO_PARALLEL_PUSH_CHECK", false),
 		PathScopedRegistryAuth:         featureFlag("FF_KANIKO_PATH_SCOPED_REGISTRY_AUTH", true),
 		PeekArchiveHeader:              featureFlag("FF_KANIKO_PEEK_ARCHIVE_HEADER", true),
 		PlatformCacheKey:               featureFlag("FF_KANIKO_PLATFORM_CACHE_KEY", true),
@@ -278,6 +291,7 @@ func InitFeatureFlags() {
 		SharedLayerCache:               featureFlag("FF_KANIKO_SHARED_LAYER_CACHE", false),
 		SkipCachedSources:              featureFlag("FF_KANIKO_SKIP_CACHED_SOURCES", false),
 		SkipCachedStages:               featureFlag("FF_KANIKO_SKIP_CACHED_STAGES", true),
+		SkipInterstageCleanup:          featureFlag("FF_KANIKO_SKIP_INTERSTAGE_CLEANUP", false),
 		SkipRelabelRecompress:          featureFlag("FF_KANIKO_SKIP_RELABEL_RECOMPRESS", true),
 		SkipUnreadLayerCache:           featureFlag("FF_KANIKO_SKIP_UNREAD_LAYER_CACHE", false),
 		SkipUnreadSnapshots:            featureFlag("FF_KANIKO_SKIP_UNREAD_SNAPSHOTS", false),

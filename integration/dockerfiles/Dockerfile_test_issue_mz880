@@ -1,0 +1,14 @@
+ARG IMAGE_REPO
+# mz880: what RUN creates and the parent directories of COPY took their mode from
+# the umask of the process that started kaniko.
+# Fails on v1.29.4 and earlier: started under umask 077, /f and /g are 0600
+# instead of 0644, /d and /newdir are 0700 instead of 0755.
+
+# The executor image, started under umask 077
+FROM executor-image AS kaniko
+COPY --from=busybox:musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c /bin/busybox /kaniko/busybox
+ENTRYPOINT ["/kaniko/busybox", "sh", "-c", "umask 077; exec /kaniko/executor \"$@\"", "sh"]
+
+FROM ${IMAGE_REPO}busybox
+RUN touch /f && mkdir /d && echo x > /g
+COPY context/foo /newdir/foo

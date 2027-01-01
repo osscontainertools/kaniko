@@ -39,6 +39,7 @@ const (
 	ForeignArch              Rule = "ForeignArch"
 	ElfLoaderMissing         Rule = "ElfLoaderMissing"
 	EntrypointNotRunnable    Rule = "EntrypointNotRunnable"
+	SnapshotWorldWritable    Rule = "SnapshotWorldWritable"
 	RunApkCacheMount         Rule = "RunApkCacheMount"
 	RunSecret                Rule = "RunSecret"
 	RunPackageUpdateSeparate Rule = "RunPackageUpdateSeparate"

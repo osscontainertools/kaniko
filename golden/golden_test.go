@@ -45,6 +45,7 @@ import (
 	testbakefunctions "github.com/osscontainertools/kaniko/golden/testdata/test_bake_functions"
 	testbakegroups "github.com/osscontainertools/kaniko/golden/testdata/test_bake_groups"
 	testbakematrix "github.com/osscontainertools/kaniko/golden/testdata/test_bake_matrix"
+	testbakesinglepass "github.com/osscontainertools/kaniko/golden/testdata/test_bake_single_pass"
 	testbakevariables "github.com/osscontainertools/kaniko/golden/testdata/test_bake_variables"
 	testissuemz1126 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1126"
 	testissuemz1128 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1128"
@@ -67,12 +68,14 @@ import (
 	testissuemz338 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz338"
 	testissuemz480 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz480"
 	testissuemz487 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz487"
+	testissuemz523 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz523"
 	testissuemz703 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz703"
 	testissuemz791 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz791"
 	testissuemz813 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz813"
 	testissuemz822 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz822"
 	testissuemz936 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz936"
 	testissuemz989 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz989"
+	testissueneedsunpack "github.com/osscontainertools/kaniko/golden/testdata/test_issue_needsunpack"
 	testunittests "github.com/osscontainertools/kaniko/golden/testdata/test_unittests"
 	testwarmer "github.com/osscontainertools/kaniko/golden/testdata/test_warmer"
 	testwarmeraddcache "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_add_cache"
@@ -182,29 +185,31 @@ func renderCommand(env map[string]string, args []string) string {
 }
 
 var allTests = map[string][]types.GoldenTests{
-	"test_issue_mz195":  {testissuemz195.Tests},
-	"test_issue_mz333":  {testissuemz333.Tests},
-	"test_issue_mz334":  {testissuemz334.Tests},
-	"test_issue_mz338":  {testissuemz338.Tests},
-	"test_issue_mz487":  {testissuemz487.Tests},
-	"test_issue_mz480":  {testissuemz480.Tests},
-	"test_issue_mz703":  {testissuemz703.Tests},
-	"test_issue_mz791":  {testissuemz791.Tests},
-	"test_issue_mz813":  {testissuemz813.Tests},
-	"test_issue_mz822":  {testissuemz822.Tests},
-	"test_issue_mz936":  {testissuemz936.Tests},
-	"test_issue_mz989":  {testissuemz989.Tests},
-	"test_issue_mz1128": {testissuemz1128.Tests},
-	"test_issue_mz1133": {testissuemz1133.Tests},
-	"test_issue_mz1233": testissuemz1233.Tests,
-	"test_issue_mz1280": {testissuemz1280.Tests},
-	"test_issue_mz1346": {testissuemz1346.Tests},
-	"test_issue_mz1372": testissuemz1372.Tests,
-	"test_issue_mz1427": {testissuemz1427.Tests},
-	"test_issue_mz1658": {testissuemz1658.Tests},
-	"test_issue_mz1746": {testissuemz1746.Tests},
-	"test_issue_mz1778": {testissuemz1778.Tests},
-	"test_unittests":    testunittests.Tests,
+	"test_issue_mz195":       {testissuemz195.Tests},
+	"test_issue_mz333":       {testissuemz333.Tests},
+	"test_issue_mz334":       {testissuemz334.Tests},
+	"test_issue_mz338":       {testissuemz338.Tests},
+	"test_issue_mz487":       {testissuemz487.Tests},
+	"test_issue_mz480":       {testissuemz480.Tests},
+	"test_issue_mz523":       {testissuemz523.Tests, testissuemz523.FinalTests, testissuemz523.MetaTests, testissuemz523.VolumeTests},
+	"test_issue_mz703":       {testissuemz703.Tests},
+	"test_issue_mz791":       {testissuemz791.Tests},
+	"test_issue_mz813":       {testissuemz813.Tests},
+	"test_issue_mz822":       {testissuemz822.Tests},
+	"test_issue_mz936":       {testissuemz936.Tests},
+	"test_issue_mz989":       {testissuemz989.Tests},
+	"test_issue_mz1128":      {testissuemz1128.Tests},
+	"test_issue_mz1133":      {testissuemz1133.Tests},
+	"test_issue_mz1233":      testissuemz1233.Tests,
+	"test_issue_mz1280":      {testissuemz1280.Tests},
+	"test_issue_mz1346":      {testissuemz1346.Tests},
+	"test_issue_mz1372":      testissuemz1372.Tests,
+	"test_issue_mz1427":      {testissuemz1427.Tests},
+	"test_issue_mz1658":      {testissuemz1658.Tests},
+	"test_issue_mz1746":      {testissuemz1746.Tests},
+	"test_issue_mz1778":      {testissuemz1778.Tests},
+	"test_issue_needsunpack": {testissueneedsunpack.Tests},
+	"test_unittests":         testunittests.Tests,
 }
 var update bool
 
@@ -244,7 +249,7 @@ func TestMain(m *testing.M) {
 	os.Exit(exitCode)
 }
 
-func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest) string {
+func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest, more ...*config.KanikoOptions) string {
 	t.Helper()
 	cacheMediaType := ggcrtypes.MediaType(test.CacheMediaType)
 	if cacheMediaType == "" {
@@ -270,7 +275,8 @@ func renderPlan(t *testing.T, opts *config.KanikoOptions, test types.GoldenTest)
 
 	var buf bytes.Buffer
 	executor.Out = &buf
-	if _, err := executor.DoBuild(opts); err != nil {
+	bakeTargets := append([]*config.KanikoOptions{opts}, more...)
+	if err := executor.BuildImages(bakeTargets, make(chan *executor.Output, len(bakeTargets))); err != nil {
 		t.Error(err)
 	}
 	return buf.String()
@@ -355,6 +361,7 @@ var bakeTests = map[string][]types.GoldenTests{
 	"test_bake_functions":          {testbakefunctions.Tests},
 	"test_bake_groups":             {testbakegroups.Tests},
 	"test_bake_matrix":             {testbakematrix.Tests},
+	"test_bake_single_pass":        {testbakesinglepass.Tests},
 	"test_bake_variables":          {testbakevariables.Tests},
 	"test_issue_mz1349":            {testissuemz1349.Tests},
 	"test_issue_mz1420":            {testissuemz1420.Tests},
@@ -413,12 +420,20 @@ func TestBake(t *testing.T) {
 							}
 
 							var output string
+							var bakeTargets []*config.KanikoOptions
 							for _, target := range targets {
 								topts := opts
 								if err := cmd.ApplyTarget(&topts, target); err != nil {
 									t.Fatal(err)
 								}
+								if config.FF.BakeSinglePass {
+									bakeTargets = append(bakeTargets, &topts)
+									continue
+								}
 								output += renderPlan(t, &topts, test)
+							}
+							if len(bakeTargets) > 0 {
+								output = renderPlan(t, bakeTargets[0], test, bakeTargets[1:]...)
 							}
 							comparePlan(t, filepath.Join(testDir, "plans", test.Plan), output)
 						})
@@ -441,6 +456,11 @@ func TestBakePrint(t *testing.T) {
 				t.Run(testSuite.Name, func(t *testing.T) {
 					for _, test := range testSuite.Tests {
 						t.Run(renderCommand(test.Env, test.Args), func(t *testing.T) {
+							t.Cleanup(config.InitFeatureFlags)
+							for k, v := range test.Env {
+								t.Setenv(k, v)
+							}
+							config.InitFeatureFlags()
 							opts := config.KanikoOptions{}
 							var set, vars []string
 							exec := &cobra.Command{Use: "bake"}
