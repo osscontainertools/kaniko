@@ -1,0 +1,5 @@
+FROM base.example.com/alpine:latest AS app
+RUN echo app > /app
+
+FROM app AS test
+RUN test -f /app

@@ -974,6 +974,13 @@ func TestKanikoOnly(t *testing.T) {
 func TestExpectError(t *testing.T) {
 	t.Parallel()
 	for dockerfile, expectedExitCode := range expectErr {
+		match, err := filepath.Match(config.dockerfilesPattern, dockerfile)
+		if err != nil {
+			t.Fatalf("matching %s: %v", dockerfile, err)
+		}
+		if !match {
+			continue
+		}
 		t.Run("test_"+dockerfile, func(t *testing.T) {
 			dockerfile := dockerfile
 			expectedExitCode := expectedExitCode
@@ -990,6 +997,11 @@ func TestExpectError(t *testing.T) {
 			if errors.As(err, &exitErr) && exitErr.ExitCode() == expectedExitCode {
 				if !strings.Contains(string(out), expectedOutput) {
 					t.Errorf("expected output %q not found in failing build output:\n%s", expectedOutput, string(out))
+				}
+				kanikoImage := GetKanikoImage(config.imageRepo, dockerfile)
+				_, imgErr := getImage(kanikoImage)
+				if imgErr == nil {
+					t.Errorf("failing build unexpectedly pushed %s", kanikoImage)
 				}
 				return
 			}

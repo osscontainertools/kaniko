@@ -377,6 +377,8 @@ var dockerV2Flags = []string{"--output=type=image,oci-mediatypes=false"}
 // Arguments to build Dockerfiles with when building with docker
 var additionalDockerFlagsMap = map[string][]string{
 	"Dockerfile_test_target":               {"--target=second"},
+	"Dockerfile_test_test_target":          {"--target=app"},
+	"Dockerfile_test_test_target_cache":    {"--target=app"},
 	"Dockerfile_test_issue_mz1805":         {"--platform=linux/arm64", "--target=output", "--output=type=image,oci-mediatypes=false"},
 	"Dockerfile_test_issue_mz1562":         {"--target=expected"},
 	"Dockerfile_test_issue_cg188":          {"--secret=id=netrc,env=SECRET"},
@@ -443,6 +445,14 @@ var additionalKanikoFlagsMap = map[string][]string{
 	"Dockerfile_test_scratch":                    {"--single-snapshot"},
 	"Dockerfile_test_maintainer":                 {"--single-snapshot"},
 	"Dockerfile_test_target":                     {"--target=second"},
+	"Dockerfile_test_test_target":                {"--target=app", "--test-target=test"},
+	"Dockerfile_test_test_target_cache":          {"--target=app", "--test-target=test", "--cache-copy-layers=true"},
+	"Dockerfile_test_test_target_provenance":     {"--target=app", "--test-target=test", "--provenance", "--predefined-annotations"},
+	"Dockerfile_test_test_target_fail":           {"--target=app", "--test-target=test"},
+	"Dockerfile_test_test_target_no_target":      {"--test-target=test"},
+	"Dockerfile_test_test_target_wrong_from":     {"--target=app", "--test-target=test"},
+	"Dockerfile_test_test_target_same_as_target": {"--target=app,test", "--test-target=test"},
+	"Dockerfile_test_test_target_referenced":     {"--target=app,other", "--test-target=test"},
 	"Dockerfile_test_issue_mz1567":               {"--target=app"},
 	"Dockerfile_test_snapshotter_ignorelist":     {"--use-new-run=true", "-v=trace"},
 	"Dockerfile_test_issue_mz334":                {"--cache-copy-layers=true"},
@@ -568,6 +578,11 @@ var expectErr = map[string]int{
 	"Dockerfile_test_confine_context_root_tar_subpath": 1,
 	"Dockerfile_test_confine_context_root_dangling":    1,
 	"Dockerfile_test_confine_context_root_kaniko":      1,
+	"Dockerfile_test_test_target_fail":                 1,
+	"Dockerfile_test_test_target_no_target":            1,
+	"Dockerfile_test_test_target_wrong_from":           1,
+	"Dockerfile_test_test_target_same_as_target":       1,
+	"Dockerfile_test_test_target_referenced":           1,
 }
 
 var expectErrOutput = map[string]string{
@@ -608,6 +623,11 @@ var expectErrOutput = map[string]string{
 	"Dockerfile_test_confine_context_root_tar_subpath": "leads through a symlink",
 	"Dockerfile_test_confine_context_root_dangling":    "leads through a symlink at /confine-ctx/services/dangling",
 	"Dockerfile_test_confine_context_root_kaniko":      "in the kaniko directory",
+	"Dockerfile_test_test_target_fail":                 "TEST_TARGET_FAILING",
+	"Dockerfile_test_test_target_no_target":            "--test-target requires --target",
+	"Dockerfile_test_test_target_wrong_from":           "--test-target \"test\" must have FROM app",
+	"Dockerfile_test_test_target_same_as_target":       "--test-target \"test\" cannot also be specified in --target",
+	"Dockerfile_test_test_target_referenced":           "--test-target \"test\" cannot be referenced by another stage",
 }
 
 var crossCompileArch = func() string {
@@ -655,6 +675,7 @@ var diffArgsMap = map[string][]string{
 	"TestRun/test_Dockerfile_test_issue_mz155": {"--semantic=false", "--ignore-history", "--ignore-file-meta-format", "--ignore-file-atime", "--ignore-file-ctime", "--extra-ignore-files=tmp/"},
 	// We enforce predefined ARGs are identical by dumping them to a file
 	"TestRun/test_Dockerfile_test_pre_defined_build_args": {"--extra-ignore-file-content=false"},
+	"TestRun/test_Dockerfile_test_test_target":            {"--extra-ignore-file-content=false"},
 	// mz1548: the resolved ARG values are dumped to /out
 	"TestRun/test_Dockerfile_test_issue_mz1548": {"--extra-ignore-file-content=false"},
 	// mz1648: the extracted fifos are stat'ed into /fifo.stat
@@ -779,6 +800,12 @@ var outputChecks = map[string]func(string, []byte) error{
 		return nil
 	},
 	"Dockerfile_test_arg_secret": checkArgsNotPrinted,
+	"Dockerfile_test_test_target": func(_ string, out []byte) error {
+		if !strings.Contains(string(out), "TEST_TARGET_PASSED") {
+			return fmt.Errorf("output must contain TEST_TARGET_PASSED")
+		}
+		return nil
+	},
 	"Dockerfile_test_issue_mz1679": func(dockerfile string, out []byte) error {
 		for _, key := range []string{"kaniko.dockerfile.content", "kaniko.dockerignore.content"} {
 			if bytes.Contains(out, []byte(key)) {
@@ -1073,6 +1100,17 @@ var cacheHitOutputChecks = map[string]func(string, []byte) error{
 		}
 		return nil
 	},
+	"Dockerfile_test_test_target_cache": func(_ string, out []byte) error {
+		for _, want := range []string{
+			`Using caching version of cmd: RUN echo "cached-app" > /app.txt`,
+			"TEST_TARGET_CACHE_RAN",
+		} {
+			if !strings.Contains(string(out), want) {
+				return fmt.Errorf("output must contain %s", want)
+			}
+		}
+		return nil
+	},
 	"Dockerfile_test_run_secret_hint": func(_ string, out []byte) error {
 		if n := strings.Count(string(out), "Found cached layer"); n < 4 {
 			return fmt.Errorf("expected four cached RUN layers, got %d", n)
@@ -1210,6 +1248,13 @@ var expectedAttestations = map[string]attestation{
 	},
 	"Dockerfile_test_issue_mz1230_oci": {
 		ImageMediaType: ggcrtypes.OCIManifestSchema1,
+		Subjects:       []string{"{image.digest}"},
+		BuilderID:      "https://gitlab.example.com/group/project/-/jobs/1",
+		Dependencies:   mz1230Dependencies,
+		Timestamps:     true,
+	},
+	"Dockerfile_test_test_target_provenance": {
+		ImageMediaType: ggcrtypes.DockerManifestSchema2,
 		Subjects:       []string{"{image.digest}"},
 		BuilderID:      "https://gitlab.example.com/group/project/-/jobs/1",
 		Dependencies:   mz1230Dependencies,
@@ -1437,6 +1482,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz1133_cache": {},
 		"Dockerfile_test_issue_mz1647_cache": {},
 		"Dockerfile_test_issue_mz1201":       {},
+		"Dockerfile_test_test_target_cache":  {},
 	}
 	d.TestOCICacheDockerfiles = map[string]struct{}{
 		"Dockerfile_test_cache_oci":         {},
@@ -1496,6 +1542,7 @@ func NewDockerFileBuilder() *DockerFileBuilder {
 		"Dockerfile_test_issue_mz1230_reproducible":  {},
 		"Dockerfile_test_issue_mz1230_oci":           {},
 		"Dockerfile_test_issue_mz1230_tar":           {},
+		"Dockerfile_test_test_target_provenance":     {},
 		"Dockerfile_test_issue_mz1838_default":       {},
 		// docker would take the tampered fetches
 		"Dockerfile_test_digest_retry": {},
@@ -1961,6 +2008,7 @@ var extraDockerRunFlags = map[string]func(contextDir string) []string{
 	},
 	"Dockerfile_test_issue_mz1230_reproducible": gitlabJob,
 	"Dockerfile_test_issue_mz1230_oci":          gitlabJob,
+	"Dockerfile_test_test_target_provenance":    gitlabJob,
 	"Dockerfile_test_issue_mz1230_tar": func(_ string) []string {
 		return indexFileMount("Dockerfile_test_issue_mz1230_tar")
 	},

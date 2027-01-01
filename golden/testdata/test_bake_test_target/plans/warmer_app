@@ -1,0 +1,10 @@
+FROM base.example.com/alpine:latest
+  CACHE MISS: sha256:f2af92bbbc817b4aacb6bd9d5c1e351b415ea0a2f2279f2fc0ef11b6989b7056
+  SAVE /cache/sha256:03dff2db44a8ad0193e504b3c2974184533617f076b82da6a58dd59ddcd1e718.index
+  FETCH base.example.com/alpine:latest
+  SAVE /cache/sha256:f2af92bbbc817b4aacb6bd9d5c1e351b415ea0a2f2279f2fc0ef11b6989b7056
+FROM base.example.com/tools:latest
+  CACHE MISS: sha256:885069adfab5601ec02bfaa4e5838513ef68185aa407acd5e30051a99e24631d
+  SAVE /cache/sha256:a52c96d18d7a15e7173bb8bf4c69cb7fa8617078255ee05f84cde21ffd8fd675.index
+  FETCH base.example.com/tools:latest
+  SAVE /cache/sha256:885069adfab5601ec02bfaa4e5838513ef68185aa407acd5e30051a99e24631d

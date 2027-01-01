@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -206,6 +207,12 @@ var RootCmd = &cobra.Command{
 			if len(opts.Destinations) == 0 && opts.ImageNameTagDigestFile != "" {
 				return errors.New("you must provide --destination if setting ImageNameTagDigestFile")
 			}
+			if opts.TestTarget != "" && len(opts.Target) == 0 {
+				return errors.New("--test-target requires --target")
+			}
+			if opts.TestTarget != "" && slices.ContainsFunc(opts.Target, func(t string) bool { return strings.EqualFold(t, opts.TestTarget) }) {
+				return fmt.Errorf("--test-target %q cannot also be specified in --target", opts.TestTarget)
+			}
 		}
 		return nil
 	},
@@ -235,6 +242,9 @@ func runBuild(opts *config.KanikoOptions) error {
 func ApplyTarget(opts *config.KanikoOptions, target bake.ResolvedTarget) error {
 	if target.Stage != "" {
 		opts.Target = []string{target.Stage}
+	}
+	if target.TestTarget != "" {
+		opts.TestTarget = target.TestTarget
 	}
 	opts.Destinations = target.Destination
 	if target.Context != "" {
@@ -505,6 +515,7 @@ func AddKanikoOptionsFlags(cmd *cobra.Command, opts *config.KanikoOptions) {
 	cmd.Flags().VarP(&opts.Destinations, "destination", "d", "Registry the final image should be pushed to. Set it repeatedly for multiple destinations.")
 	cmd.Flags().VarP(&opts.BuildArgs, "build-arg", "", "This flag allows you to pass in ARG values at build time. Set it repeatedly for multiple values.")
 	cmd.Flags().StringSliceVarP(&opts.Target, "target", "", []string{}, "Set the target stages to build, the first in the list denotes the stage to be pushed")
+	cmd.Flags().StringVar(&opts.TestTarget, "test-target", "", "Set a test-only stage (FROM <target> AS <test-target>) to test the built image without modifying it; a failure blocks pushing")
 	cmd.Flags().StringArrayVar(&opts.CacheFrom, "cache-from", nil, "Read the layer cache from this repository, or from an OCI layout when prefixed with 'oci:'. Set it repeatedly to read from several caches in order.")
 	cmd.Flags().StringArrayVar(&opts.CacheTo, "cache-to", nil, "Write the layer cache to this repository, or to an OCI layout when prefixed with 'oci:'. Set it repeatedly to write to several caches.")
 }

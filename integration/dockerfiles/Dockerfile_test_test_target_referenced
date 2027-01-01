@@ -1,0 +1,9 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}alpine AS app
+RUN echo app > /app
+
+FROM app AS test
+RUN echo t > /t
+
+FROM ${IMAGE_REPO}alpine AS other
+COPY --from=test /t /t

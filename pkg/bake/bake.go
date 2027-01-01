@@ -45,6 +45,7 @@ type Target struct {
 	ContextSubPath string            `hcl:"context_sub_path,optional"`
 	Dockerfile     string            `hcl:"dockerfile,optional"`
 	Target         string            `hcl:"target,optional"`
+	TestTarget     string            `hcl:"test_target,optional"`
 	Destination    []string          `hcl:"destination,optional"`
 	CacheFrom      []string          `hcl:"cache_from,optional"`
 	CacheTo        []string          `hcl:"cache_to,optional"`
@@ -70,6 +71,7 @@ type ResolvedTarget struct {
 	ContextSubPath string            `json:"context_sub_path,omitempty"`
 	Dockerfile     string            `json:"dockerfile,omitempty"`
 	Stage          string            `json:"target,omitempty"`
+	TestTarget     string            `json:"test_target,omitempty"`
 	Destination    []string          `json:"destination,omitempty"`
 	CacheFrom      []string          `json:"cache_from,omitempty"`
 	CacheTo        []string          `json:"cache_to,omitempty"`
@@ -593,6 +595,7 @@ func (b *Bakefile) Resolve(selected []string) ([]ResolvedTarget, error) {
 			ContextSubPath: t.ContextSubPath,
 			Dockerfile:     t.Dockerfile,
 			Stage:          t.Target,
+			TestTarget:     t.TestTarget,
 			Destination:    t.Destination,
 			CacheFrom:      t.CacheFrom,
 			CacheTo:        t.CacheTo,
@@ -647,6 +650,7 @@ func ApplyOverrides(targets []ResolvedTarget, overrides []Override) error {
 	contexts := map[int]string{}
 	contextSubPaths := map[int]string{}
 	dockerfiles := map[int]string{}
+	testTargets := map[int]string{}
 	for _, o := range overrides {
 		i, ok := idx[o.Target]
 		if !ok {
@@ -665,6 +669,8 @@ func ApplyOverrides(targets []ResolvedTarget, overrides []Override) error {
 			contextSubPaths[i] = o.Value
 		case "dockerfile":
 			dockerfiles[i] = o.Value
+		case "test_target":
+			testTargets[i] = o.Value
 		default:
 			key, ok := strings.CutPrefix(o.Field, "build_arg.")
 			if !ok || key == "" {
@@ -693,6 +699,9 @@ func ApplyOverrides(targets []ResolvedTarget, overrides []Override) error {
 	}
 	for i, df := range dockerfiles {
 		targets[i].Dockerfile = df
+	}
+	for i, tt := range testTargets {
+		targets[i].TestTarget = tt
 	}
 	return nil
 }

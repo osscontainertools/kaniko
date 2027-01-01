@@ -18,10 +18,12 @@ package integration
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/osscontainertools/kaniko/pkg/bake"
@@ -50,10 +52,25 @@ var bakeEnvs = map[string][]string{
 }
 
 var bakeExpectErr = map[string]int{
-	"test_issue_mz1679": 1,
+	"test_bake_test_target_fail": 1,
+	"test_issue_mz1679":          1,
 }
 
 var bakeOutputChecks = map[string]func(string, []byte) error{
+	"test_bake_test_target": func(_ string, out []byte) error {
+		for _, want := range []string{"BAKE_APP_TEST_PASSED", "BAKE_WORKER_TEST_PASSED"} {
+			if !strings.Contains(string(out), want) {
+				return fmt.Errorf("output must contain %s", want)
+			}
+		}
+		return nil
+	},
+	"test_bake_test_target_fail": func(_ string, out []byte) error {
+		if !strings.Contains(string(out), "BAKE_TEST_TARGET_FAIL") {
+			return fmt.Errorf("output must contain BAKE_TEST_TARGET_FAIL")
+		}
+		return nil
+	},
 	"test_issue_mz1679": checkTrace(otlpStatusError, "missing.txt"),
 }
 
@@ -145,6 +162,12 @@ func TestBake(t *testing.T) {
 				}
 			}
 			if expectErr {
+				for _, target := range targets {
+					_, imgErr := getImage(kanikoImages[target.ID])
+					if imgErr == nil {
+						t.Errorf("failing bake unexpectedly pushed %s", kanikoImages[target.ID])
+					}
+				}
 				return
 			}
 

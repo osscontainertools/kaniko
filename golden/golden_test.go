@@ -46,6 +46,7 @@ import (
 	testbakegroups "github.com/osscontainertools/kaniko/golden/testdata/test_bake_groups"
 	testbakematrix "github.com/osscontainertools/kaniko/golden/testdata/test_bake_matrix"
 	testbakesinglepass "github.com/osscontainertools/kaniko/golden/testdata/test_bake_single_pass"
+	testbaketesttarget "github.com/osscontainertools/kaniko/golden/testdata/test_bake_test_target"
 	testbakevariables "github.com/osscontainertools/kaniko/golden/testdata/test_bake_variables"
 	testissuemz1126 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1126"
 	testissuemz1128 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz1128"
@@ -76,6 +77,7 @@ import (
 	testissuemz936 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz936"
 	testissuemz989 "github.com/osscontainertools/kaniko/golden/testdata/test_issue_mz989"
 	testissueneedsunpack "github.com/osscontainertools/kaniko/golden/testdata/test_issue_needsunpack"
+	testtesttarget "github.com/osscontainertools/kaniko/golden/testdata/test_test_target"
 	testunittests "github.com/osscontainertools/kaniko/golden/testdata/test_unittests"
 	testwarmer "github.com/osscontainertools/kaniko/golden/testdata/test_warmer"
 	testwarmeraddcache "github.com/osscontainertools/kaniko/golden/testdata/test_warmer_add_cache"
@@ -209,6 +211,7 @@ var allTests = map[string][]types.GoldenTests{
 	"test_issue_mz1746":      {testissuemz1746.Tests},
 	"test_issue_mz1778":      {testissuemz1778.Tests},
 	"test_issue_needsunpack": {testissueneedsunpack.Tests},
+	"test_test_target":       {testtesttarget.Tests, testtesttarget.DirectTests},
 	"test_unittests":         testunittests.Tests,
 }
 var update bool
@@ -362,6 +365,7 @@ var bakeTests = map[string][]types.GoldenTests{
 	"test_bake_groups":             {testbakegroups.Tests},
 	"test_bake_matrix":             {testbakematrix.Tests},
 	"test_bake_single_pass":        {testbakesinglepass.Tests},
+	"test_bake_test_target":        {testbaketesttarget.Tests},
 	"test_bake_variables":          {testbakevariables.Tests},
 	"test_issue_mz1349":            {testissuemz1349.Tests},
 	"test_issue_mz1420":            {testissuemz1420.Tests},
@@ -611,9 +615,10 @@ func TestWarmer(t *testing.T) {
 }
 
 var warmerBakeTests = map[string][]types.GoldenTests{
-	"test_warmer_bake":  {testwarmerbake.Tests},
-	"test_issue_mz1420": {testissuemz1420.WarmerTests},
-	"test_issue_mz1794": {testissuemz1794.WarmerTests},
+	"test_warmer_bake":      {testwarmerbake.Tests},
+	"test_bake_test_target": {testbaketesttarget.WarmerTests},
+	"test_issue_mz1420":     {testissuemz1420.WarmerTests},
+	"test_issue_mz1794":     {testissuemz1794.WarmerTests},
 }
 
 func TestWarmerBake(t *testing.T) {

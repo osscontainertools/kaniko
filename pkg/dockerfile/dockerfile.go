@@ -370,14 +370,30 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	if !config.FF.AddChecksum && opts.RequireAddChecksum {
 		return nil, nil, errors.New("--require-add-checksum cannot be used with FF_KANIKO_ADD_CHECKSUM=false, checksums would not be verified")
 	}
-	targetStages, err := targetStages(stages, opts.Target)
+	targets, err := targetStages(stages, opts.Target)
 	if err != nil {
 		return nil, nil, fmt.Errorf("error finding target stage: %w", err)
 	}
-	pushStage := targetStages[0]
-	slices.Sort(targetStages)
-	targetStages = slices.Compact(targetStages)
-	finalStage := targetStages[len(targetStages)-1]
+	pushStage := targets[0]
+	nonTestTargets := slices.Clone(targets)
+	testStage := -1
+	if opts.TestTarget != "" {
+		if len(opts.Target) == 0 {
+			return nil, nil, errors.New("--test-target requires --target")
+		}
+		if slices.ContainsFunc(opts.Target, func(t string) bool { return strings.EqualFold(t, opts.TestTarget) }) {
+			return nil, nil, fmt.Errorf("--test-target %q cannot also be specified in --target", opts.TestTarget)
+		}
+		found, err := targetStages(stages, []string{opts.TestTarget})
+		if err != nil {
+			return nil, nil, fmt.Errorf("error finding test target stage: %w", err)
+		}
+		testStage = found[0]
+		targets = append(targets, testStage)
+	}
+	slices.Sort(targets)
+	targets = slices.Compact(targets)
+	finalStage := targets[len(targets)-1]
 
 	args := UnifyArgs(metaArgs, opts.BuildArgs)
 	if config.FF.FromPredefinedArgs {
@@ -396,6 +412,12 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	if !config.FF.RejectForwardStageRefs {
 		stages = stages[:finalStage+1]
 	}
+	if testStage != -1 {
+		baseIdx := BaseImageIndex(testStage, stages)
+		if baseIdx != pushStage {
+			return nil, nil, fmt.Errorf("--test-target %q must have FROM %s, got FROM %s", opts.TestTarget, stages[pushStage].Name, stages[testStage].BaseName)
+		}
+	}
 	var platformArgs []string
 	if config.FF.FromPlatform {
 		predefinedArgs, err := PredefinedArgs(opts.CustomPlatform)
@@ -411,13 +433,18 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 	// We now "count" references, it is only safe to squash
 	// stages if the references are exactly 1 and there are no COPY references
 	buildTargets := make([]bool, len(stages))
+	nonTestUsed := make([]bool, len(stages))
 	stagesDependencies := make([]int, len(stages))
+	savedStageDeps := make([]int, len(stages))
 	copyDependencies := make([]int, len(stages))
 	var externalImages []string
-	for _, x := range targetStages {
+	for _, x := range targets {
 		// buildTargets we just need to visit, but they
 		// can be squashed together, we don't care.
 		buildTargets[x] = true
+	}
+	for _, x := range nonTestTargets {
+		nonTestUsed[x] = true
 	}
 	allStages := opts.WarmerMode && len(opts.Target) == 0
 	for i := finalStage; i >= 0; i-- {
@@ -481,6 +508,12 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		}
 		if baseImageStoredLocally {
 			stagesDependencies[baseImageIndex]++
+			if i != testStage {
+				savedStageDeps[baseImageIndex]++
+			}
+			if nonTestUsed[i] {
+				nonTestUsed[baseImageIndex] = true
+			}
 		}
 		for _, c := range stage.Commands {
 			unset := false
@@ -496,6 +529,9 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 					return nil, nil, fmt.Errorf("%s refers to invalid stage: %d", cmd, copyFromIndex)
 				} else if err == nil {
 					copyDependencies[copyFromIndex]++
+					if nonTestUsed[i] {
+						nonTestUsed[copyFromIndex] = true
+					}
 				} else if cmd.From != "" && !slices.Contains(externalImages, cmd.From) {
 					externalImages = append(externalImages, cmd.From)
 				}
@@ -506,6 +542,9 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 							return nil, nil, fmt.Errorf("%s refers to invalid stage: %d", cmd, fromIndex)
 						} else if err == nil {
 							copyDependencies[fromIndex]++
+							if nonTestUsed[i] {
+								nonTestUsed[fromIndex] = true
+							}
 						} else if !slices.Contains(externalImages, m.From) {
 							externalImages = append(externalImages, m.From)
 						}
@@ -524,21 +563,26 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 			BaseImageDigest:        baseImageDigest,
 			BaseEnv:                baseConfig.Env,
 			BaseImageStoredLocally: baseImageStoredLocally,
-			SaveStage:              stagesDependencies[i] > 0,
+			SaveStage:              savedStageDeps[i] > 0,
 			Push:                   i == pushStage,
 			Final:                  i == finalStage,
+			Test:                   i == testStage,
+			TestOnly:               testStage != -1 && !nonTestUsed[i],
 			MetaArgs:               metaArgs,
 			Index:                  i,
 			Platform:               platform,
 			Reset:                  stage.Reset,
 		}
 	}
+	if testStage != -1 && (stagesDependencies[testStage] > 0 || copyDependencies[testStage] > 0) {
+		return nil, nil, fmt.Errorf("--test-target %q cannot be referenced by another stage", opts.TestTarget)
+	}
 	for i, s := range kanikoStages {
 		if buildTargets[i] || stagesDependencies[i] > 0 || copyDependencies[i] > 0 {
 			if s.BaseImageStoredLocally {
 				kanikoStages[i].Platform = kanikoStages[s.BaseImageIndex].Platform
 			}
-			if s.BaseImageStoredLocally && s.BaseImageIndex != pushStage && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && len(s.Reset) == 0 {
+			if s.BaseImageStoredLocally && s.BaseImageIndex != pushStage && kanikoStages[s.BaseImageIndex].TestOnly == s.TestOnly && stagesDependencies[s.BaseImageIndex] == 1 && copyDependencies[s.BaseImageIndex] == 0 && len(s.Reset) == 0 {
 				sb := kanikoStages[s.BaseImageIndex]
 				// squash stages[i] into stages[i].BaseName
 				logrus.Infof("Squashing stages: %s into %s", s.Name, sb.Name)
@@ -547,13 +591,14 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 				// the current stage might depend on other stages so it is not safe to move it.
 				kanikoStages[i] = Squash(sb, s)
 				stagesDependencies[s.BaseImageIndex] = 0
+				savedStageDeps[s.BaseImageIndex] = 0
 			}
 		}
 	}
 	var onlyUsedStages []config.KanikoStage
 	for i, s := range kanikoStages {
 		if allStages || buildTargets[i] || stagesDependencies[i] > 0 || copyDependencies[i] > 0 {
-			s.SaveStage = stagesDependencies[i] > 0
+			s.SaveStage = savedStageDeps[i] > 0
 			onlyUsedStages = append(onlyUsedStages, s)
 		}
 	}
@@ -677,6 +722,8 @@ func Squash(a, b config.KanikoStage) config.KanikoStage {
 		BaseImageIndex:         a.BaseImageIndex,
 		Push:                   b.Push,
 		Final:                  b.Final,
+		Test:                   b.Test,
+		TestOnly:               a.TestOnly && b.TestOnly,
 		BaseImageStoredLocally: a.BaseImageStoredLocally,
 		SaveStage:              b.SaveStage,
 		MetaArgs:               append(a.MetaArgs, b.MetaArgs...),

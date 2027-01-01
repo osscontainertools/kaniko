@@ -472,6 +472,13 @@ Set this flag to indicate which stages to build. If multiple targets are configu
 If not set we implicitly target the last stage of the Dockerfile.
 On the warmer it caches only the images those stages need, and without it every stage is warmed. The warmer requires `FF_KANIKO_WARMER_EXECUTOR_PARITY=true` for it.
 
+## Flag `--test-target`
+
+Set this flag to run a test-only Dockerfile stage written as `FROM <target> AS <test-target>` against the built target image before pushing.
+Requires `--target`, and the named stage must use the target stage as its `FROM` base and cannot be referenced by another stage or listed in `--target`.
+The test stage is never cached, takes no snapshots, and is discarded after running so the built image is not modified. If the test stage fails, the build fails and the built image is not pushed.
+On the warmer it also warms the images needed by the test stage, and requires `FF_KANIKO_WARMER_EXECUTOR_PARITY=true`.
+
 ## Flag `--use-new-run`
 
 Using this flag enables an experimental implementation of the Run command which

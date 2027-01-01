@@ -1,0 +1,16 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}alpine AS app
+ARG TARGETSTAGE
+ENV APP_ENV=production
+LABEL app=true
+WORKDIR /app
+RUN echo "built:${TARGETSTAGE}" > /app/data.txt
+
+FROM ${IMAGE_REPO}alpine AS test-tools
+RUN printf '#!/bin/sh\nset -e\ntest "$(cat /app/data.txt)" = "built:app"\ntest "$APP_ENV" = "production"\necho "TEST_TARGET_PASSED"\n' > /check.sh && chmod +x /check.sh
+
+FROM app AS test
+COPY --from=test-tools /check.sh /check.sh
+ENV TEST_ONLY_ENV=should_not_leak
+LABEL test_only=should_not_leak
+RUN /check.sh && echo "mutated" > /app/data.txt && touch /test_only_file

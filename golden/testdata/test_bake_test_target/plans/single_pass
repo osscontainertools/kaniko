@@ -1,0 +1,34 @@
+FROM base.example.com/alpine:latest AS app
+  FETCH base.example.com/alpine:latest
+  UNPACK base.example.com/alpine:latest
+RUN echo app > /app
+CLEAN
+
+FROM base.example.com/tools:latest AS test-tools
+  STREAM base.example.com/tools:latest
+  SKIP SNAPSHOTS
+RUN echo check > /check
+SAVE FILES [/check] /kaniko/deps/1
+CLEAN
+
+FROM app AS app-test
+  UNPACK app
+  SKIP SNAPSHOTS
+COPY --from=test-tools /check /check
+RUN /check /app
+CLEAN
+
+FROM base.example.com/alpine:latest AS worker
+  FETCH base.example.com/alpine:latest
+  UNPACK base.example.com/alpine:latest
+RUN echo worker > /worker
+
+FROM worker AS worker-test
+  SKIP SNAPSHOTS
+RUN test -f /worker
+PUSH [registry.example.com/app:latest]
+  UPLOAD sha256:958f4196fcbf9ef8afbef9884c934323f80e4592a12ca4919324881cc832f708
+  UPLOAD RUN echo app > /app
+PUSH [registry.example.com/worker:latest]
+  UPLOAD sha256:958f4196fcbf9ef8afbef9884c934323f80e4592a12ca4919324881cc832f708
+  UPLOAD RUN echo worker > /worker
