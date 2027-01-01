@@ -116,6 +116,7 @@ type KanikoOptions struct {
 	RequireDigest                bool
 	RequireAddChecksum           bool
 	WarmerMode                   bool
+	StructureConfig              string
 }
 
 type KanikoGitOptions struct {

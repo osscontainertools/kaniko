@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "2.0.0",
+  "metadataTest": {
+    "envVars": [
+      {"key": "APP", "value": "minimal"}
+    ],
+    "labels": [
+      {"key": "tier", "value": "minimal"}
+    ],
+    "exposedPorts": ["8080"]
+  },
+  "fileExistenceTests": [
+    {
+      "name": "shell exists in base layer",
+      "path": "/bin/sh",
+      "shouldExist": true,
+      "uid": 0,
+      "gid": 0,
+      "isExecutableBy": "any"
+    },
+    {
+      "name": "nonexistent file absent",
+      "path": "/app/missing",
+      "shouldExist": false
+    }
+  ],
+  "fileContentTests": [
+    {
+      "name": "passwd content from base layer",
+      "path": "/etc/passwd",
+      "expectedContents": ["root:x:0:0"],
+      "excludedContents": ["nonexistent_user_xyz"]
+    }
+  ]
+}

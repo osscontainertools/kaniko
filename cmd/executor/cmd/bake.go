@@ -210,6 +210,20 @@ than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 					}
 				}
 			}
+			if topts.StructureConfig != "" {
+				if target.StructureConfig != "" && target.Context != "" && remote && !filepath.IsAbs(topts.StructureConfig) {
+					topts.StructureConfig = filepath.Join(c.dockerfileBase, topts.StructureConfig)
+				}
+				dest := config.StructureConfigPath
+				if store {
+					dest = filepath.Join(config.KanikoBuildContextsDir, fmt.Sprintf("structure-config-%d.json", i))
+				}
+				err := resolveStructureConfigPath(&topts, c.dockerfileBase, dest)
+				if err != nil {
+					return fmt.Errorf("error resolving structure config of target %q: %w", target.ID, err)
+				}
+				in.structureConfig = topts.StructureConfig
+			}
 			inputs[i] = in
 		}
 		// tracing reads the first target's Dockerfile through opts when it exports.
@@ -219,9 +233,10 @@ than buildx's. A docker-bake.hcl will not parse. Inherits are not supported.`,
 }
 
 type targetInputs struct {
-	stored     string
-	srcContext string
-	dockerfile string
-	source     buildenv.Source
-	ci         buildenv.CI
+	stored          string
+	srcContext      string
+	dockerfile      string
+	structureConfig string
+	source          buildenv.Source
+	ci              buildenv.CI
 }

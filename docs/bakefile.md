@@ -63,6 +63,7 @@ target "app" {
 - `context`: Path to the build context for this target. Relative paths are resolved relative to the working directory.
 - `context_sub_path`: Sub path within the target's context, like [`--context-sub-path`](cli.md#flag---context-sub-path).
 - `dockerfile`: Path to the Dockerfile for this target. Relative paths are resolved relative to the target's context, or without one to the working directory.
+- `structure_config`: Path to a container-structure-test v2 JSON config for this target, like [`--structure-config`](cli.md#flag---structure-config). Relative paths resolve the same way as `dockerfile`.
 
 ## Variables
 
@@ -168,7 +169,7 @@ executor bake /workspace/kaniko-bake.hcl \
   --context /workspace
 ```
 
-`context`, `context_sub_path` and `dockerfile` can also be overridden with `--set`. Relative paths resolve the same way as in the bakefile:
+`context`, `context_sub_path`, `dockerfile` and `structure_config` can also be overridden with `--set`. Relative paths resolve the same way as in the bakefile:
 
 ```shell
 executor bake /workspace/kaniko-bake.hcl \

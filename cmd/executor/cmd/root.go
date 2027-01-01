@@ -41,6 +41,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/executor"
 	"github.com/osscontainertools/kaniko/pkg/hint"
 	"github.com/osscontainertools/kaniko/pkg/logging"
+	"github.com/osscontainertools/kaniko/pkg/structuretest"
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/tracing"
 	"github.com/osscontainertools/kaniko/pkg/util"
@@ -227,6 +228,12 @@ func runBuild(opts *config.KanikoOptions) error {
 	if err := resolveDockerfilePath(opts); err != nil {
 		return fmt.Errorf("error resolving dockerfile path: %w", err)
 	}
+	if opts.StructureConfig != "" {
+		err := resolveStructureConfigPath(opts, opts.SrcContext, config.StructureConfigPath)
+		if err != nil {
+			return fmt.Errorf("error resolving structure config path: %w", err)
+		}
+	}
 	return runBuildTargets(opts, targets, nil)
 }
 
@@ -246,6 +253,9 @@ func ApplyTarget(opts *config.KanikoOptions, target bake.ResolvedTarget) error {
 	}
 	if target.Dockerfile != "" {
 		opts.DockerfilePath = target.Dockerfile
+	}
+	if target.StructureConfig != "" {
+		opts.StructureConfig = target.StructureConfig
 	}
 	if len(target.BuildArg) > 0 {
 		opts.BuildArgs = target.BuildArgs()
@@ -421,6 +431,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 				}
 			}
 			topts.SrcContext, topts.DockerfilePath, topts.ContextSource, topts.CI = in.srcContext, in.dockerfile, in.source, in.ci
+			topts.StructureConfig = in.structureConfig
 		}
 		switch {
 		case target.ID == "":
@@ -560,6 +571,7 @@ func AddSharedBuildFlags(cmd *cobra.Command, opts *config.KanikoOptions) {
 	cmd.Flags().BoolVarP(&opts.Dryrun, "dryrun", "", false, "Whether to only run a plan")
 	cmd.Flags().BoolVarP(&opts.RequireAddChecksum, "require-add-checksum", "", false, "Fail if a remote ADD source does not specify a checksum")
 	cmd.Flags().BoolVarP(&opts.RequireDigest, "require-digest", "", false, "Fail if a base image is not pinned by digest")
+	cmd.Flags().StringVarP(&opts.StructureConfig, "structure-config", "", "", "Path to a container-structure-test JSON config file to run against the target stage")
 
 	AddRegistryOptionsFlags(cmd, &opts.RegistryOptions)
 
@@ -718,6 +730,31 @@ func resolveDockerfilePath(opts *config.KanikoOptions) error {
 		return copyDockerfile(opts)
 	}
 	return errors.New("please provide a valid path to a Dockerfile within the build context with --dockerfile")
+}
+
+func resolveStructureConfigPath(opts *config.KanikoOptions, contextDir, dest string) error {
+	var src string
+	switch {
+	case util.FilepathExists(opts.StructureConfig):
+		src = opts.StructureConfig
+	case contextDir != "" && util.FilepathExists(filepath.Join(contextDir, opts.StructureConfig)):
+		src = filepath.Join(contextDir, opts.StructureConfig)
+	default:
+		return fmt.Errorf("structure config file %q not found", opts.StructureConfig)
+	}
+	abs, err := filepath.Abs(src)
+	if err != nil {
+		return fmt.Errorf("getting absolute path for structure config: %w", err)
+	}
+	if abs != filepath.Clean(dest) {
+		err = util.CopyFileInternal(abs, dest, util.FileContext{})
+		if err != nil {
+			return fmt.Errorf("copying structure config: %w", err)
+		}
+	}
+	opts.StructureConfig = dest
+	_, err = structuretest.Load(opts.StructureConfig)
+	return err
 }
 
 func resolveSecrets() error {

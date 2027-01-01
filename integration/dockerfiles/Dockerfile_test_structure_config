@@ -1,0 +1,24 @@
+# Verify --structure-config runs metadata, fileExistence, and fileContent tests
+# against the target stage without altering the built image.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox AS builder
+RUN mkdir -p /build \
+    && printf 'mode=production\nport=8080\n' > /build/config.ini \
+    && chmod 0644 /build/config.ini \
+    && touch /only-in-builder
+
+FROM ${IMAGE_REPO}busybox AS target
+ENV APP_ENV=production APP_VERSION=v1.2
+LABEL org.example.app=structure-test org.example.rev=abcdef
+EXPOSE 8080
+VOLUME /data
+WORKDIR /app
+RUN printf '#!/bin/sh\necho ok\n' > /app/run.sh \
+    && chmod 0755 /app/run.sh \
+    && ln -s config.ini /app/current.ini \
+    && touch /app/removed.txt
+RUN rm /app/removed.txt
+COPY --from=builder /build/config.ini /app/config.ini
+USER 1000:1000
+ENTRYPOINT ["/app/run.sh"]
+CMD ["--serve"]

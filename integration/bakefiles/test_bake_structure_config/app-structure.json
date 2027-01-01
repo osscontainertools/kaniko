@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "2.0.0",
+  "metadataTest": {
+    "envVars": [
+      {"key": "ROLE", "value": "app"}
+    ]
+  },
+  "fileExistenceTests": [
+    {"name": "app file exists", "path": "/app.txt", "shouldExist": true},
+    {"name": "tools file absent", "path": "/tools.txt", "shouldExist": false}
+  ],
+  "fileContentTests": [
+    {"name": "app content", "path": "/app.txt", "expectedContents": ["hello from app"]}
+  ]
+}

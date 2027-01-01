@@ -1,0 +1,6 @@
+# Verify --structure-config inspects image layers when rootfs unpacking is skipped.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+ENV APP=minimal
+LABEL tier=minimal
+EXPOSE 8080

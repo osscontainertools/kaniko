@@ -1,0 +1,7 @@
+# Verify --structure-config checks declared VOLUME paths against finalized image layers
+# rather than the live rootfs when files are written after the VOLUME instruction.
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+RUN mkdir -p /data && printf 'persisted\n' > /data/before-volume.txt
+VOLUME /data
+RUN printf 'ephemeral\n' > /data/after-volume.txt

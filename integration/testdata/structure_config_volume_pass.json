@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "2.0.0",
+  "metadataTest": {
+    "volumes": ["/data"]
+  },
+  "fileExistenceTests": [
+    {
+      "name": "file written before VOLUME exists in image",
+      "path": "/data/before-volume.txt",
+      "shouldExist": true
+    },
+    {
+      "name": "file written after VOLUME is absent from image",
+      "path": "/data/after-volume.txt",
+      "shouldExist": false
+    }
+  ],
+  "fileContentTests": [
+    {
+      "name": "pre-volume file content",
+      "path": "/data/before-volume.txt",
+      "expectedContents": ["persisted"]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "2.0.0",
+  "metadataTest": {
+    "envVars": [
+      {"key": "APP_ENV", "value": "production"}
+    ]
+  },
+  "fileExistenceTests": [
+    {
+      "name": "missing required file",
+      "path": "/app/does-not-exist",
+      "shouldExist": true
+    }
+  ]
+}
