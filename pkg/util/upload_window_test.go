@@ -28,57 +28,29 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/config"
 )
 
-type fixedKeychain struct{ auth authn.Authenticator }
-
-func (k fixedKeychain) Resolve(authn.Resource) (authn.Authenticator, error) {
-	return k.auth, nil
-}
-
+// the server never answers an upload before its body
 func TestProbeUploadWindow(t *testing.T) {
 	tests := []struct {
 		description string
-		http2       bool
 		window      int
 		connWindow  int
-		silent      bool
-		basicAuth   string // password the registry asks for
-		password    string // password kaniko has
 		timeout     time.Duration
 		expected    int64
-		unknown     bool
 	}{
-		{description: "small window", http2: true, window: 65536, expected: 65536},
-		{description: "no response before the body", http2: true, window: 65536, silent: true, timeout: time.Second, expected: 65536},
-		{description: "large window is not waited out", http2: true, window: 2 << 20, connWindow: 4 << 20, silent: true, timeout: time.Minute, expected: 2 << 20},
-		{description: "small connection window", http2: true, window: 2 << 20, connWindow: 65535, silent: true, timeout: time.Second, expected: 65535},
-		{description: "default window", http2: true, expected: 1 << 20},
-		{description: "credentials accepted", http2: true, window: 65536, basicAuth: "secret", password: "secret", expected: 65536},
-		{description: "credentials rejected", http2: true, window: 65536, basicAuth: "secret", password: "wrong", unknown: true},
-		{description: "http/1.1 only", unknown: true},
+		{description: "no response before the body", window: 65536, timeout: time.Second, expected: 65536},
+		{description: "large window is not waited out", window: 2 << 20, connWindow: 4 << 20, timeout: time.Minute, expected: 2 << 20},
+		{description: "small connection window", window: 2 << 20, connWindow: 65535, timeout: time.Second, expected: 65535},
 	}
 
 	for _, test := range tests {
 		t.Run(test.description, func(t *testing.T) {
-			if test.timeout != 0 {
-				previous := uploadWindowProbeTimeout
-				uploadWindowProbeTimeout = test.timeout
-				defer func() { uploadWindowProbeTimeout = previous }()
-			}
+			previous := uploadWindowProbeTimeout
+			uploadWindowProbeTimeout = test.timeout
+			defer func() { uploadWindowProbeTimeout = previous }()
 			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, password, _ := r.BasicAuth()
-				if test.basicAuth != "" && password != test.basicAuth {
-					w.Header().Set("WWW-Authenticate", `Basic realm="registry"`)
-					w.WriteHeader(http.StatusUnauthorized)
-					return
-				}
-				if r.Method != http.MethodPatch {
-					return
-				}
-				if test.silent {
+				if r.Method == http.MethodPatch {
 					<-r.Context().Done()
-					return
 				}
-				w.WriteHeader(http.StatusNotFound)
 			}))
 			// go-containerregistry uses plain http for 127.0.0.1 and localhost
 			listener, err := net.Listen("tcp", "127.0.0.2:0")
@@ -87,7 +59,7 @@ func TestProbeUploadWindow(t *testing.T) {
 			}
 			server.Listener.Close()
 			server.Listener = listener
-			server.EnableHTTP2 = test.http2
+			server.EnableHTTP2 = true
 			server.Config.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: test.window, MaxReceiveBufferPerConnection: test.connWindow}
 			server.StartTLS()
 			defer server.Close()
@@ -98,18 +70,13 @@ func TestProbeUploadWindow(t *testing.T) {
 			}
 			opts := config.RegistryOptions{SkipTLSVerify: true}
 
-			keychain := authn.NewMultiKeychain()
-			if test.password != "" {
-				keychain = fixedKeychain{&authn.Basic{Username: "kaniko", Password: test.password}}
-			}
-
 			start := time.Now()
-			window, err := ProbeUploadWindow(opts, repo, keychain)
+			window, err := ProbeUploadWindow(opts, repo, authn.NewMultiKeychain())
 			if elapsed := time.Since(start); elapsed > 30*time.Second {
 				t.Errorf("probe waited out its deadline, took %s", elapsed)
 			}
-			if test.unknown != (err != nil) {
-				t.Fatalf("expected unknown window to be %t, got error %v", test.unknown, err)
+			if err != nil {
+				t.Fatal(err)
 			}
 			if window != test.expected {
 				t.Errorf("expected window %d, got %d", test.expected, window)

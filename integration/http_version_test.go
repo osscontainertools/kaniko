@@ -17,6 +17,7 @@ limitations under the License.
 package integration
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net"
 	"net/http"
@@ -42,10 +43,12 @@ func TestHTTPVersion(t *testing.T) {
 		description string
 		flags       []string
 		window      int
+		basicAuth   bool
 		warning     bool
 		proto       string
 	}{
 		{description: "auto with a small window", flags: []string{"--http-version=auto"}, window: 64 << 10, warning: true, proto: "HTTP/1.1"},
+		{description: "auto with a small window behind basic auth", flags: []string{"--http-version=auto"}, window: 64 << 10, basicAuth: true, warning: true, proto: "HTTP/1.1"},
 		{description: "auto with a large window", flags: []string{"--http-version=auto"}, window: 2 << 20, proto: "HTTP/2.0"},
 		{description: "2 with a small window", flags: []string{"--http-version=2"}, window: 64 << 10, proto: "HTTP/2.0"},
 		{description: "feature flag with a small window", window: 64 << 10, warning: true, proto: "HTTP/1.1"},
@@ -61,7 +64,13 @@ func TestHTTPVersion(t *testing.T) {
 				r.Out.Host = r.In.Host
 				r.SetXForwarded()
 			}}
+			credentials := base64.StdEncoding.EncodeToString([]byte("kaniko:secret"))
 			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if test.basicAuth && r.Header.Get("Authorization") != "Basic "+credentials {
+					w.Header().Set("WWW-Authenticate", `Basic realm="registry"`)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
 				// the probe patches the all-zero upload
 				data := r.Method == http.MethodPatch || r.Method == http.MethodPut
 				if data && strings.Contains(r.URL.Path, "/blobs/uploads/") && !strings.HasSuffix(r.URL.Path, "/00000000-0000-0000-0000-000000000000") {
@@ -98,6 +107,14 @@ func TestHTTPVersion(t *testing.T) {
 			dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
 			dockerRunFlags = append(dockerRunFlags, "-e", "FF_KANIKO_DISABLE_HTTP2=0", "-e", "FF_KANIKO_PROBE_UPLOAD_WINDOW=1")
 			dockerRunFlags = addCoverageFlags(dockerRunFlags)
+			if test.basicAuth {
+				dockerConfig := filepath.Join(t.TempDir(), "config.json")
+				err = os.WriteFile(dockerConfig, fmt.Appendf(nil, `{"auths":{%q:{"auth":%q}}}`, addr, credentials), 0o644)
+				if err != nil {
+					t.Fatal(err)
+				}
+				dockerRunFlags = append(dockerRunFlags, "-v", dockerConfig+":/kaniko/.docker/config.json:ro")
+			}
 			dockerRunFlags = append(dockerRunFlags, ExecutorImage,
 				"-c", "/workspace",
 				"-f", "/workspace/Dockerfile",
