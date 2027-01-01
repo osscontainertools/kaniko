@@ -1061,8 +1061,10 @@ var outputChecks = map[string]func(string, []byte) error{
 
 var cacheHitOutputChecks = map[string]func(string, []byte) error{
 	"Dockerfile_test_issue_mz523_cache": func(_ string, out []byte) error {
-		if !strings.Contains(string(out), "Using caching version of cmd: COPY context/foo /victim") {
-			return fmt.Errorf("expected a cached COPY")
+		for _, dest := range []string{"/victim", "/other"} {
+			if !strings.Contains(string(out), "Using caching version of cmd: COPY context/foo "+dest) {
+				return fmt.Errorf("expected a cached COPY to %s", dest)
+			}
 		}
 		return nil
 	},

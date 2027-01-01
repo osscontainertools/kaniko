@@ -819,12 +819,17 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		s.dirtyFS = false
 	}
 	reuseFS := shouldUnpack && s.inheritFS
+	// a retained map is rescanned from empty if it is behind the filesystem, or if this stage is going to leave it behind
+	untrackedCache := (!config.FF.SnapshotTrackCachedLayers || opts.SingleSnapshot) && slices.ContainsFunc(s.cmds, func(c commands.DockerCommand) bool {
+		_, ok := c.(commands.Cached)
+		return ok
+	})
+	if s.dirtyFS && (!snapshotter.Synced() || reuseFS && untrackedCache) {
+		snapshotter.Reset()
+	}
 
 	if reuseFS {
 		logrus.Info("Reusing the filesystem of the base stage.")
-		if !snapshotter.Synced() {
-			snapshotter.Reset()
-		}
 	} else if shouldUnpack {
 		t := timing.StartCounted("FS Unpacking")
 
@@ -1280,7 +1285,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 		}
 	}
 	endCmd(nil)
-	// only a stage reusing this filesystem rescans it, this one's later snapshots still need the synced map
+	// only a later stage on this filesystem rescans it, this one's later snapshots still need the synced map
 	if untrackedLayer {
 		snapshotter.Invalidate()
 	}
