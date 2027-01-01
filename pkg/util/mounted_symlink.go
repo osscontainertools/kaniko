@@ -55,7 +55,7 @@ func relocateMountedPaths(dest, path, linkname string) (bool, error) {
 			return err
 		}
 		moved := target + strings.TrimPrefix(p, path)
-		resolved, err := containedJoin(dest, strings.TrimPrefix(moved, dest))
+		resolved, err := ContainedJoin(dest, strings.TrimPrefix(moved, dest))
 		if err != nil {
 			return err
 		}

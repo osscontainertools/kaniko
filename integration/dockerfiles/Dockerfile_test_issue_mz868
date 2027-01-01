@@ -1,0 +1,10 @@
+ARG IMAGE_REPO
+FROM ${IMAGE_REPO}busybox
+
+# mz868: COPY through a dangling symlink writes to the link target.
+RUN mkdir /dest && ln -s /target-file /dest/file && ln -s /target-dir /dest/dir && ln -s /target-deep /dest/deep && ln -s /target-tree /dest/tree
+COPY context/foo /dest/file
+COPY context/foo /dest/dir/foo
+COPY context/foo /dest/deep/a/foo
+COPY context/bar/ /dest/tree/a/
+RUN readlink /dest/dir && cat /target-file /target-dir/foo /target-deep/a/foo && ls -R /target-tree
