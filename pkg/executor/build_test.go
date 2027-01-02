@@ -1605,7 +1605,7 @@ RUN foobar
 			if err != nil {
 				t.Errorf("failed to optimize instructions: %v", err)
 			}
-			_, err = sb.build(*compositeKey, tc.opts, util.FileContext{}, snap, tc.crossStageDeps, nil, map[int]string{}, nil, lc, ci, snapshot.PathRefs{})
+			_, err = sb.build(*compositeKey, tc.opts, util.FileContext{}, snap, tc.crossStageDeps, nil, map[int]string{}, nil, lc, ci, snapshot.PathRefs{}, func() error { return nil })
 			if err != nil {
 				t.Errorf("Expected error to be nil but was %v", err)
 			}

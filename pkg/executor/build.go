@@ -775,7 +775,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 	return finalCacheKey, ci, cfg, nil
 }
 
-func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo, copied snapshot.PathRefs) (_ bool, retErr error) {
+func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo, copied snapshot.PathRefs, waitPushCheck func() error) (_ bool, retErr error) {
 	assert.Assert("executor.stagebuilder.config-nonnull", s.cf != nil, "stageBuilder (index %d) has nil config file", s.index)
 	// Unpack file system to root if we need to.
 	shouldUnpack := false
@@ -879,6 +879,11 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	endCmd := func(error) {}
 	// stop on the way out too: an unended span is never exported
 	defer func() { endCmd(retErr) }()
+	// a build that may not push must not run a RUN or upload a cache layer
+	err := waitPushCheck()
+	if err != nil {
+		return false, err
+	}
 	for index, command := range s.cmds {
 		endCmd(nil)
 		if command == nil {
@@ -2214,7 +2219,7 @@ func stagesOfBakeTarget(stages []config.KanikoStage, bakeTarget int) []config.Ka
 // DoBuild is kept for code that imports kaniko.
 func DoBuild(opts *config.KanikoOptions) (*Output, error) {
 	outputs := make(chan *Output, 1)
-	err := BuildImages([]*config.KanikoOptions{opts}, outputs)
+	err := BuildImages([]*config.KanikoOptions{opts}, outputs, func() error { return nil })
 	if err != nil {
 		return nil, err
 	}
@@ -2248,7 +2253,7 @@ func sourceDateEpoch(metaArgs []instructions.ArgCommand, buildArgs []string) (ti
 }
 
 // bake targets share one build context and either all or none use the cache, see sharesBuild
-func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (retErr error) {
+func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output, waitPushCheck func() error) (retErr error) {
 	opts := bakeTargets[0]
 	started := time.Now()
 	stageFinalCacheKeys := make(map[int]string)
@@ -2696,6 +2701,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 
 	if opts.Cleanup {
 		defer assignIfNil(&retErr, func() error {
+			// a running check may still have to read a certificate file
+			_ = waitPushCheck()
 			if err = util.DeleteFilesystem(); err != nil {
 				return err
 			}
@@ -2876,7 +2883,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		if stage.BaseImageStoredLocally {
 			maps.Copy(copied[stage.Index], copied[stage.BaseImageIndex])
 		}
-		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index])
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index], waitPushCheck)
 		if err != nil {
 			return fmt.Errorf("error building stage: %w", err)
 		}
