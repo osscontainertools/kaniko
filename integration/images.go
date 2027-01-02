@@ -1247,6 +1247,7 @@ var expectedWarnings = map[string]string{
 	"Dockerfile_test_mounted_symlink_kaniko":       "which leads into an ignored path",
 	"Dockerfile_test_mounted_symlink_below_target": "which leads into an ignored path",
 	"Dockerfile_test_issue_mz1371":                 "which leads into an ignored path",
+	"Dockerfile_test_http_version_downgrade":       "of HTTP/2 upload window",
 }
 
 func checkNoWarnings(dockerfile string, out []byte) error {

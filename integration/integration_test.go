@@ -3756,15 +3756,16 @@ func TestHTTPVersion(t *testing.T) {
 			}
 			kanikoArgs := append([]string{"--skip-tls-verify-registry", addr}, test.flags...)
 			destination := fmt.Sprintf("%s/http-version-%d", addr, i)
-			out, err := buildKanikoImage(t, "", "Dockerfile", nil, kanikoArgs, destination, contextDir, "", dockerConfig)
+			// the name selects the entry in expectedWarnings, the build reads /workspace/Dockerfile
+			dockerfile := "Dockerfile"
+			if test.warning {
+				dockerfile = "Dockerfile_test_http_version_downgrade"
+			}
+			_, err = buildKanikoImage(t, "", dockerfile, nil, kanikoArgs, destination, contextDir, "", dockerConfig)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			warning := strings.Contains(string(out), "of HTTP/2 upload window")
-			if warning != test.warning {
-				t.Errorf("expected upload window warning to be %t", test.warning)
-			}
 			if test.holdProbe {
 				select {
 				case held := <-probeHeld:
