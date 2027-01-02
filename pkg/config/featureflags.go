@@ -104,6 +104,7 @@ type FeatureFlags struct {
 	PlatformCacheKey               bool
 	PoolRegistryConnections        bool
 	PrecompileDockerignore         bool
+	PrefetchLayers                 bool
 	PreserveMountedSymlinks        bool
 	ProbeCredentials               bool
 	ProbeUploadWindow              bool
@@ -269,6 +270,7 @@ func InitFeatureFlags() {
 		PlatformCacheKey:               featureFlag("FF_KANIKO_PLATFORM_CACHE_KEY", true),
 		PoolRegistryConnections:        featureFlag("FF_KANIKO_POOL_REGISTRY_CONNECTIONS", true),
 		PrecompileDockerignore:         featureFlag("FF_KANIKO_PRECOMPILE_DOCKERIGNORE", true),
+		PrefetchLayers:                 featureFlag("FF_KANIKO_PREFETCH_LAYERS", false),
 		PreserveMountedSymlinks:        featureFlag("FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS", true),
 		ProbeCredentials:               featureFlag("FF_KANIKO_PROBE_CREDENTIALS", false),
 		ProbeUploadWindow:              featureFlag("FF_KANIKO_PROBE_UPLOAD_WINDOW", false),

@@ -53,6 +53,7 @@ FF_KANIKO_PARALLEL_DELETE=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PARALLEL_PUSH_CHECK=true
+FF_KANIKO_PREFETCH_LAYERS=true
 FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_PROBE_UPLOAD_WINDOW=true
 FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=true
@@ -653,6 +654,13 @@ Will be deprecated in `v1.30.0`.
 `.dockerignore` rebuilds the pattern matcher and recompiles every glob to a regexp on every file. Set this flag to `true` to pre-compile the matcher instead.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_PREFETCH_LAYERS`
+
+kaniko downloads and extracts image layers one at a time.
+Set this flag to `true` to download upcoming layers ahead of extraction.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS`
 

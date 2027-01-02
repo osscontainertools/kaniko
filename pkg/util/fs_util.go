@@ -229,10 +229,21 @@ func GetFSFromLayers(root string, layers []v1.Layer, opts ...FSOpt) ([]string, [
 		return nil, nil, errors.New("must supply an extract function")
 	}
 
+	openLayer := func(_ int, l v1.Layer) (io.ReadCloser, error) {
+		return l.Uncompressed()
+	}
+	if config.FF.PrefetchLayers && len(layers) > 0 {
+		prefetcher := newLayerPrefetcher(layers)
+		defer prefetcher.Close()
+		openLayer = func(i int, _ v1.Layer) (io.ReadCloser, error) {
+			return prefetcher.Open(i)
+		}
+	}
+
 	extractedFiles := []string{}
 	whitedOut := []string{}
 	for i, l := range layers {
-		extracted, removed, err := extractLayer(i, l, root, cfg)
+		extracted, removed, err := extractLayer(i, l, root, cfg, openLayer)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -242,14 +253,14 @@ func GetFSFromLayers(root string, layers []v1.Layer, opts ...FSOpt) ([]string, [
 	return extractedFiles, whitedOut, nil
 }
 
-func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig) ([]string, []string, error) {
+func extractLayer(i int, l v1.Layer, root string, cfg *FSConfig, openLayer func(int, v1.Layer) (io.ReadCloser, error)) ([]string, []string, error) {
 	if mediaType, err := l.MediaType(); err == nil {
 		logrus.Tracef("Extracting layer %d of media type %s", i, mediaType)
 	} else {
 		logrus.Tracef("Extracting layer %d", i)
 	}
 
-	r, err := l.Uncompressed()
+	r, err := openLayer(i, l)
 	if err != nil {
 		return nil, nil, err
 	}
