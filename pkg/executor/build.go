@@ -3355,12 +3355,12 @@ func downloadExtraStages(images map[string]v1.Image, externalImageDigests map[st
 				return err
 			}
 		} else if sharedRemote[digest] {
-			stored, err := loadSharedBase(digest)
+			stored, err := loadSharedBase(digest, true)
 			if err == nil {
 				logrus.Infof("shared-base: loading %s from local store", digest)
 				sourceImage = stored
 			} else {
-				stored, err = storeImage(digest, sourceImage)
+				stored, err = storeImage(digest, sourceImage, true)
 				if err != nil {
 					logrus.Warnf("shared-base: failed to store %s, using registry image: %v", digest, err)
 				} else {
@@ -3412,8 +3412,14 @@ func writeImageLayout(dir string, image v1.Image, ref string) error {
 	}))
 }
 
-func loadSharedBase(digest string) (v1.Image, error) {
+// loadSharedBase returns a stored image or one still being downloaded, see
+// (*baseDownload).image for fallback.
+func loadSharedBase(digest string, fallback bool) (v1.Image, error) {
 	path := filepath.Join(config.KanikoBaseStagesDir, digest)
+	pending, ok := baseDownloads.Load(path)
+	if ok {
+		return pending.(*baseDownload).image(fallback)
+	}
 	out, err := loadFromOCILayout(path)
 	if err != nil {
 		return nil, err
@@ -3687,7 +3693,7 @@ func retrieveBaseImage(stage config.KanikoStage, opts *config.KanikoOptions, sha
 		retries = opts.ImageFSExtractRetry
 	}
 	if shared {
-		stored, err := loadSharedBase(stage.BaseImageDigest)
+		stored, err := loadSharedBase(stage.BaseImageDigest, retries == 0)
 		if err == nil {
 			logrus.Infof("shared-base: loading %s from local store", stage.BaseImageDigest)
 			return stored, nil
@@ -3701,7 +3707,7 @@ func retrieveBaseImage(stage config.KanikoStage, opts *config.KanikoOptions, sha
 		return img, nil
 	}
 	stored, err := util.RetryWithResult(func() (v1.Image, error) {
-		return storeImage(stage.BaseImageDigest, img)
+		return storeImage(stage.BaseImageDigest, img, retries == 0)
 	}, retries, 1000)
 	if err != nil {
 		if retries == 0 {
@@ -3714,7 +3720,10 @@ func retrieveBaseImage(stage config.KanikoStage, opts *config.KanikoOptions, sha
 }
 
 // storeImage adds an image to the shared store and returns the stored copy.
-func storeImage(digest string, img v1.Image) (v1.Image, error) {
+func storeImage(digest string, img v1.Image, fallback bool) (v1.Image, error) {
+	if config.FF.ExtractDuringDownload {
+		return startBaseDownload(digest, img, fallback)
+	}
 	path := filepath.Join(config.KanikoBaseStagesDir, digest)
 	t := timing.Start("Downloading base image")
 	err := writeImageLayout(path, img, digest)
@@ -3722,7 +3731,7 @@ func storeImage(digest string, img v1.Image) (v1.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("writing: %w", err)
 	}
-	stored, err := loadSharedBase(digest)
+	stored, err := loadSharedBase(digest, fallback)
 	if err != nil {
 		return nil, fmt.Errorf("reloading: %w", err)
 	}
