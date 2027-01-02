@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/osscontainertools/kaniko/pkg/hint"
+	"golang.org/x/sys/unix"
 )
 
 type pkgManager struct {
@@ -68,7 +69,10 @@ type PkgRefreshTimes struct {
 }
 
 func StatPkgRefreshDirs() PkgRefreshTimes {
-	times := PkgRefreshTimes{taken: time.Now()}
+	// file timestamps come from the coarse clock, which lags time.Now()
+	var now unix.Timespec
+	_ = unix.ClockGettime(unix.CLOCK_REALTIME_COARSE, &now)
+	times := PkgRefreshTimes{taken: time.Unix(now.Unix())}
 	for i, m := range pkgManagers {
 		info, err := os.Stat(m.refreshDir)
 		if err == nil {
@@ -97,7 +101,7 @@ func ReportStalePkgIndex(written []string, run string, before PkgRefreshTimes) {
 			}
 			// chmod and chown put a file in the layer but keep its modification time
 			info, err := os.Lstat(file)
-			return err == nil && info.ModTime().After(before.taken)
+			return err == nil && !info.ModTime().Before(before.taken)
 		})
 		if !installed || matches(m.index) || !after.dirs[i].Equal(before.dirs[i]) {
 			continue
