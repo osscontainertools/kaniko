@@ -113,6 +113,7 @@ type stageBuilder struct {
 	span            trace.Span
 	stageNames      map[int]string
 	plannedUnpack   *bool
+	forceUnpack     bool
 	layerActions    map[int]layerAction
 	push            bool
 	saveStage       bool
@@ -289,6 +290,7 @@ func newStageBuilder(sourceImage v1.Image, args *dockerfile.BuildArgs, opts *con
 		args:            args.Clone(),
 		push:            stage.Push,
 		saveStage:       stage.SaveStage,
+		forceUnpack:     stage.ForceUnpack,
 	}
 
 	addCacheDir := ""
@@ -775,7 +777,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 	return finalCacheKey, ci, cfg, nil
 }
 
-func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo, copied snapshot.PathRefs, waitPushCheck func() error) (_ bool, retErr error) {
+func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo, copied snapshot.PathRefs, waitPushCheck func() error) (_ bool, retErr error) {
 	assert.Assert("executor.stagebuilder.config-nonnull", s.cf != nil, "stageBuilder (index %d) has nil config file", s.index)
 	// Unpack file system to root if we need to.
 	shouldUnpack := false
@@ -789,10 +791,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			break
 		}
 	}
-	if crossStageDeps {
-		shouldUnpack = true
-	}
-	if s.final && opts.Materialize {
+	if s.forceUnpack {
 		shouldUnpack = true
 	}
 	if s.index == 0 && opts.InitialFSUnpacked {
@@ -2197,7 +2196,7 @@ func RenderStages(w io.Writer, stages []config.KanikoStage, cacheInfo []*stageCa
 			printf("SAVE FILES %v %s%d\n", filesToSave, config.KanikoInterStageDepsDir, s.Index)
 		}
 		endsBakeTarget := i+1 < len(stages) && stages[i+1].BakeTarget != s.BakeTarget
-		if !config.FF.ImageStages || (s.Unpack || (s.Index == 0 && opts.InitialFSUnpacked)) && !s.KeepFS || endsBakeTarget {
+		if s.CleanAfter || endsBakeTarget {
 			printf("CLEAN\n")
 		}
 		printf("\n")
@@ -2596,11 +2595,16 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output, wa
 		}
 	}
 
+	for i, s := range kanikoStages {
+		hasDependants := len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0
+		kanikoStages[i].ForceUnpack = hasDependants || (s.Final && bakeTargets[s.BakeTarget].Materialize)
+	}
+
 	var layerActions map[int]map[int]layerAction
 	if opts.Cache && config.FF.CacheLookahead && config.FF.SharedLayerCache {
 		layerActions = map[int]map[int]layerAction{}
 		for i, bakeTarget := range bakeTargets {
-			actions, err := sharedLayers(stagesOfBakeTarget(kanikoStages, i), cacheInfo, crossStageDependencies, mountDependencies, bakeTarget, fileContexts[i])
+			actions, err := sharedLayers(stagesOfBakeTarget(kanikoStages, i), cacheInfo, bakeTarget, fileContexts[i])
 			if err != nil {
 				return err
 			}
@@ -2610,7 +2614,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output, wa
 
 	unpacks := map[int]bool{}
 	for i, bakeTarget := range bakeTargets {
-		targetUnpacks, err := needsUnpack(stagesOfBakeTarget(kanikoStages, i), cacheInfo, crossStageDependencies, mountDependencies, layerActions, bakeTarget, fileContexts[i])
+		targetUnpacks, err := needsUnpack(stagesOfBakeTarget(kanikoStages, i), cacheInfo, layerActions, bakeTarget, fileContexts[i])
 		if err != nil {
 			return err
 		}
@@ -2619,9 +2623,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output, wa
 	for i := range kanikoStages {
 		kanikoStages[i].Unpack = unpacks[kanikoStages[i].Index]
 	}
-	if config.FF.SkipInterstageCleanup && config.FF.ImageStages {
-		kanikoStages = planStageReuse(kanikoStages, opts)
-	}
+	kanikoStages = planCleanup(kanikoStages, opts)
 
 	var sharedRemote map[string]bool
 	if config.FF.SharedBaseCache {
@@ -2878,12 +2880,11 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output, wa
 		}
 
 		stageArgs[stage.Index] = sb.args
-		crossStageDeps := len(crossStageDependencies[stage.Index]) > 0 || len(mountDependencies[stage.Index]) > 0
 		copied[stage.Index] = snapshot.PathRefs{}
 		if stage.BaseImageStoredLocally {
 			maps.Copy(copied[stage.Index], copied[stage.BaseImageIndex])
 		}
-		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index], waitPushCheck)
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index], waitPushCheck)
 		if err != nil {
 			return fmt.Errorf("error building stage: %w", err)
 		}
@@ -3102,7 +3103,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output, wa
 		saveTimer.End()
 
 		// Delete the filesystem
-		if !config.FF.ImageStages || heldStage >= 0 && !stage.KeepFS {
+		if !config.FF.ImageStages || heldStage >= 0 && stage.CleanAfter {
 			if err := util.DeleteFilesystem(); err != nil {
 				return fmt.Errorf("deleting file system after stage %d: %w", stage.Index, err)
 			}
@@ -3452,17 +3453,19 @@ func sharedRemoteImages(stages []config.KanikoStage, externalImageDigests map[st
 }
 
 // sync with the filesystem reuse in stageBuilder.build and BuildImages
-func planStageReuse(stages []config.KanikoStage, opts *config.KanikoOptions) []config.KanikoStage {
+func planCleanup(stages []config.KanikoStage, opts *config.KanikoOptions) []config.KanikoStage {
 	planned := slices.Clone(stages)
 	held := -1
 	// writes below an ignored volume survive cleanups and never reach the image, so a later filesystem can't be trusted
 	ignoredVolume := false
 	for i, s := range planned {
-		if s.Unpack || (s.Index == 0 && opts.InitialFSUnpacked) {
-			if !ignoredVolume && held >= 0 && s.BaseImageStoredLocally && s.BaseImageIndex == planned[held].Index && len(s.Reset) == 0 {
+		onRootFS := s.Unpack || (s.Index == 0 && opts.InitialFSUnpacked)
+		planned[i].CleanAfter = !config.FF.ImageStages || onRootFS
+		if onRootFS {
+			if config.FF.SkipInterstageCleanup && config.FF.ImageStages && !ignoredVolume && held >= 0 && s.BaseImageStoredLocally && s.BaseImageIndex == planned[held].Index && len(s.Reset) == 0 {
 				planned[i].InheritFS = true
 				for j := held; j < i; j++ {
-					planned[j].KeepFS = true
+					planned[j].CleanAfter = false
 				}
 			}
 			held = i
@@ -3475,13 +3478,13 @@ func planStageReuse(stages []config.KanikoStage, opts *config.KanikoOptions) []c
 	return planned
 }
 
-func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, crossStageDependencies map[int][]string, mountDependencies map[int][]string, layerActions map[int]map[int]layerAction, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]bool, error) {
+func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, layerActions map[int]map[int]layerAction, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]bool, error) {
 	unpacks := map[int]bool{}
 	for _, s := range stages {
 		switch {
 		case s.Index == 0 && opts.InitialFSUnpacked:
 			unpacks[s.Index] = false
-		case len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0 || (s.Final && opts.Materialize):
+		case s.ForceUnpack:
 			unpacks[s.Index] = true
 		default:
 			unpack := false
@@ -3501,7 +3504,7 @@ func needsUnpack(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cross
 	return unpacks, nil
 }
 
-func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, crossStageDependencies map[int][]string, mountDependencies map[int][]string, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]map[int]layerAction, error) {
+func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, opts *config.KanikoOptions, fileContext util.FileContext) (map[int]map[int]layerAction, error) {
 	type use struct {
 		key      string
 		stage    int
@@ -3513,7 +3516,7 @@ func sharedLayers(stages []config.KanikoStage, cacheInfo []*stageCacheInfo, cros
 	for _, s := range stages {
 		ci := cacheInfo[s.Index]
 		// sync with shouldUnpack and unpacked in stageBuilder.build
-		unpack := len(crossStageDependencies[s.Index]) > 0 || len(mountDependencies[s.Index]) > 0 || (s.Final && opts.Materialize) || (s.Index == 0 && opts.InitialFSUnpacked)
+		unpack := s.ForceUnpack || (s.Index == 0 && opts.InitialFSUnpacked)
 		// sync with stopCache in stageBuilder.optimize
 		stopCache := false
 		var stageUses []use
