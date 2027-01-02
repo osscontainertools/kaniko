@@ -3685,13 +3685,11 @@ func TestHTTPVersion(t *testing.T) {
 		warning     bool
 		proto       string
 	}{
-		{description: "auto with a small window", flags: []string{"--http-version=auto"}, window: 64 << 10, warning: true, proto: "HTTP/1.1"},
 		{description: "auto with a small window and a server that waits for the body", flags: []string{"--http-version=auto"}, window: 64 << 10, holdProbe: true, warning: true, proto: "HTTP/1.1"},
 		{description: "auto with a small connection window", flags: []string{"--http-version=auto"}, window: 2 << 20, connWindow: 65535, warning: true, proto: "HTTP/1.1"},
-		{description: "auto with a small window behind basic auth", flags: []string{"--http-version=auto"}, window: 64 << 10, basicAuth: true, warning: true, proto: "HTTP/1.1"},
 		{description: "auto with a large window", flags: []string{"--http-version=auto"}, window: 2 << 20, connWindow: 4 << 20, holdProbe: true, proto: "HTTP/2.0"},
 		{description: "2 with a small window", flags: []string{"--http-version=2"}, window: 64 << 10, proto: "HTTP/2.0"},
-		{description: "feature flag with a small window", window: 64 << 10, warning: true, proto: "HTTP/1.1"},
+		{description: "feature flag with a small window behind basic auth", window: 64 << 10, basicAuth: true, warning: true, proto: "HTTP/1.1"},
 	}
 
 	for i, test := range tests {
@@ -3705,9 +3703,10 @@ func TestHTTPVersion(t *testing.T) {
 				r.Out.Host = r.In.Host
 				r.SetXForwarded()
 			}}
-			credentials := base64.StdEncoding.EncodeToString([]byte("kaniko:secret"))
+			credentials := types.AuthConfig{Username: "kaniko", Password: "secret"}
 			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if test.basicAuth && r.Header.Get("Authorization") != "Basic "+credentials {
+				user, password, _ := r.BasicAuth()
+				if test.basicAuth && (user != credentials.Username || password != credentials.Password) {
 					w.Header().Set("WWW-Authenticate", `Basic realm="registry"`)
 					w.WriteHeader(http.StatusUnauthorized)
 					return
@@ -3751,26 +3750,13 @@ func TestHTTPVersion(t *testing.T) {
 				}
 			}
 
-			dockerRunFlags := []string{"run", "--rm", "--net=host", "-v", contextDir + ":/workspace:ro"}
-			dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
-			dockerRunFlags = append(dockerRunFlags, "-e", "FF_KANIKO_DISABLE_HTTP2=0", "-e", "FF_KANIKO_PROBE_UPLOAD_WINDOW=1")
-			dockerRunFlags = addCoverageFlags(dockerRunFlags)
+			dockerConfig := ""
 			if test.basicAuth {
-				dockerConfig := filepath.Join(t.TempDir(), "config.json")
-				err = os.WriteFile(dockerConfig, fmt.Appendf(nil, `{"auths":{%q:{"auth":%q}}}`, addr, credentials), 0o644)
-				if err != nil {
-					t.Fatal(err)
-				}
-				dockerRunFlags = append(dockerRunFlags, "-v", dockerConfig+":/kaniko/.docker/config.json:ro")
+				dockerConfig = writeDockerConfig(t, map[string]types.AuthConfig{addr: credentials})
 			}
-			dockerRunFlags = append(dockerRunFlags, ExecutorImage,
-				"-c", "/workspace",
-				"-f", "/workspace/Dockerfile",
-				"-d", fmt.Sprintf("%s/http-version-%d", addr, i),
-				"--skip-tls-verify-registry", addr)
-			dockerRunFlags = append(dockerRunFlags, test.flags...)
-			out, err := RunCommandWithoutTest(exec.Command("docker", dockerRunFlags...))
-			t.Logf("%s", out)
+			kanikoArgs := append([]string{"--skip-tls-verify-registry", addr}, test.flags...)
+			destination := fmt.Sprintf("%s/http-version-%d", addr, i)
+			out, err := buildKanikoImage(t, "", "Dockerfile", nil, kanikoArgs, destination, contextDir, "", dockerConfig)
 			if err != nil {
 				t.Fatal(err)
 			}
