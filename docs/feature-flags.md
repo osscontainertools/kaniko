@@ -53,6 +53,7 @@ FF_KANIKO_PARALLEL_DELETE=true
 FF_KANIKO_PARALLEL_GUNZIP=true
 FF_KANIKO_PARALLEL_HASH=true
 FF_KANIKO_PARALLEL_PUSH_CHECK=true
+FF_KANIKO_PARALLEL_REGISTRY_FETCH=true
 FF_KANIKO_PREFETCH_LAYERS=true
 FF_KANIKO_PROBE_CREDENTIALS=true
 FF_KANIKO_PROBE_UPLOAD_WINDOW=true
@@ -606,6 +607,14 @@ Becomes default in `v1.30.0`.
 
 Before building, kaniko checks its permissions on each destination and cache repository one at a time.
 Set this flag to `true` to check them in parallel.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
+
+## Flag `FF_KANIKO_PARALLEL_REGISTRY_FETCH`
+
+kaniko fetches base and external images one after the other.
+Set this flag to `true` to fetch them in parallel.
+Requires `FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
