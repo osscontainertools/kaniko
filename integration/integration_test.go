@@ -1002,71 +1002,67 @@ func TestExpectError(t *testing.T) {
 	}
 }
 
-func testGitBuildcontextHelper(t *testing.T, dockerRef, kanikoRef, imageName string) {
-	dockerfile := fmt.Sprintf("%s/%s/Dockerfile_test_run_2", integrationPath, dockerfilesPath)
-
-	// Build with docker
-	dockerImage := GetDockerImage(config.imageRepo, imageName)
-	dockerCmd := exec.Command("docker",
-		[]string{
-			"build",
-			"--push",
-			"-t", dockerImage,
-			"-f", dockerfile,
-			gitContexts.dockerContext(dockerRef),
-		}...)
-	out, err := RunCommandWithoutTest(dockerCmd)
-	if err != nil {
-		t.Errorf("Failed to build image %s with docker command %q: %s %s", dockerImage, dockerCmd.Args, err, string(out))
-	}
-
-	// Build with kaniko
-	kanikoImage := GetKanikoImage(config.imageRepo, imageName)
-	dockerRunFlags := append([]string{"run", "--net=host"}, gitContexts.kanikoFlags()...)
-	dockerRunFlags = addAuthFlags(dockerRunFlags)
-	dockerRunFlags = addCoverageFlags(dockerRunFlags)
-	dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
-	dockerRunFlags = append(dockerRunFlags, ExecutorImage,
-		"-f", dockerfile,
-		"-d", kanikoImage,
-		"-c", gitContexts.kanikoContext("public", kanikoRef))
-
-	kanikoCmd := exec.Command("docker", dockerRunFlags...)
-
-	out, err = RunCommandWithoutTest(kanikoCmd)
-	if err != nil {
-		t.Errorf("Failed to build image %s with kaniko command %q: %v %s", dockerImage, kanikoCmd.Args, err, string(out))
-	}
-
-	diffoci(t, dockerImage, kanikoImage, "--semantic", "--extra-ignore-file-content")
-}
-
-// TestGitBuildcontext explicitly names the main branch
-// Example:
-//
-//	git://github.com/myuser/repo#refs/heads/main
 func TestGitBuildcontext(t *testing.T) {
 	t.Parallel()
-	testGitBuildcontextHelper(t, "#main", "#refs/heads/main", "Dockerfile_test_git_branch")
-}
+	dockerfile := fmt.Sprintf("%s/%s/Dockerfile_git_context", integrationPath, dockerfilesPath)
+	commit := "#" + gitContexts.commit
 
-// TestGitBuildcontextNoRef builds without any commit / branch reference
-// Example:
-//
-//	git://github.com/myuser/repo
-func TestGitBuildcontextNoRef(t *testing.T) {
-	t.Parallel()
-	testGitBuildcontextHelper(t, "", "", "Dockerfile_test_git_noref")
-}
+	tests := []struct {
+		description string
+		dockerRef   string
+		kanikoRef   string
+		imageName   string
+		flags       []string
+	}{
+		{description: "full branch ref", dockerRef: "#dev", kanikoRef: "#refs/heads/dev", imageName: "Dockerfile_test_git_branch"},
+		{description: "no ref", imageName: "Dockerfile_test_git_noref"},
+		{description: "commit", dockerRef: commit, kanikoRef: commit, imageName: "Dockerfile_test_git_commit"},
+		{description: "plain branch", dockerRef: "#dev", kanikoRef: "#dev", imageName: "Dockerfile_test_git_plain_branch"},
+		{description: "tag", dockerRef: "#refs/tags/v1", kanikoRef: "#refs/tags/v1", imageName: "Dockerfile_test_git_tag"},
+		{description: "branch flag", dockerRef: "#dev", imageName: "Dockerfile_test_git_branch_flag", flags: []string{"--git=branch=dev"}},
+	}
 
-// TestGitBuildcontextExplicitCommit uses an explicit commit hash instead of named reference
-// Example:
-//
-//	git://github.com/myuser/repo#b873088c4a7b60bb7e216289c58da945d0d771b6
-func TestGitBuildcontextExplicitCommit(t *testing.T) {
-	t.Parallel()
-	ref := "#" + gitContexts.commit
-	testGitBuildcontextHelper(t, ref, ref, "Dockerfile_test_git_commit")
+	for _, test := range tests {
+		t.Run(test.description, func(t *testing.T) {
+			t.Parallel()
+
+			// Build with docker
+			dockerImage := GetDockerImage(config.imageRepo, test.imageName)
+			dockerCmd := exec.Command("docker",
+				[]string{
+					"build",
+					"--push",
+					"-t", dockerImage,
+					"-f", dockerfile,
+					gitContexts.dockerContext(test.dockerRef),
+				}...)
+			out, err := RunCommandWithoutTest(dockerCmd)
+			if err != nil {
+				t.Errorf("Failed to build image %s with docker command %q: %s %s", dockerImage, dockerCmd.Args, err, string(out))
+			}
+
+			// Build with kaniko
+			kanikoImage := GetKanikoImage(config.imageRepo, test.imageName)
+			dockerRunFlags := append([]string{"run", "--net=host"}, gitContexts.kanikoFlags()...)
+			dockerRunFlags = addAuthFlags(dockerRunFlags)
+			dockerRunFlags = addCoverageFlags(dockerRunFlags)
+			dockerRunFlags = addKanikoEnvFlags(dockerRunFlags, t.Name())
+			dockerRunFlags = append(dockerRunFlags, ExecutorImage,
+				"-f", dockerfile,
+				"-d", kanikoImage,
+				"-c", gitContexts.kanikoContext("public", test.kanikoRef))
+			dockerRunFlags = append(dockerRunFlags, test.flags...)
+
+			kanikoCmd := exec.Command("docker", dockerRunFlags...)
+
+			out, err = RunCommandWithoutTest(kanikoCmd)
+			if err != nil {
+				t.Errorf("Failed to build image %s with kaniko command %q: %v %s", dockerImage, kanikoCmd.Args, err, string(out))
+			}
+
+			diffoci(t, dockerImage, kanikoImage, "--semantic", "--extra-ignore-file-content")
+		})
+	}
 }
 
 func TestGitBuildcontextSubPath(t *testing.T) {
@@ -2226,6 +2222,7 @@ func TestWarmerTwice(t *testing.T) {
 			// mz364: run as host user so cache files can be removed
 			dockerRunFlags = append(dockerRunFlags, "-u", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()))
 			dockerRunFlags = addAuthFlags(dockerRunFlags)
+			dockerRunFlags = addCoverageFlags(dockerRunFlags)
 			for _, envVariable := range WarmerEnv {
 				dockerRunFlags = append(dockerRunFlags, "-e", envVariable)
 			}

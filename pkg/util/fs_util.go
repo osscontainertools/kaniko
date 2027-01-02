@@ -29,9 +29,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -342,6 +344,15 @@ func DeleteFilesystem() error {
 	t := timing.Start("FS Cleaning")
 	defer t.End()
 	logrus.Info("Deleting filesystem...")
+	if config.FF.ParallelDelete {
+		return deleteFilesystemParallel(max(min(runtime.GOMAXPROCS(0), 8), 1))
+	}
+	return walkDeletablePaths(func(path string, _ fs.DirEntry) error {
+		return os.RemoveAll(path)
+	})
+}
+
+func walkDeletablePaths(onEntry func(path string, info fs.DirEntry) error) error {
 	return fs.WalkDir(FSys, config.RootDir, func(path string, info fs.DirEntry, err error) error {
 		if err != nil {
 			// ignore errors when deleting.
@@ -366,8 +377,100 @@ func DeleteFilesystem() error {
 		if path == config.RootDir {
 			return nil
 		}
-		return os.RemoveAll(path)
+		return onEntry(path, info)
 	})
+}
+
+const deleteBatchSize = 64
+
+func unlinkAll(dirFd int, names []string) {
+	for _, name := range names {
+		_ = unix.Unlinkat(dirFd, name, 0)
+	}
+}
+
+func deleteFilesystemParallel(workers int) error {
+	var trees []string
+	err := walkDeletablePaths(func(path string, info fs.DirEntry) error {
+		if !info.IsDir() {
+			return os.Remove(path)
+		}
+		trees = append(trees, path)
+		return filepath.SkipDir
+	})
+	slots := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	for _, tree := range trees {
+		slots <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			parent, openErr := os.Open(filepath.Dir(tree))
+			if openErr != nil {
+				return
+			}
+			defer parent.Close()
+			removeTree(int(parent.Fd()), tree, slots)
+		})
+	}
+	wg.Wait()
+	// serially, the workers have released their file descriptors
+	for _, tree := range trees {
+		err = errors.Join(err, os.RemoveAll(tree))
+	}
+	return err
+}
+
+// The caller holds a slot.
+func removeTree(parentFd int, path string, slots chan struct{}) {
+	name := filepath.Base(path)
+	fd, err := unix.Openat(parentFd, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		_ = unix.Unlinkat(parentFd, name, 0)
+		return
+	}
+	// ReadDir needs the full path where the filesystem does not report entry types
+	dir := os.NewFile(uintptr(fd), path)
+	entries, _ := dir.ReadDir(-1)
+
+	var wg sync.WaitGroup
+	spawned := false
+	run := func(task func()) {
+		select {
+		case slots <- struct{}{}:
+			spawned = true
+			wg.Go(func() {
+				defer func() { <-slots }()
+				task()
+			})
+		default:
+			task()
+		}
+	}
+
+	var files []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			files = append(files, e.Name())
+			continue
+		}
+		sub := filepath.Join(path, e.Name())
+		run(func() { removeTree(fd, sub, slots) })
+	}
+	for len(files) > deleteBatchSize {
+		batch := files[:deleteBatchSize]
+		files = files[deleteBatchSize:]
+		run(func() { unlinkAll(fd, batch) })
+	}
+	unlinkAll(fd, files)
+
+	if spawned {
+		<-slots
+		wg.Wait()
+		slots <- struct{}{}
+	}
+
+	_ = dir.Close()
+	_ = unix.Unlinkat(parentFd, name, unix.AT_REMOVEDIR)
 }
 
 // isExists returns true if path exists
@@ -768,13 +871,9 @@ func IsInProvidedIgnoreList(path string, wl []IgnoreListEntry) bool {
 	return false
 }
 
-func IsInIgnoreList(path string) bool {
-	return IsInProvidedIgnoreList(path, ignorelist)
-}
-
-func CheckCleanedPathAgainstProvidedIgnoreList(path string, _ []IgnoreListEntry) bool {
-	for _, wl := range ignorelist {
-		if hasCleanedFilepathPrefix(path, wl.Path, wl.PrefixMatchOnly) {
+func CheckCleanedPathAgainstProvidedIgnoreList(path string, wl []IgnoreListEntry) bool {
+	for _, w := range wl {
+		if hasCleanedFilepathPrefix(path, w.Path, w.PrefixMatchOnly) {
 			return true
 		}
 	}
@@ -2063,6 +2162,7 @@ type walkFSResult struct {
 func WalkFS(
 	dir string,
 	existingPaths map[string]struct{},
+	wl []IgnoreListEntry,
 	changeFunc func(string) (FileState, bool, error),
 	workers int,
 ) ([]string, map[string]FileState, map[string]struct{}, error) {
@@ -2080,7 +2180,7 @@ func WalkFS(
 	ch := make(chan walkFSResult, 1)
 
 	go func() {
-		filesAdded, hashes, existingPaths, err := gowalkDir(dir, existingPaths, changeFunc, workers)
+		filesAdded, hashes, existingPaths, err := gowalkDir(dir, existingPaths, wl, changeFunc, workers)
 		ch <- walkFSResult{filesAdded, hashes, existingPaths, err}
 	}()
 
@@ -2096,7 +2196,7 @@ func WalkFS(
 	}
 }
 
-func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(string) (FileState, bool, error), workers int) ([]string, map[string]FileState, map[string]struct{}, error) {
+func gowalkDir(dir string, existingPaths map[string]struct{}, wl []IgnoreListEntry, changeFunc func(string) (FileState, bool, error), workers int) ([]string, map[string]FileState, map[string]struct{}, error) {
 	foundPaths := make([]string, 0)
 	hashes := map[string]FileState{}
 	deletedFiles := existingPaths // Make a reference.
@@ -2108,7 +2208,7 @@ func gowalkDir(dir string, existingPaths map[string]struct{}, changeFunc func(st
 			return err
 		}
 
-		if IsInIgnoreList(path) {
+		if IsInProvidedIgnoreList(path, wl) {
 			if IsDestDir(path) && info.IsDir() {
 				logrus.Tracef("Skipping paths under '%s', as it is an ignored directory", path)
 				return filepath.SkipDir

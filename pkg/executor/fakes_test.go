@@ -41,20 +41,20 @@ type fakeSnapShotter struct {
 	initialized bool
 }
 
-func (f *fakeSnapShotter) Init() error {
+func (f *fakeSnapShotter) Init(_ []util.IgnoreListEntry) error {
 	f.initialized = true
 	return nil
 }
 
-func (f *fakeSnapShotter) TakeSnapshotFS() (string, []string, []string, error) {
+func (f *fakeSnapShotter) TakeSnapshotFS(_ []util.IgnoreListEntry) (string, []string, []string, error) {
 	return f.tarPath, nil, nil, nil
 }
 
-func (f *fakeSnapShotter) TakeSnapshot(_ []string, _ bool) (string, []string, []string, error) {
+func (f *fakeSnapShotter) TakeSnapshot(_ []string, _ []util.IgnoreListEntry, _ bool) (string, []string, []string, error) {
 	return f.tarPath, nil, nil, nil
 }
 
-func (f *fakeSnapShotter) TakeSnapshotDeleted(_ []string, _ map[string]struct{}) (string, []string, []string, error) {
+func (f *fakeSnapShotter) TakeSnapshotDeleted(_ []string, _ []util.IgnoreListEntry, _ map[string]struct{}) (string, []string, []string, error) {
 	return f.tarPath, nil, nil, nil
 }
 
@@ -70,7 +70,7 @@ func (f *fakeSnapShotter) MetadataRewritten(_ []string) map[string]snapshot.Rewr
 	return nil
 }
 
-func (f *fakeSnapShotter) TrackLayer(_, _ []string) error {
+func (f *fakeSnapShotter) TrackLayer(_, _ []string, _ []util.IgnoreListEntry) error {
 	return nil
 }
 

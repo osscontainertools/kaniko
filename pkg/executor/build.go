@@ -84,14 +84,14 @@ var (
 var deferredCachePushes errgroup.Group
 
 type snapShotter interface {
-	Init() error
-	TakeSnapshotFS() (string, []string, []string, error)
-	TakeSnapshot([]string, bool) (string, []string, []string, error)
-	TakeSnapshotDeleted([]string, map[string]struct{}) (string, []string, []string, error)
+	Init([]util.IgnoreListEntry) error
+	TakeSnapshotFS([]util.IgnoreListEntry) (string, []string, []string, error)
+	TakeSnapshot([]string, []util.IgnoreListEntry, bool) (string, []string, []string, error)
+	TakeSnapshotDeleted([]string, []util.IgnoreListEntry, map[string]struct{}) (string, []string, []string, error)
 	Unchanged([]string) []string
 	RemovedLater() map[string][]string
 	MetadataRewritten([]string) map[string]snapshot.Rewritten
-	TrackLayer([]string, []string) error
+	TrackLayer([]string, []string, []util.IgnoreListEntry) error
 	Reset()
 	Invalidate()
 	Synced() bool
@@ -775,7 +775,7 @@ func (s *stageBuilder) optimize(compositeKeyPtr *CompositeCache, cfg v1.Config, 
 	return finalCacheKey, ci, cfg, nil
 }
 
-func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo, copied snapshot.PathRefs) (_ bool, retErr error) {
+func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOptions, fileContext util.FileContext, snapshotter snapShotter, crossStageDeps bool, copySources map[*instructions.CopyCommand][]string, stageFinalCacheKeys map[int]string, externalImageDigests map[string]string, layerCache cache.LayerCache, ci *stageCacheInfo, copied snapshot.PathRefs, waitPushCheck func() error) (_ bool, retErr error) {
 	assert.Assert("executor.stagebuilder.config-nonnull", s.cf != nil, "stageBuilder (index %d) has nil config file", s.index)
 	// Unpack file system to root if we need to.
 	shouldUnpack := false
@@ -853,7 +853,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	origins := map[string]snapshot.LayerOrigin{}
 	if opts.SingleSnapshot && !skipSnapshots && !initSnapshotTaken {
 		t := timing.StartCounted("Initial FS snapshot")
-		err := snapshotter.Init()
+		err := snapshotter.Init(util.IgnoreList())
 		t.End()
 		if err != nil {
 			return false, err
@@ -879,6 +879,11 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 	endCmd := func(error) {}
 	// stop on the way out too: an unended span is never exported
 	defer func() { endCmd(retErr) }()
+	// a build that may not push must not run a RUN or upload a cache layer
+	err := waitPushCheck()
+	if err != nil {
+		return false, err
+	}
 	for index, command := range s.cmds {
 		endCmd(nil)
 		if command == nil {
@@ -914,7 +919,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 			// Take initial snapshot if command does not expect to return
 			// a list of files.
 			t := timing.StartCounted("Initial FS snapshot")
-			err := snapshotter.Init()
+			err := snapshotter.Init(util.IgnoreList())
 			t.End()
 			if err != nil {
 				return false, err
@@ -1111,7 +1116,7 @@ func (s *stageBuilder) build(compositeKey CompositeCache, opts *config.KanikoOpt
 					return false, fmt.Errorf("extracting fs from image: %w", err)
 				}
 				if config.FF.SnapshotTrackCachedLayers && !opts.SingleSnapshot && !skipSnapshots {
-					err := snapshotter.TrackLayer(extracted, whitedOut)
+					err := snapshotter.TrackLayer(extracted, whitedOut, util.IgnoreList())
 					if err != nil {
 						return false, fmt.Errorf("tracking cached layer: %w", err)
 					}
@@ -1323,11 +1328,11 @@ func takeSnapshot(files []string, shdDelete bool, deleted map[string]struct{}, o
 
 	t := timing.StartCounted("Snapshotting FS")
 	if files == nil || opts.SingleSnapshot {
-		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotFS()
+		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotFS(util.IgnoreList())
 	} else if deleted != nil {
-		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotDeleted(files, deleted)
+		snapshot, added, whiteouts, err = snapshotter.TakeSnapshotDeleted(files, util.IgnoreList(), deleted)
 	} else {
-		snapshot, added, whiteouts, err = snapshotter.TakeSnapshot(files, shdDelete)
+		snapshot, added, whiteouts, err = snapshotter.TakeSnapshot(files, util.IgnoreList(), shdDelete)
 	}
 	if err == nil && t.IsRecording() {
 		t.SetAttributes(
@@ -2214,7 +2219,7 @@ func stagesOfBakeTarget(stages []config.KanikoStage, bakeTarget int) []config.Ka
 // DoBuild is kept for code that imports kaniko.
 func DoBuild(opts *config.KanikoOptions) (*Output, error) {
 	outputs := make(chan *Output, 1)
-	err := BuildImages([]*config.KanikoOptions{opts}, outputs)
+	err := BuildImages([]*config.KanikoOptions{opts}, outputs, func() error { return nil })
 	if err != nil {
 		return nil, err
 	}
@@ -2248,7 +2253,7 @@ func sourceDateEpoch(metaArgs []instructions.ArgCommand, buildArgs []string) (ti
 }
 
 // bake targets share one build context and either all or none use the cache, see sharesBuild
-func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (retErr error) {
+func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output, waitPushCheck func() error) (retErr error) {
 	opts := bakeTargets[0]
 	started := time.Now()
 	stageFinalCacheKeys := make(map[int]string)
@@ -2666,7 +2671,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 			logrus.Info("Creating snapshot of build context")
 			t := timing.StartCounted("Snapshotting context")
 			var added []string
-			tarball, added, _, err = snapshotter.TakeSnapshotFS()
+			tarball, added, _, err = snapshotter.TakeSnapshotFS(util.IgnoreList())
 			if err == nil && t.IsRecording() {
 				t.SetAttributes(attribute.Int("kaniko.snapshot.files_added", len(added)))
 				fi, serr := os.Stat(tarball)
@@ -2696,6 +2701,8 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 
 	if opts.Cleanup {
 		defer assignIfNil(&retErr, func() error {
+			// a running check may still have to read a certificate file
+			_ = waitPushCheck()
 			if err = util.DeleteFilesystem(); err != nil {
 				return err
 			}
@@ -2876,7 +2883,7 @@ func BuildImages(bakeTargets []*config.KanikoOptions, outputs chan<- *Output) (r
 		if stage.BaseImageStoredLocally {
 			maps.Copy(copied[stage.Index], copied[stage.BaseImageIndex])
 		}
-		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index])
+		needsRootFS, err := sb.build(*compositeKey, stageOpts, fileContext, snapshotter, crossStageDeps, copySources, stageFinalCacheKeys, externalImageDigests, layerCache, buildCi, copied[stage.Index], waitPushCheck)
 		if err != nil {
 			return fmt.Errorf("error building stage: %w", err)
 		}

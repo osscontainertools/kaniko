@@ -47,6 +47,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/util/proc"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
+	"golang.org/x/sync/errgroup"
 )
 
 var (
@@ -309,16 +310,26 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		logrus.Warn("Kaniko is being run outside of a container. This can have dangerous effects on your system")
 	}
+	if err := resolveRelativePaths(); err != nil {
+		return fmt.Errorf("error resolving relative paths to absolute paths: %w", err)
+	}
 	// mz992: a dryrun only renders the plan, it never pushes a layer or a cache entry.
+	checks := errgroup.Group{}
 	if !opts.Dryrun {
+		var pushing []*config.KanikoOptions
 		for _, target := range targets {
 			topts := *opts
 			if err := ApplyTarget(&topts, target); err != nil {
 				return err
 			}
 			if !topts.NoPush || len(topts.CacheTo) > 0 {
+				pushing = append(pushing, &topts)
+			}
+		}
+		checkPush := func() error {
+			for _, topts := range pushing {
 				check := timing.Start("Checking push permissions")
-				err := executor.CheckPushPermissions(&topts)
+				err := executor.CheckPushPermissions(topts)
 				check.End()
 				if err != nil {
 					logrus.Warnf("make sure you entered the correct tag name, that you are authenticated correctly, and try again.")
@@ -337,10 +348,17 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 					return fmt.Errorf("error checking push permissions: %w", err)
 				}
 			}
+			return nil
 		}
-	}
-	if err := resolveRelativePaths(); err != nil {
-		return fmt.Errorf("error resolving relative paths to absolute paths: %w", err)
+		// without scoped certificates MakeTransport, which the build calls too, appends to a pool the checks read,
+		// and --pre-cleanup can delete a certificate file before a check has loaded it
+		checks.Go(checkPush)
+		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates || opts.PreCleanup {
+			err := checks.Wait()
+			if err != nil {
+				return err
+			}
+		}
 	}
 	if config.FF.IgnoreCacheDir {
 		info, err := os.Stat(opts.CacheDir)
@@ -435,8 +453,12 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		}
 		_, endBuild := timing.Scope("Total Build Time")
 		outputs := make(chan *executor.Output, len(bakeTargets))
-		err := executor.BuildImages(bakeTargets, outputs)
+		err := executor.BuildImages(bakeTargets, outputs, checks.Wait)
 		endBuild()
+		checkErr := checks.Wait()
+		if checkErr != nil {
+			return checkErr
+		}
 		if err != nil {
 			return fmt.Errorf("error building image: %w", err)
 		}
@@ -908,6 +930,23 @@ func resolveRelativePaths() error {
 			return fmt.Errorf("couldn't resolve relative path %s to an absolute path: %w", *p, err)
 		}
 		logrus.Debugf("Resolved relative path %s to %s", relp, *p)
+	}
+
+	for _, certs := range []map[string]string{opts.RegistriesCertificates, opts.RegistriesClientCertificates} {
+		for registry, value := range certs {
+			paths := strings.Split(value, ",")
+			for i, path := range paths {
+				if shdSkip(path) {
+					continue
+				}
+				abs, err := filepath.Abs(path)
+				if err != nil {
+					return fmt.Errorf("couldn't resolve relative path %s to an absolute path: %w", path, err)
+				}
+				paths[i] = abs
+			}
+			certs[registry] = strings.Join(paths, ",")
+		}
 	}
 	return nil
 }

@@ -48,7 +48,7 @@ func TestSnapshotFSFileChange(t *testing.T) {
 		t.Fatalf("Error setting up fs: %s", err)
 	}
 	// Take another snapshot
-	tarPath, _, _, err := snapshotter.TakeSnapshotFS()
+	tarPath, _, _, err := snapshotter.TakeSnapshotFS(util.IgnoreList())
 	if err != nil {
 		t.Fatalf("Error taking snapshot of fs: %s", err)
 	}
@@ -112,7 +112,7 @@ func TestSnapshotFSIsReproducible(t *testing.T) {
 		t.Fatalf("Error setting up fs: %s", err)
 	}
 	// Take another snapshot
-	tarPath, _, _, err := snapshotter.TakeSnapshotFS()
+	tarPath, _, _, err := snapshotter.TakeSnapshotFS(util.IgnoreList())
 	if err != nil {
 		t.Fatalf("Error taking snapshot of fs: %s", err)
 	}
@@ -141,7 +141,7 @@ func TestSnapshotFSChangePermissions(t *testing.T) {
 		t.Fatalf("Error changing permissions on %s: %v", batPath, err)
 	}
 	// Take another snapshot
-	tarPath, _, _, err := snapshotter.TakeSnapshotFS()
+	tarPath, _, _, err := snapshotter.TakeSnapshotFS(util.IgnoreList())
 	if err != nil {
 		t.Fatalf("Error taking snapshot of fs: %s", err)
 	}
@@ -206,7 +206,7 @@ func TestSnapshotFSReplaceDirWithLink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tarPath, _, _, err := snapshotter.TakeSnapshotFS()
+	tarPath, _, _, err := snapshotter.TakeSnapshotFS(util.IgnoreList())
 	if err != nil {
 		t.Fatalf("Error taking snapshot of fs: %s", err)
 	}
@@ -252,7 +252,7 @@ func TestSnapshotFiles(t *testing.T) {
 	filesToSnapshot := []string{
 		filepath.Join(testDir, "foo"),
 	}
-	tarPath, _, _, err := snapshotter.TakeSnapshot(filesToSnapshot, false)
+	tarPath, _, _, err := snapshotter.TakeSnapshot(filesToSnapshot, util.IgnoreList(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestEmptySnapshotFS(t *testing.T) {
 	defer cleanup()
 
 	// Take snapshot with no changes
-	tarPath, _, _, err := snapshotter.TakeSnapshotFS()
+	tarPath, _, _, err := snapshotter.TakeSnapshotFS(util.IgnoreList())
 	if err != nil {
 		t.Fatalf("Error taking snapshot of fs: %s", err)
 	}
@@ -342,7 +342,7 @@ func TestSnapshotPreservesFileOrder(t *testing.T) {
 		}
 
 		// Take a snapshot
-		tarPath, _, _, err := snapshotter.TakeSnapshot(filesToSnapshot, false)
+		tarPath, _, _, err := snapshotter.TakeSnapshot(filesToSnapshot, util.IgnoreList(), false)
 		if err != nil {
 			t.Fatalf("Error taking snapshot of fs: %s", err)
 		}
@@ -373,7 +373,7 @@ func TestSnapshotIncludesParentDirBeforeWhiteoutFile(t *testing.T) {
 
 	// Take a snapshot
 	filesToSnapshot := []string{filepath.Join(testDir, "kaniko/file", "bar/bat")}
-	_, _, _, err = snapshotter.TakeSnapshot(filesToSnapshot, false)
+	_, _, _, err = snapshotter.TakeSnapshot(filesToSnapshot, util.IgnoreList(), false)
 	if err != nil {
 		t.Fatalf("Error taking snapshot of fs: %s", err)
 	}
@@ -397,7 +397,7 @@ func TestSnapshotIncludesParentDirBeforeWhiteoutFile(t *testing.T) {
 	}
 
 	// Take a snapshot again
-	tarPath, _, _, err := snapshotter.TakeSnapshot(filesToSnapshot, true)
+	tarPath, _, _, err := snapshotter.TakeSnapshot(filesToSnapshot, util.IgnoreList(), true)
 	if err != nil {
 		t.Fatalf("Error taking snapshot of fs: %s", err)
 	}
@@ -463,7 +463,7 @@ func TestSnapshotPreservesWhiteoutOrder(t *testing.T) {
 		}
 
 		// Take a snapshot
-		_, _, _, err = snapshotter.TakeSnapshot(filesToSnapshot, false)
+		_, _, _, err = snapshotter.TakeSnapshot(filesToSnapshot, util.IgnoreList(), false)
 		if err != nil {
 			t.Fatalf("Error taking snapshot of fs: %s", err)
 		}
@@ -477,7 +477,7 @@ func TestSnapshotPreservesWhiteoutOrder(t *testing.T) {
 		}
 
 		// Take a snapshot again
-		tarPath, _, _, err := snapshotter.TakeSnapshot(filesToSnapshot, true)
+		tarPath, _, _, err := snapshotter.TakeSnapshot(filesToSnapshot, util.IgnoreList(), true)
 		if err != nil {
 			t.Fatalf("Error taking snapshot of fs: %s", err)
 		}
@@ -507,7 +507,7 @@ func TestSnapshotOmitsUnameGname(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tarPath, _, _, err := snapshotter.TakeSnapshotFS()
+	tarPath, _, _, err := snapshotter.TakeSnapshotFS(util.IgnoreList())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -559,7 +559,8 @@ func setUpTest(t *testing.T) (string, *Snapshotter, func(), error) {
 	// Take the initial snapshot
 	l := NewLayeredMap(util.Hasher())
 	snapshotter := NewSnapshotter(l, testDir, 0)
-	if err := snapshotter.Init(); err != nil {
+	err = snapshotter.Init(util.IgnoreList())
+	if err != nil {
 		return "", nil, nil, fmt.Errorf("initializing snapshotter: %w", err)
 	}
 

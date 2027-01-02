@@ -50,7 +50,11 @@ func startGitServer(dir string) (*gitServer, error) {
 		{"--git-dir", repo, "config", "uploadpack.allowAnySHA1InWant", "true"},
 		{"--git-dir", repo, "--work-tree", "..", "add", "."},
 		{"--git-dir", repo, "--work-tree", "..", "commit", "-q", "-m", "integration"},
-		{"--git-dir", repo, "--work-tree", "..", "commit", "-q", "-m", "tip", "--allow-empty"},
+		// the default branch differs from every other ref, so a build of the wrong ref fails the image comparison
+		{"--git-dir", repo, "--work-tree", "..", "rm", "-q", "--cached", "context/bar/baz"},
+		{"--git-dir", repo, "--work-tree", "..", "commit", "-q", "-m", "tip"},
+		{"--git-dir", repo, "tag", "v1", "main~"},
+		{"--git-dir", repo, "branch", "dev", "main~"},
 		{"--git-dir", repo, "rev-parse", "main~"},
 	} {
 		cmd := exec.Command(gitPath, args...)
