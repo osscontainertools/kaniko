@@ -1003,7 +1003,7 @@ func TestExpectError(t *testing.T) {
 }
 
 func testGitBuildcontextHelper(t *testing.T, dockerRef, kanikoRef, imageName string, kanikoExtraFlags ...string) {
-	dockerfile := fmt.Sprintf("%s/%s/Dockerfile_test_run_2", integrationPath, dockerfilesPath)
+	dockerfile := fmt.Sprintf("%s/%s/Dockerfile_git_context", integrationPath, dockerfilesPath)
 
 	// Build with docker
 	dockerImage := GetDockerImage(config.imageRepo, imageName)
@@ -1048,7 +1048,7 @@ func testGitBuildcontextHelper(t *testing.T, dockerRef, kanikoRef, imageName str
 //	git://github.com/myuser/repo#refs/heads/main
 func TestGitBuildcontext(t *testing.T) {
 	t.Parallel()
-	testGitBuildcontextHelper(t, "#main", "#refs/heads/main", "Dockerfile_test_git_branch")
+	testGitBuildcontextHelper(t, "#dev", "#refs/heads/dev", "Dockerfile_test_git_branch")
 }
 
 // TestGitBuildcontextNoRef builds without any commit / branch reference
@@ -1072,7 +1072,7 @@ func TestGitBuildcontextExplicitCommit(t *testing.T) {
 
 func TestGitBuildcontextPlainBranch(t *testing.T) {
 	t.Parallel()
-	testGitBuildcontextHelper(t, "#main", "#main", "Dockerfile_test_git_plain_branch")
+	testGitBuildcontextHelper(t, "#dev", "#dev", "Dockerfile_test_git_plain_branch")
 }
 
 func TestGitBuildcontextTag(t *testing.T) {
@@ -1082,7 +1082,7 @@ func TestGitBuildcontextTag(t *testing.T) {
 
 func TestGitBuildcontextBranchFlag(t *testing.T) {
 	t.Parallel()
-	testGitBuildcontextHelper(t, "#main", "", "Dockerfile_test_git_branch_flag", "--git=branch=main")
+	testGitBuildcontextHelper(t, "#dev", "", "Dockerfile_test_git_branch_flag", "--git=branch=dev")
 }
 
 func TestGitBuildcontextSubPath(t *testing.T) {
