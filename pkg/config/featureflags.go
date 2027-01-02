@@ -98,13 +98,13 @@ type FeatureFlags struct {
 	ParallelDelete                 bool
 	ParallelGunzip                 bool
 	ParallelHash                   bool
-	ParallelPull                   bool
 	ParallelPushCheck              bool
 	PathScopedRegistryAuth         bool
 	PeekArchiveHeader              bool
 	PlatformCacheKey               bool
 	PoolRegistryConnections        bool
 	PrecompileDockerignore         bool
+	PrefetchLayers                 bool
 	PreserveMountedSymlinks        bool
 	ProbeCredentials               bool
 	RegistryMapPathPrefix          bool
@@ -263,13 +263,13 @@ func InitFeatureFlags() {
 		ParallelDelete:                 featureFlag("FF_KANIKO_PARALLEL_DELETE", false),
 		ParallelGunzip:                 featureFlag("FF_KANIKO_PARALLEL_GUNZIP", false),
 		ParallelHash:                   featureFlag("FF_KANIKO_PARALLEL_HASH", false),
-		ParallelPull:                   featureFlag("FF_KANIKO_PARALLEL_PULL", false),
 		ParallelPushCheck:              featureFlag("FF_KANIKO_PARALLEL_PUSH_CHECK", false),
 		PathScopedRegistryAuth:         featureFlag("FF_KANIKO_PATH_SCOPED_REGISTRY_AUTH", true),
 		PeekArchiveHeader:              featureFlag("FF_KANIKO_PEEK_ARCHIVE_HEADER", true),
 		PlatformCacheKey:               featureFlag("FF_KANIKO_PLATFORM_CACHE_KEY", true),
 		PoolRegistryConnections:        featureFlag("FF_KANIKO_POOL_REGISTRY_CONNECTIONS", true),
 		PrecompileDockerignore:         featureFlag("FF_KANIKO_PRECOMPILE_DOCKERIGNORE", true),
+		PrefetchLayers:                 featureFlag("FF_KANIKO_PREFETCH_LAYERS", false),
 		PreserveMountedSymlinks:        featureFlag("FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS", true),
 		ProbeCredentials:               featureFlag("FF_KANIKO_PROBE_CREDENTIALS", false),
 		RegistryMapPathPrefix:          featureFlag("FF_KANIKO_REGISTRY_MAP_PATH_PREFIX", false),

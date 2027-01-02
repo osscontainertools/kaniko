@@ -232,7 +232,7 @@ func GetFSFromLayers(root string, layers []v1.Layer, opts ...FSOpt) ([]string, [
 	openLayer := func(_ int, l v1.Layer) (io.ReadCloser, error) {
 		return l.Uncompressed()
 	}
-	if config.FF.ParallelPull && len(layers) > 0 {
+	if config.FF.PrefetchLayers && len(layers) > 0 {
 		prefetcher := newLayerPrefetcher(layers)
 		defer prefetcher.Close()
 		openLayer = func(i int, _ v1.Layer) (io.ReadCloser, error) {
