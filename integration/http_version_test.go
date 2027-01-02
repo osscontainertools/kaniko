@@ -43,13 +43,17 @@ func TestHTTPVersion(t *testing.T) {
 		description string
 		flags       []string
 		window      int
+		connWindow  int
+		holdProbe   bool
 		basicAuth   bool
 		warning     bool
 		proto       string
 	}{
 		{description: "auto with a small window", flags: []string{"--http-version=auto"}, window: 64 << 10, warning: true, proto: "HTTP/1.1"},
+		{description: "auto with a small window and a server that waits for the body", flags: []string{"--http-version=auto"}, window: 64 << 10, holdProbe: true, warning: true, proto: "HTTP/1.1"},
+		{description: "auto with a small connection window", flags: []string{"--http-version=auto"}, window: 2 << 20, connWindow: 65535, warning: true, proto: "HTTP/1.1"},
 		{description: "auto with a small window behind basic auth", flags: []string{"--http-version=auto"}, window: 64 << 10, basicAuth: true, warning: true, proto: "HTTP/1.1"},
-		{description: "auto with a large window", flags: []string{"--http-version=auto"}, window: 2 << 20, proto: "HTTP/2.0"},
+		{description: "auto with a large window", flags: []string{"--http-version=auto"}, window: 2 << 20, connWindow: 4 << 20, holdProbe: true, proto: "HTTP/2.0"},
 		{description: "2 with a small window", flags: []string{"--http-version=2"}, window: 64 << 10, proto: "HTTP/2.0"},
 		{description: "feature flag with a small window", window: 64 << 10, warning: true, proto: "HTTP/1.1"},
 	}
@@ -58,6 +62,7 @@ func TestHTTPVersion(t *testing.T) {
 		t.Run(test.description, func(t *testing.T) {
 			var mu sync.Mutex
 			uploads := map[string]string{}
+			probeHeld := make(chan time.Duration, 1)
 			proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 				r.SetURL(registry)
 				// the registry builds upload locations from these
@@ -72,8 +77,15 @@ func TestHTTPVersion(t *testing.T) {
 					return
 				}
 				// the probe patches the all-zero upload
+				probe := strings.HasSuffix(r.URL.Path, "/00000000-0000-0000-0000-000000000000")
+				if probe && test.holdProbe {
+					start := time.Now()
+					<-r.Context().Done()
+					probeHeld <- time.Since(start)
+					return
+				}
 				data := r.Method == http.MethodPatch || r.Method == http.MethodPut
-				if data && strings.Contains(r.URL.Path, "/blobs/uploads/") && !strings.HasSuffix(r.URL.Path, "/00000000-0000-0000-0000-000000000000") {
+				if data && !probe && strings.Contains(r.URL.Path, "/blobs/uploads/") {
 					mu.Lock()
 					uploads[r.Method+" "+r.URL.Path] = r.Proto
 					mu.Unlock()
@@ -88,7 +100,7 @@ func TestHTTPVersion(t *testing.T) {
 			server.Listener.Close()
 			server.Listener = listener
 			server.EnableHTTP2 = true
-			server.Config.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: test.window}
+			server.Config.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: test.window, MaxReceiveBufferPerConnection: test.connWindow}
 			server.StartTLS()
 			defer server.Close()
 			addr := listener.Addr().String()
@@ -130,6 +142,17 @@ func TestHTTPVersion(t *testing.T) {
 			warning := strings.Contains(string(out), "of HTTP/2 upload window")
 			if warning != test.warning {
 				t.Errorf("expected upload window warning to be %t", test.warning)
+			}
+			if test.holdProbe {
+				select {
+				case held := <-probeHeld:
+					// a small window is only known once the 5s probe timeout passes
+					if !test.warning && held > 3*time.Second {
+						t.Errorf("probe waited out a large window, held for %s", held)
+					}
+				case <-time.After(10 * time.Second):
+					t.Error("no probe recorded")
+				}
 			}
 			mu.Lock()
 			defer mu.Unlock()

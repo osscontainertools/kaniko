@@ -40,7 +40,7 @@ import (
 // MinUploadWindow is the window below which HTTP/2 is too slow to push over.
 const MinUploadWindow = 1 << 20
 
-var uploadWindowProbeTimeout = 5 * time.Second
+const uploadWindowProbeTimeout = 5 * time.Second
 
 // authorizationCapture records what an authenticated transport would send as
 // Authorization to target, without sending the request.
