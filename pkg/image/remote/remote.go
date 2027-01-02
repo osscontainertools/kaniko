@@ -82,36 +82,31 @@ func RetrieveRemoteImage(image string, opts config.RegistryOptions, customPlatfo
 }
 
 func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, customPlatform string) (v1.Image, []byte, error) {
-	logrus.Infof("Retrieving image manifest %s", image)
-
-	key := manifestKey{image, customPlatform}
 	result, err, _ := manifestFlight.Do(customPlatform+" "+image, func() (any, error) {
-		manifestMu.Lock()
-		cached, ok := manifestCache[key]
-		manifestMu.Unlock()
-		if ok {
-			logrus.Infof("Returning cached image manifest")
-			return cached, nil
-		}
-		remoteImage, err := retrieveRemoteImageUncached(image, opts, customPlatform)
-		if remoteImage.image != nil {
-			manifestMu.Lock()
-			manifestCache[key] = remoteImage
-			manifestMu.Unlock()
-		}
-		return remoteImage, err
+		img, index, err := retrieveRemoteImageAndIndex(image, opts, customPlatform)
+		return resolvedImage{image: img, index: index}, err
 	})
 	resolved := result.(resolvedImage)
 	return resolved.image, resolved.index, err
 }
 
-func retrieveRemoteImageUncached(image string, opts config.RegistryOptions, customPlatform string) (resolvedImage, error) {
+func retrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, customPlatform string) (v1.Image, []byte, error) {
+	logrus.Infof("Retrieving image manifest %s", image)
+
+	key := manifestKey{image, customPlatform}
+	manifestMu.Lock()
+	cached, ok := manifestCache[key]
+	manifestMu.Unlock()
+	if ok {
+		logrus.Infof("Returning cached image manifest")
+		return cached.image, cached.index, nil
+	}
 	t := timing.Start("Retrieving Source Image")
 	defer t.End()
 
 	ref, err := name.ParseReference(image, name.WeakValidation)
 	if err != nil {
-		return resolvedImage{}, err
+		return nil, nil, err
 	}
 
 	if newRegURLs, found := opts.RegistryMaps[ref.Context().RegistryStr()]; found {
@@ -122,7 +117,7 @@ func retrieveRemoteImageUncached(image string, opts config.RegistryOptions, cust
 
 			remappedRepository, err := remapRepository(ref.Context(), regToMapTo, repositoryPrefix, insecurePull)
 			if err != nil {
-				return resolvedImage{}, err
+				return nil, nil, err
 			}
 
 			remappedRef := setNewRepository(ref, remappedRepository)
@@ -144,6 +139,9 @@ func retrieveRemoteImageUncached(image string, opts config.RegistryOptions, cust
 				continue
 			}
 
+			manifestMu.Lock()
+			manifestCache[key] = remoteImage
+			manifestMu.Unlock()
 			if config.FF.CrossRepoMount {
 				// a registry-map implies that the original also holds the image,
 				// and we might push there, so record it as a possible mount reference too.
@@ -151,11 +149,11 @@ func retrieveRemoteImageUncached(image string, opts config.RegistryOptions, cust
 				mounts.RecordGuess(remoteImage.image, ref.Context())
 			}
 
-			return remoteImage, nil
+			return remoteImage.image, remoteImage.index, nil
 		}
 
 		if len(newRegURLs) > 0 && opts.SkipDefaultRegistryFallback {
-			return resolvedImage{}, fmt.Errorf("image not found on any configured mapped registries for %s", ref)
+			return nil, nil, fmt.Errorf("image not found on any configured mapped registries for %s", ref)
 		}
 	}
 
@@ -163,7 +161,7 @@ func retrieveRemoteImageUncached(image string, opts config.RegistryOptions, cust
 	if opts.InsecurePull || opts.InsecureRegistries.Contains(registryName) {
 		newReg, err := name.NewRegistry(registryName, name.WeakValidation, name.Insecure)
 		if err != nil {
-			return resolvedImage{}, err
+			return nil, nil, err
 		}
 		ref = setNewRegistry(ref, newReg)
 	}
@@ -181,12 +179,15 @@ func retrieveRemoteImageUncached(image string, opts config.RegistryOptions, cust
 
 	var remoteImage resolvedImage
 	if remoteImage, err = util.RetryWithResult(retryFunc, opts.ImageDownloadRetry, 1000); remoteImage.image != nil {
+		manifestMu.Lock()
+		manifestCache[key] = remoteImage
+		manifestMu.Unlock()
 		if config.FF.CrossRepoMount {
 			mounts.RecordImage(remoteImage.image, ref.Context())
 		}
 	}
 
-	return remoteImage, err
+	return remoteImage.image, remoteImage.index, err
 }
 
 // remapRepository adds the {repositoryPrefix}/ to the original repo, and normalizes with an additional library/ if necessary

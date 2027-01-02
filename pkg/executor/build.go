@@ -3283,13 +3283,6 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 	_, endResolve := timing.Scope("Resolving Extra Stage Digests")
 	defer endResolve()
 
-	retrieve := func(from string) (v1.Image, error) {
-		if config.FF.CacheCopyFrom {
-			return image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
-		}
-		return remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
-	}
-
 	// without scoped certificates MakeTransport, which lookups call, appends to a pool other lookups read
 	if config.FF.ParallelRegistryFetch && config.FF.ScopedRegistryCertificates {
 		// fills the manifest cache, the loop below repeats a failed lookup and reports it
@@ -3297,7 +3290,11 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 		group.SetLimit(8)
 		for _, from := range externalImages {
 			group.Go(func() error {
-				_, _ = retrieve(from)
+				if config.FF.CacheCopyFrom {
+					_, _ = image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
+				} else {
+					_, _ = remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
+				}
 				return nil
 			})
 		}
@@ -3340,7 +3337,13 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 
 				// This must be an image name, fetch its manifest.
 				logrus.Debugf("Found extra base image stage %s", from)
-				sourceImage, err := retrieve(from)
+				var sourceImage v1.Image
+				var err error
+				if config.FF.CacheCopyFrom {
+					sourceImage, err = image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
+				} else {
+					sourceImage, err = remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
+				}
 				if err != nil {
 					return nil, nil, err
 				}

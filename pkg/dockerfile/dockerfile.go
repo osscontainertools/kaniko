@@ -437,11 +437,15 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		baseImageStoredLocally := baseImageIndex != -1
 		platform := opts.CustomPlatform
 		if config.FF.FromPlatform && !baseImageStoredLocally && stage.BaseName != constants.NoBaseImage && stage.Platform != "" {
-			var err error
-			platform, err = resolveStagePlatform(stage.Platform, platformArgs)
+			expanded, err := util.ResolveEnvironmentReplacement(stage.Platform, platformArgs, false)
 			if err != nil {
-				return nil, nil, fmt.Errorf("stage %d: %w", i, err)
+				return nil, nil, fmt.Errorf("stage %d: resolving platform %s: %w", i, stage.Platform, err)
 			}
+			parsed, err := platforms.Parse(expanded)
+			if err != nil {
+				return nil, nil, fmt.Errorf("stage %d: parsing platform %q: %w", i, expanded, err)
+			}
+			platform = platforms.Format(platforms.Normalize(parsed))
 		}
 
 		resetOnBuild := slices.Contains(stage.Reset, command.Onbuild)
@@ -661,18 +665,6 @@ func getRemoteConfig(baseName, platform string, metaArgs []instructions.ArgComma
 	return cfg.Config, digest.String(), nil
 }
 
-func resolveStagePlatform(rawPlatform string, platformArgs []string) (string, error) {
-	expanded, err := util.ResolveEnvironmentReplacement(rawPlatform, platformArgs, false)
-	if err != nil {
-		return "", fmt.Errorf("resolving platform %s: %w", rawPlatform, err)
-	}
-	parsed, err := platforms.Parse(expanded)
-	if err != nil {
-		return "", fmt.Errorf("parsing platform %q: %w", expanded, err)
-	}
-	return platforms.Format(platforms.Normalize(parsed)), nil
-}
-
 // fetchRemoteConfigs looks up the needed base images concurrently to fill the manifest cache.
 // Errors are dropped, MakeKanikoStages repeats a failed lookup and reports it.
 func fetchRemoteConfigs(stages []instructions.Stage, stageByName map[string]int, buildTargets []bool, finalStage int, allStages bool, platformArgs []string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) {
@@ -691,7 +683,9 @@ func fetchRemoteConfigs(stages []instructions.Stage, stageByName map[string]int,
 			platform := opts.CustomPlatform
 			var err error
 			if config.FF.FromPlatform && stage.Platform != "" {
-				platform, err = resolveStagePlatform(stage.Platform, platformArgs)
+				expanded, expandErr := util.ResolveEnvironmentReplacement(stage.Platform, platformArgs, false)
+				parsed, parseErr := platforms.Parse(expanded)
+				platform, err = platforms.Format(platforms.Normalize(parsed)), errors.Join(expandErr, parseErr)
 			}
 			if err == nil && opts.RequireDigest {
 				_, err = name.NewDigest(stage.BaseName)
