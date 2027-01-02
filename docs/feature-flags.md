@@ -614,7 +614,6 @@ Becomes default in `v1.30.0`.
 
 kaniko fetches base and external images one after the other.
 Set this flag to `true` to fetch them in parallel.
-Requires `FF_KANIKO_SCOPED_REGISTRY_CERTIFICATES`.
 Defaults to `false`.
 Becomes default in `v1.30.0`.
 
