@@ -2,12 +2,10 @@ FROM debian:12.10 AS base
   FETCH debian:12.10
   UNPACK debian:12.10
 RUN touch base
-SAVE STAGE /kaniko/stages/0
 SAVE FILES [/base] /kaniko/deps/0
 CLEAN
 
 FROM base AS meta
-  UNPACK /kaniko/stages/0
 ENV META=1
 SAVE STAGE /kaniko/stages/1
 

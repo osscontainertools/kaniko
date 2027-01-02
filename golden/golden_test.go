@@ -191,7 +191,7 @@ var allTests = map[string][]types.GoldenTests{
 	"test_issue_mz338":       {testissuemz338.Tests},
 	"test_issue_mz487":       {testissuemz487.Tests},
 	"test_issue_mz480":       {testissuemz480.Tests},
-	"test_issue_mz523":       {testissuemz523.Tests, testissuemz523.FinalTests, testissuemz523.MetaTests, testissuemz523.VolumeTests},
+	"test_issue_mz523":       {testissuemz523.Tests, testissuemz523.FinalTests, testissuemz523.CopyTests, testissuemz523.MetaTests, testissuemz523.VolumeTests},
 	"test_issue_mz703":       {testissuemz703.Tests},
 	"test_issue_mz791":       {testissuemz791.Tests},
 	"test_issue_mz813":       {testissuemz813.Tests},

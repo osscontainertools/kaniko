@@ -7,6 +7,10 @@ RUN echo base > /base
 FROM base AS one
 RUN echo one >> /base && echo one > /one
 
+# a single FROM child takes over the filesystem without the stage being saved
+FROM one AS one-child
+RUN test "$(cat /one)" = one && echo child > /child
+
 FROM base AS two
 RUN test ! -e /one && test "$(cat /base)" = base && echo two > /two
 
@@ -20,4 +24,5 @@ FROM volume
 RUN echo hi > /data/y
 COPY --from=volume /volume-base /copied
 COPY --from=one /base /one /from-one/
+COPY --from=one-child /child /from-one/
 COPY --from=two /base /two /from-two/
