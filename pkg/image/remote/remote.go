@@ -82,6 +82,9 @@ func RetrieveRemoteImage(image string, opts config.RegistryOptions, customPlatfo
 }
 
 func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, customPlatform string) (v1.Image, []byte, error) {
+	if !config.FF.ParallelRegistryFetch {
+		return retrieveRemoteImageAndIndex(image, opts, customPlatform)
+	}
 	result, err, _ := manifestFlight.Do(customPlatform+" "+image, func() (any, error) {
 		img, index, err := retrieveRemoteImageAndIndex(image, opts, customPlatform)
 		return resolvedImage{image: img, index: index}, err
