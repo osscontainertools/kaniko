@@ -29,6 +29,7 @@ FF_KANIKO_COPY_SYMLINK_OWNER=true
 FF_KANIKO_DEFER_CACHE_PUSH=true
 FF_KANIKO_DOCKERFILE_UNSET=true
 FF_KANIKO_ENV_OVERRIDE_ARG=true
+FF_KANIKO_EXTRACT_DURING_DOWNLOAD=true
 FF_KANIKO_EXTRACT_FIFOS=true
 FF_KANIKO_FAST_SECUREJOIN=true
 FF_KANIKO_FIXED_UMASK=true
@@ -395,6 +396,13 @@ Docker applies Dockerfile word-expansion to a `COPY` or `ADD` heredoc body when 
 Set this flag to `true` to expand build args and env in unquoted `COPY` and `ADD` heredoc bodies.
 Defaults to `true`.
 Will be deprecated in `v1.30.0`.
+
+## Flag `FF_KANIKO_EXTRACT_DURING_DOWNLOAD`
+
+kaniko downloads all layers of a base image that is read more than once before it extracts the first one.
+Set this flag to `true` to extract layers while the later ones are still downloading.
+Defaults to `false`.
+Becomes default in `v1.30.0`.
 
 ## Flag `FF_KANIKO_EXTRACT_FIFOS`
 

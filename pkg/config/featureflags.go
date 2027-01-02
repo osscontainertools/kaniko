@@ -69,6 +69,7 @@ type FeatureFlags struct {
 	DockerfileUnset                bool
 	EnvOverrideArg                 bool
 	ExpandHeredoc                  bool
+	ExtractDuringDownload          bool
 	ExtractFifos                   bool
 	FastSecureJoin                 bool
 	FixedUmask                     bool
@@ -234,6 +235,7 @@ func InitFeatureFlags() {
 		DockerfileUnset:                featureFlag("FF_KANIKO_DOCKERFILE_UNSET", false),
 		EnvOverrideArg:                 featureFlag("FF_KANIKO_ENV_OVERRIDE_ARG", false),
 		ExpandHeredoc:                  featureFlag("FF_KANIKO_EXPAND_HEREDOC", true),
+		ExtractDuringDownload:          featureFlag("FF_KANIKO_EXTRACT_DURING_DOWNLOAD", false),
 		ExtractFifos:                   featureFlag("FF_KANIKO_EXTRACT_FIFOS", false),
 		FastSecureJoin:                 featureFlag("FF_KANIKO_FAST_SECUREJOIN", false),
 		FixedUmask:                     featureFlag("FF_KANIKO_FIXED_UMASK", false),
