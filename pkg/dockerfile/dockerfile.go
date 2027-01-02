@@ -692,7 +692,6 @@ type remoteConfigResult struct {
 	err    error
 }
 
-// Errors are returned through the map so the sequential loop handles them in deterministic stage order.
 func prefetchRemoteConfigs(stages []instructions.Stage, stageByName map[string]int, buildTargets []bool, finalStage int, allStages bool, platformArgs []string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) map[remoteConfigKey]remoteConfigResult {
 	needed := slices.Clone(buildTargets)
 	seen := map[remoteConfigKey]bool{}

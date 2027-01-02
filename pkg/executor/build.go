@@ -3351,7 +3351,6 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 				return nil
 			})
 		}
-		// errors are reported in stage order through errs
 		_ = group.Wait()
 	}
 
@@ -3404,7 +3403,6 @@ func prefetchSharedBases(images map[string]v1.Image, externalImageDigests map[st
 			return nil
 		})
 	}
-	// loadOrStoreSharedBase falls back to the registry image on failure
 	_ = group.Wait()
 
 	for i, digest := range digests {
