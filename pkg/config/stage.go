@@ -37,7 +37,8 @@ type KanikoStage struct {
 	Platform               string
 	Reset                  []string
 	Unpack                 bool
+	ForceUnpack            bool
 	BakeTarget             int
 	InheritFS              bool
-	KeepFS                 bool
+	CleanAfter             bool
 }

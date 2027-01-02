@@ -978,7 +978,7 @@ func Test_stageBuilder_build(t *testing.T) {
 		image              v1.Image
 		config             *v1.ConfigFile
 		stage              config.KanikoStage
-		crossStageDeps     bool
+		forceUnpack        bool
 		mockGetFSFromImage func(root string, img v1.Image, extract util.ExtractFunction) ([]string, error)
 		shouldInitSnapshot bool
 	}
@@ -1527,10 +1527,10 @@ RUN foobar
 			}
 		}(),
 		{
-			description:    "fs unpacked",
-			opts:           &config.KanikoOptions{InitialFSUnpacked: true},
-			stage:          config.KanikoStage{Index: 0},
-			crossStageDeps: true,
+			description: "fs unpacked",
+			opts:        &config.KanikoOptions{InitialFSUnpacked: true},
+			stage:       config.KanikoStage{Index: 0},
+			forceUnpack: true,
 			mockGetFSFromImage: func(_ string, _ v1.Image, _ util.ExtractFunction) ([]string, error) {
 				return nil, errors.New("getFSFromImage shouldn't be called if fs is already unpacked")
 			},
@@ -1576,9 +1576,10 @@ RUN foobar
 				_image = fakeImage{}
 			}
 			sb := &stageBuilder{
-				args:  dockerfile.NewBuildArgs([]string{}), // required or code will panic
-				image: _image,
-				cf:    cf,
+				args:        dockerfile.NewBuildArgs([]string{}), // required or code will panic
+				image:       _image,
+				cf:          cf,
+				forceUnpack: tc.forceUnpack,
 			}
 			originalPushCache := pushCache
 			defer func() { pushCache = originalPushCache }()
@@ -1605,7 +1606,7 @@ RUN foobar
 			if err != nil {
 				t.Errorf("failed to optimize instructions: %v", err)
 			}
-			_, err = sb.build(*compositeKey, tc.opts, util.FileContext{}, snap, tc.crossStageDeps, nil, map[int]string{}, nil, lc, ci, snapshot.PathRefs{}, func() error { return nil })
+			_, err = sb.build(*compositeKey, tc.opts, util.FileContext{}, snap, nil, map[int]string{}, nil, lc, ci, snapshot.PathRefs{}, func() error { return nil })
 			if err != nil {
 				t.Errorf("Expected error to be nil but was %v", err)
 			}
