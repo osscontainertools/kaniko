@@ -3263,8 +3263,8 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 	_, endResolve := timing.Scope("Resolving Extra Stage Digests")
 	defer endResolve()
 
-	seen := make(map[string]bool)
-	var uniqueFroms []string
+	externalImageDigests := make(map[string]string)
+	images := make(map[string]v1.Image)
 	for _, s := range stages {
 		for _, cmd := range s.Commands {
 			var froms []string
@@ -3293,114 +3293,39 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 					continue
 				}
 
-				if seen[from] {
+				if _, ok := images[from]; ok {
 					continue
 				}
-				seen[from] = true
-				uniqueFroms = append(uniqueFroms, from)
+
+				// This must be an image name, fetch its manifest.
+				logrus.Debugf("Found extra base image stage %s", from)
+				var sourceImage v1.Image
+				var err error
+				if config.FF.CacheCopyFrom {
+					sourceImage, err = image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
+				} else {
+					sourceImage, err = remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
+				}
+				if err != nil {
+					return nil, nil, err
+				}
+				digest, err := sourceImage.Digest()
+				if err != nil {
+					return nil, nil, err
+				}
+				externalImageDigests[from] = digest.String()
+				images[from] = sourceImage
 			}
 		}
-	}
-
-	results := make([]v1.Image, len(uniqueFroms))
-	digests := make([]string, len(uniqueFroms))
-	errs := make([]error, len(uniqueFroms))
-	fetch := func(i int) {
-		// This must be an image name, fetch its manifest.
-		from := uniqueFroms[i]
-		logrus.Debugf("Found extra base image stage %s", from)
-		if config.FF.CacheCopyFrom {
-			results[i], errs[i] = image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
-		} else {
-			results[i], errs[i] = remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
-		}
-		if errs[i] != nil {
-			return
-		}
-		digest, err := results[i].Digest()
-		digests[i], errs[i] = digest.String(), err
-	}
-	// without scoped certificates MakeTransport, which lookups call, appends to a pool other lookups read
-	parallel := config.FF.ParallelPull && config.FF.ScopedRegistryCertificates
-	if parallel {
-		var group errgroup.Group
-		group.SetLimit(8)
-		for i := range uniqueFroms {
-			group.Go(func() error {
-				fetch(i)
-				return nil
-			})
-		}
-		// errors are reported in stage order through errs
-		_ = group.Wait()
-	}
-
-	externalImageDigests := make(map[string]string, len(uniqueFroms))
-	images := make(map[string]v1.Image, len(uniqueFroms))
-	for i, from := range uniqueFroms {
-		if !parallel {
-			fetch(i)
-		}
-		if errs[i] != nil {
-			return nil, nil, errs[i]
-		}
-		externalImageDigests[from] = digests[i]
-		images[from] = results[i]
 	}
 	// MakeKanikoStages collects the same images in its own walk over the stages.
 	assert.Assert("executor.external-images.match", slices.Equal(slices.Sorted(maps.Keys(images)), slices.Sorted(slices.Values(externalImages))), "external images %v differ from %v", slices.Sorted(maps.Keys(images)), externalImages)
 	return externalImageDigests, images, nil
 }
 
-func loadOrStoreSharedBase(digest string, sourceImage v1.Image) v1.Image {
-	stored, err := loadSharedBase(digest)
-	if err == nil {
-		logrus.Infof("shared-base: loading %s from local store", digest)
-		return stored
-	}
-	stored, err = storeImage(digest, sourceImage)
-	if err != nil {
-		logrus.Warnf("shared-base: failed to store %s, using registry image: %v", digest, err)
-		return sourceImage
-	}
-	return stored
-}
-
-func prefetchSharedBases(images map[string]v1.Image, externalImageDigests map[string]string, sharedRemote map[string]bool) map[string]v1.Image {
-	byDigest := map[string]v1.Image{}
-	for name, digest := range externalImageDigests {
-		if sharedRemote[digest] {
-			byDigest[digest] = images[name]
-		}
-	}
-
-	digests := slices.Collect(maps.Keys(byDigest))
-	stored := make([]v1.Image, len(digests))
-	var group errgroup.Group
-	group.SetLimit(8)
-	for i, digest := range digests {
-		group.Go(func() error {
-			stored[i] = loadOrStoreSharedBase(digest, byDigest[digest])
-			return nil
-		})
-	}
-	// loadOrStoreSharedBase falls back to the registry image on failure
-	_ = group.Wait()
-
-	for i, digest := range digests {
-		byDigest[digest] = stored[i]
-	}
-	return byDigest
-}
-
 func downloadExtraStages(images map[string]v1.Image, externalImageDigests map[string]string, sharedRemote map[string]bool) error {
 	_, endFetch := timing.Scope("Fetching Extra Stages")
 	defer endFetch()
-
-	var storedShared map[string]v1.Image
-	if config.FF.ParallelPull && config.FF.SharedBaseCache {
-		storedShared = prefetchSharedBases(images, externalImageDigests, sharedRemote)
-	}
 
 	for name, digest := range externalImageDigests {
 		sourceImage := images[name]
@@ -3410,11 +3335,17 @@ func downloadExtraStages(images map[string]v1.Image, externalImageDigests map[st
 				return err
 			}
 		} else if sharedRemote[digest] {
-			stored, ok := storedShared[digest]
-			if ok {
+			stored, err := loadSharedBase(digest)
+			if err == nil {
+				logrus.Infof("shared-base: loading %s from local store", digest)
 				sourceImage = stored
 			} else {
-				sourceImage = loadOrStoreSharedBase(digest, sourceImage)
+				stored, err = storeImage(digest, sourceImage)
+				if err != nil {
+					logrus.Warnf("shared-base: failed to store %s, using registry image: %v", digest, err)
+				} else {
+					sourceImage = stored
+				}
 			}
 		}
 		if err := extractImageToDependencyDir(name, sourceImage); err != nil {
