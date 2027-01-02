@@ -107,11 +107,14 @@ func MakeTransport(opts config.RegistryOptions, registryName string) (http.Round
 
 	var key string
 	if pooled {
-		// the whole options blob is the key, so a caller asking for skip-tls-verify
+		// the options blob is the key, so a caller asking for skip-tls-verify
 		// never gets the transport built without it. RegistryOptions is strings,
-		// bools and maps of them, so marshalling cannot fail
-		encoded, _ := json.Marshal(opts)
-		key = registryName + "|" + string(encoded)
+		// bools and maps of them, so marshalling cannot fail.
+		// Downgrading one registry to HTTP/1.1 keeps the pools of the others.
+		keyOpts := opts
+		keyOpts.HTTP1Registries = nil
+		encoded, _ := json.Marshal(keyOpts)
+		key = fmt.Sprintf("%s|%t|%s", registryName, opts.HTTP1Registries.Contains(registryName), encoded)
 
 		transportMu.Lock()
 		defer transportMu.Unlock()
@@ -187,7 +190,7 @@ func makeTransport(opts config.RegistryOptions, registryName string) (*http.Tran
 		tr.TLSClientConfig.Certificates = []tls.Certificate{cert}
 	}
 
-	if config.FF.DisableHTTP2 {
+	if opts.ResolveHTTPVersion() == config.HTTPVersion11 || opts.HTTP1Registries.Contains(registryName) {
 		tr.ForceAttemptHTTP2 = false
 		if tr.TLSClientConfig == nil {
 			tr.TLSClientConfig = &tls.Config{}

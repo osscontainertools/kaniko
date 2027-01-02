@@ -294,6 +294,7 @@ var KanikoEnv = []string{
 	"FF_KANIKO_PRECOMPILE_DOCKERIGNORE=1",
 	"FF_KANIKO_PRESERVE_MOUNTED_SYMLINKS=1",
 	"FF_KANIKO_PROBE_CREDENTIALS=1",
+	"FF_KANIKO_PROBE_UPLOAD_WINDOW=1",
 	"FF_KANIKO_REGISTRY_MAP_PATH_PREFIX=1",
 	"FF_KANIKO_REJECT_FORWARD_STAGE_REFS=1",
 	"FF_KANIKO_REPRODUCIBLE_PRESERVE_BASE_LAYERS=1",
@@ -1246,6 +1247,7 @@ var expectedWarnings = map[string]string{
 	"Dockerfile_test_mounted_symlink_kaniko":       "which leads into an ignored path",
 	"Dockerfile_test_mounted_symlink_below_target": "which leads into an ignored path",
 	"Dockerfile_test_issue_mz1371":                 "which leads into an ignored path",
+	"Dockerfile_test_http_version_downgrade":       "of HTTP/2 upload window",
 }
 
 func checkNoWarnings(dockerfile string, out []byte) error {

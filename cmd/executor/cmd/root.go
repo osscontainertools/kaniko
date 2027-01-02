@@ -317,6 +317,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 	checks := errgroup.Group{}
 	if !opts.Dryrun {
 		var pushing []*config.KanikoOptions
+		probed := map[string]bool{}
 		for _, target := range targets {
 			topts := *opts
 			if err := ApplyTarget(&topts, target); err != nil {
@@ -329,7 +330,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		checkPush := func() error {
 			for _, topts := range pushing {
 				check := timing.Start("Checking push permissions")
-				err := executor.CheckPushPermissions(topts)
+				http1Registries, err := executor.CheckPushPermissions(topts, probed)
 				check.End()
 				if err != nil {
 					logrus.Warnf("make sure you entered the correct tag name, that you are authenticated correctly, and try again.")
@@ -347,13 +348,15 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 					}
 					return fmt.Errorf("error checking push permissions: %w", err)
 				}
+				opts.HTTP1Registries = append(opts.HTTP1Registries, http1Registries...)
 			}
 			return nil
 		}
 		// without scoped certificates MakeTransport, which the build calls too, appends to a pool the checks read,
-		// and --pre-cleanup can delete a certificate file before a check has loaded it
+		// and --pre-cleanup can delete a certificate file before a check has loaded it.
+		// A probe of the upload window fills in opts.HTTP1Registries, which the build reads.
 		checks.Go(checkPush)
-		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates || opts.PreCleanup {
+		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates || opts.PreCleanup || opts.ResolveHTTPVersion() == config.HTTPVersionAuto {
 			err := checks.Wait()
 			if err != nil {
 				return err
@@ -612,6 +615,7 @@ func AddRegistryOptionsFlags(cmd *cobra.Command, opts *config.RegistryOptions) {
 	cmd.Flags().VarP(&opts.RegistryMirrors, "registry-mirror", "", "Registry mirror to use as pull-through cache instead of docker.io. Set it repeatedly for multiple mirrors.")
 	cmd.Flags().BoolVarP(&opts.SkipDefaultRegistryFallback, "skip-default-registry-fallback", "", false, "If an image is not found on any mirrors (defined with registry-mirror) do not fallback to the default registry. If registry-mirror is not defined, this flag is ignored.")
 	cmd.Flags().VarP(&opts.CredentialHelpers, "credential-helpers", "", "Use these credential helpers automatically, select from (env, google, ecr, acr, gitlab). Set it repeatedly for multiple helpers, defaults to all, set it to empty string to deactivate.")
+	cmd.Flags().VarP(&opts.HTTPVersion, "http-version", "", "HTTP version for registry connections (auto, 1.1, 2). Defaults to 2.")
 }
 
 // addHiddenFlags marks certain flags as hidden from the executor help text

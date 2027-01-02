@@ -42,6 +42,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -3663,6 +3664,128 @@ func TestCustomPlatformVariant(t *testing.T) {
 	testutil.CheckDeepEqual(t, "linux", cfg.OS)
 	testutil.CheckDeepEqual(t, "arm", cfg.Architecture)
 	testutil.CheckDeepEqual(t, "v7", cfg.Variant)
+}
+
+func TestHTTPVersion(t *testing.T) {
+	registry, err := url.Parse("http://localhost:5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		description string
+		flags       []string
+		window      int
+		connWindow  int
+		holdProbe   bool
+		basicAuth   bool
+		warning     bool
+		proto       string
+	}{
+		{description: "auto with a small window and a server that waits for the body", flags: []string{"--http-version=auto"}, window: 64 << 10, holdProbe: true, warning: true, proto: "HTTP/1.1"},
+		{description: "auto with a small connection window", flags: []string{"--http-version=auto"}, window: 2 << 20, connWindow: 65535, warning: true, proto: "HTTP/1.1"},
+		{description: "auto with a large window", flags: []string{"--http-version=auto"}, window: 2 << 20, connWindow: 4 << 20, holdProbe: true, proto: "HTTP/2.0"},
+		{description: "2 with a small window", flags: []string{"--http-version=2"}, window: 64 << 10, proto: "HTTP/2.0"},
+		{description: "feature flag with a small window behind basic auth", window: 64 << 10, basicAuth: true, warning: true, proto: "HTTP/1.1"},
+	}
+
+	for i, test := range tests {
+		t.Run(test.description, func(t *testing.T) {
+			var mu sync.Mutex
+			uploads := map[string]string{}
+			probeHeld := make(chan time.Duration, 1)
+			proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+				r.SetURL(registry)
+				// the registry builds upload locations from these
+				r.Out.Host = r.In.Host
+				r.SetXForwarded()
+			}}
+			credentials := types.AuthConfig{Username: "kaniko", Password: "secret"}
+			server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				user, password, _ := r.BasicAuth()
+				if test.basicAuth && (user != credentials.Username || password != credentials.Password) {
+					w.Header().Set("WWW-Authenticate", `Basic realm="registry"`)
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
+				// the probe patches the all-zero upload
+				probe := strings.HasSuffix(r.URL.Path, "/00000000-0000-0000-0000-000000000000")
+				if probe && test.holdProbe {
+					start := time.Now()
+					<-r.Context().Done()
+					probeHeld <- time.Since(start)
+					return
+				}
+				data := r.Method == http.MethodPatch || r.Method == http.MethodPut
+				if data && !probe && strings.Contains(r.URL.Path, "/blobs/uploads/") {
+					mu.Lock()
+					uploads[r.Method+" "+r.URL.Path] = r.Proto
+					mu.Unlock()
+				}
+				proxy.ServeHTTP(w, r)
+			}))
+			// go-containerregistry uses plain http for 127.0.0.1 and localhost
+			listener, err := net.Listen("tcp", "127.0.0.2:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			server.Listener.Close()
+			server.Listener = listener
+			server.EnableHTTP2 = true
+			server.Config.HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: test.window, MaxReceiveBufferPerConnection: test.connWindow}
+			server.StartTLS()
+			defer server.Close()
+			addr := listener.Addr().String()
+
+			// blobs the registry already has are not uploaded
+			contextDir := t.TempDir()
+			content := fmt.Sprintf("%s %d", t.Name(), time.Now().UnixNano())
+			for name, data := range map[string]string{"Dockerfile": "FROM scratch\nCOPY content /\n", "content": content} {
+				err = os.WriteFile(filepath.Join(contextDir, name), []byte(data), 0o644)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			dockerConfig := ""
+			if test.basicAuth {
+				dockerConfig = writeDockerConfig(t, map[string]types.AuthConfig{addr: credentials})
+			}
+			kanikoArgs := append([]string{"--skip-tls-verify-registry", addr}, test.flags...)
+			destination := fmt.Sprintf("%s/http-version-%d", addr, i)
+			// the name selects the entry in expectedWarnings, the build reads /workspace/Dockerfile
+			dockerfile := "Dockerfile"
+			if test.warning {
+				dockerfile = "Dockerfile_test_http_version_downgrade"
+			}
+			_, err = buildKanikoImage(t, "", dockerfile, nil, kanikoArgs, destination, contextDir, "", dockerConfig)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if test.holdProbe {
+				select {
+				case held := <-probeHeld:
+					// a small window is only known once the 5s probe timeout passes
+					if !test.warning && held > 3*time.Second {
+						t.Errorf("probe waited out a large window, held for %s", held)
+					}
+				case <-time.After(10 * time.Second):
+					t.Error("no probe recorded")
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(uploads) == 0 {
+				t.Error("no blob uploads recorded")
+			}
+			for request, proto := range uploads {
+				if proto != test.proto {
+					t.Errorf("expected %s, got %s for %s", test.proto, proto, request)
+				}
+			}
+		})
+	}
 }
 
 func diffociCmd(image1, image2, platform string, flags ...string) *exec.Cmd {
