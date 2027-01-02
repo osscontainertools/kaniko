@@ -37,9 +37,8 @@ type KanikoStage struct {
 	Platform               string
 	Reset                  []string
 	Unpack                 bool
-	// ForceUnpack unpacks the stage whatever its commands require.
-	ForceUnpack bool
-	BakeTarget  int
-	InheritFS   bool
-	CleanAfter  bool
+	ForceUnpack            bool
+	BakeTarget             int
+	InheritFS              bool
+	CleanAfter             bool
 }
