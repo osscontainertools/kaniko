@@ -45,11 +45,10 @@ type prefetchChunk struct {
 }
 
 type prefetchedLayer struct {
-	opened   chan struct{}
-	openErr  error
-	chunks   chan prefetchChunk
-	cancel   context.CancelFunc
-	consumed bool
+	opened  chan struct{}
+	openErr error
+	chunks  chan prefetchChunk
+	cancel  context.CancelFunc
 }
 
 type layerPrefetcher struct {
@@ -57,7 +56,6 @@ type layerPrefetcher struct {
 	slots        []*prefetchedLayer
 	ctx          context.Context
 	cancel       context.CancelFunc
-	wg           sync.WaitGroup
 	nextToLaunch int
 }
 
@@ -95,9 +93,7 @@ func (p *layerPrefetcher) launch(i int) {
 	slot := p.slots[i]
 	layerCtx, layerCancel := context.WithCancel(p.ctx)
 	slot.cancel = layerCancel
-	p.wg.Add(1)
 	go func(l v1.Layer, s *prefetchedLayer) {
-		defer p.wg.Done()
 		defer layerCancel()
 		defer close(s.chunks)
 		if layerCtx.Err() != nil {
@@ -148,32 +144,14 @@ func (p *layerPrefetcher) Open(i int) (io.ReadCloser, error) {
 	slot := p.slots[i]
 	<-slot.opened
 	if slot.openErr != nil {
-		slot.consumed = true
-		drainPrefetchChunks(slot.chunks)
 		return nil, slot.openErr
 	}
 	return &prefetchedReader{slot: slot, onClose: p.advance}, nil
 }
 
+// Close does not wait for the workers, one may be blocked in a stalled read.
 func (p *layerPrefetcher) Close() {
 	p.cancel()
-	for i := range p.nextToLaunch {
-		slot := p.slots[i]
-		if slot.consumed {
-			continue
-		}
-		slot.consumed = true
-		drainPrefetchChunks(slot.chunks)
-	}
-	p.wg.Wait()
-}
-
-func drainPrefetchChunks(ch <-chan prefetchChunk) {
-	for chunk := range ch {
-		if chunk.buf != nil {
-			prefetchBufPool.Put(chunk.buf)
-		}
-	}
 }
 
 type prefetchedReader struct {
@@ -229,9 +207,7 @@ func (r *prefetchedReader) Close() error {
 		r.cur = prefetchChunk{}
 		r.off = 0
 	}
-	r.slot.consumed = true
 	r.slot.cancel()
-	drainPrefetchChunks(r.slot.chunks)
 	r.onClose()
 	return nil
 }
