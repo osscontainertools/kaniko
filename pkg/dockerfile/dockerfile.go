@@ -40,6 +40,8 @@ import (
 	image_util "github.com/osscontainertools/kaniko/pkg/image"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 )
 
 var GetRemoteConfig = getRemoteConfig
@@ -420,6 +422,13 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		buildTargets[x] = true
 	}
 	allStages := opts.WarmerMode && len(opts.Target) == 0
+	// without scoped certificates MakeTransport, which lookups call, appends to a pool other lookups read
+	if config.FF.ParallelRegistryFetch && config.FF.ScopedRegistryCertificates {
+		err := fetchRemoteConfigs(stages, stageByName, buildTargets, finalStage, allStages, platformArgs, metaArgs, opts)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 	for i := finalStage; i >= 0; i-- {
 		if !allStages && !buildTargets[i] && stagesDependencies[i] == 0 && copyDependencies[i] == 0 {
 			continue
@@ -658,6 +667,82 @@ func getRemoteConfig(baseName, platform string, metaArgs []instructions.ArgComma
 		return v1.Config{}, "", err
 	}
 	return cfg.Config, digest.String(), nil
+}
+
+// fetchRemoteConfigs looks up the needed base images concurrently to fill the manifest cache.
+// ONBUILD is not applied, MakeKanikoStages looks up a stage that only ONBUILD references.
+func fetchRemoteConfigs(stages []instructions.Stage, stageByName map[string]int, buildTargets []bool, finalStage int, allStages bool, platformArgs []string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) error {
+	var group errgroup.Group
+	group.SetLimit(8)
+	defer func() { _ = group.Wait() }()
+	var flight singleflight.Group
+	needed := slices.Clone(buildTargets)
+	for i := finalStage; i >= 0; i-- {
+		if !allStages && !needed[i] {
+			continue
+		}
+		stage := stages[i]
+		baseImageIndex := BaseImageIndex(i, stages)
+		if baseImageIndex != -1 {
+			needed[baseImageIndex] = true
+		} else if stage.BaseName != constants.NoBaseImage {
+			platform := opts.CustomPlatform
+			if config.FF.FromPlatform && stage.Platform != "" {
+				expanded, err := util.ResolveEnvironmentReplacement(stage.Platform, platformArgs, false)
+				if err != nil {
+					return fmt.Errorf("stage %d: resolving platform %s: %w", i, stage.Platform, err)
+				}
+				parsed, err := platforms.Parse(expanded)
+				if err != nil {
+					return fmt.Errorf("stage %d: parsing platform %q: %w", i, expanded, err)
+				}
+				platform = platforms.Format(platforms.Normalize(parsed))
+			}
+			if opts.RequireDigest {
+				_, err := name.NewDigest(stage.BaseName)
+				if err != nil {
+					return fmt.Errorf("stage %d: --require-digest: %w", i, err)
+				}
+			}
+			group.Go(func() error {
+				// stages sharing a base would otherwise all miss the manifest cache at once
+				_, err, _ := flight.Do(platform+" "+stage.BaseName, func() (any, error) {
+					_, _, err := GetRemoteConfig(stage.BaseName, platform, metaArgs, opts)
+					return nil, err
+				})
+				if opts.WarmerMode {
+					// MakeKanikoStages warns and carries on
+					return nil
+				}
+				return err
+			})
+		}
+		err := resolveCrossStageCommands(stage.Commands, stageByName, len(stages))
+		if err != nil {
+			return fmt.Errorf("stage %d: %w", i, err)
+		}
+		for _, c := range stage.Commands {
+			switch cmd := c.(type) {
+			case *instructions.CopyCommand:
+				if copyFromIndex, err := strconv.Atoi(cmd.From); err == nil && copyFromIndex >= i {
+					return fmt.Errorf("%s refers to invalid stage: %d", cmd, copyFromIndex)
+				} else if err == nil {
+					needed[copyFromIndex] = true
+				}
+			case *instructions.RunCommand:
+				if config.FF.RunCrossStageBindMount {
+					for _, m := range CrossStageMounts(cmd) {
+						if fromIndex, err := strconv.Atoi(m.From); err == nil && fromIndex >= i {
+							return fmt.Errorf("%s refers to invalid stage: %d", cmd, fromIndex)
+						} else if err == nil {
+							needed[fromIndex] = true
+						}
+					}
+				}
+			}
+		}
+	}
+	return group.Wait()
 }
 
 func filterOnBuild(cmds []instructions.Command) []instructions.Command {

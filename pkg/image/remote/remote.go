@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
@@ -43,6 +44,7 @@ type manifestKey struct {
 }
 
 var (
+	manifestMu    sync.Mutex
 	manifestCache = make(map[manifestKey]resolvedImage)
 	GetImage      = getImage
 )
@@ -81,7 +83,9 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 	logrus.Infof("Retrieving image manifest %s", image)
 
 	key := manifestKey{image, customPlatform}
+	manifestMu.Lock()
 	cached, ok := manifestCache[key]
+	manifestMu.Unlock()
 	if ok {
 		logrus.Infof("Returning cached image manifest")
 		return cached.image, cached.index, nil
@@ -124,7 +128,9 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 				continue
 			}
 
+			manifestMu.Lock()
 			manifestCache[key] = remoteImage
+			manifestMu.Unlock()
 			if config.FF.CrossRepoMount {
 				// a registry-map implies that the original also holds the image,
 				// and we might push there, so record it as a possible mount reference too.
@@ -162,7 +168,9 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 
 	var remoteImage resolvedImage
 	if remoteImage, err = util.RetryWithResult(retryFunc, opts.ImageDownloadRetry, 1000); remoteImage.image != nil {
+		manifestMu.Lock()
 		manifestCache[key] = remoteImage
+		manifestMu.Unlock()
 		if config.FF.CrossRepoMount {
 			mounts.RecordImage(remoteImage.image, ref.Context())
 		}

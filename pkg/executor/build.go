@@ -3283,6 +3283,24 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 	_, endResolve := timing.Scope("Resolving Extra Stage Digests")
 	defer endResolve()
 
+	// without scoped certificates MakeTransport, which lookups call, appends to a pool other lookups read
+	if config.FF.ParallelRegistryFetch && config.FF.ScopedRegistryCertificates {
+		// fills the manifest cache, the loop below repeats a failed lookup and reports it
+		var group errgroup.Group
+		group.SetLimit(8)
+		for _, from := range externalImages {
+			group.Go(func() error {
+				if config.FF.CacheCopyFrom {
+					_, _ = image_util.RetrieveSourceImageInternal(from, opts.CustomPlatform, false, 0, nil, opts)
+				} else {
+					_, _ = remote.RetrieveRemoteImage(from, opts.RegistryOptions, opts.CustomPlatform)
+				}
+				return nil
+			})
+		}
+		_ = group.Wait()
+	}
+
 	externalImageDigests := make(map[string]string)
 	images := make(map[string]v1.Image)
 	for _, s := range stages {
@@ -3346,6 +3364,29 @@ func resolveExtraStageDigests(stages []config.KanikoStage, externalImages []stri
 func downloadExtraStages(images map[string]v1.Image, externalImageDigests map[string]string, sharedRemote map[string]bool) error {
 	_, endFetch := timing.Scope("Fetching Extra Stages")
 	defer endFetch()
+
+	if config.FF.ParallelRegistryFetch && config.FF.SharedBaseCache {
+		// several names can share a digest, and one digest must not be stored twice at once
+		byDigest := map[string]v1.Image{}
+		for name, digest := range externalImageDigests {
+			if sharedRemote[digest] {
+				byDigest[digest] = images[name]
+			}
+		}
+		var group errgroup.Group
+		group.SetLimit(8)
+		for digest, image := range byDigest {
+			group.Go(func() error {
+				_, err := loadSharedBase(digest)
+				if err != nil {
+					// the loop below retries a failed store and warns about it
+					_, _ = storeImage(digest, image)
+				}
+				return nil
+			})
+		}
+		_ = group.Wait()
+	}
 
 	for name, digest := range externalImageDigests {
 		sourceImage := images[name]
