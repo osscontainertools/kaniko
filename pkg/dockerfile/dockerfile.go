@@ -27,7 +27,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/containerd/platforms"
 	"github.com/google/go-containerregistry/pkg/name"
@@ -41,6 +40,7 @@ import (
 	image_util "github.com/osscontainertools/kaniko/pkg/image"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
 )
 
 var GetRemoteConfig = getRemoteConfig
@@ -421,10 +421,9 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 		buildTargets[x] = true
 	}
 	allStages := opts.WarmerMode && len(opts.Target) == 0
-	var prefetched map[remoteConfigKey]remoteConfigResult
 	// without scoped certificates MakeTransport, which lookups call, appends to a pool other lookups read
 	if config.FF.ParallelRegistryFetch && config.FF.ScopedRegistryCertificates {
-		prefetched = prefetchRemoteConfigs(stages, stageByName, buildTargets, finalStage, allStages, platformArgs, metaArgs, opts)
+		fetchRemoteConfigs(stages, stageByName, buildTargets, finalStage, allStages, platformArgs, metaArgs, opts)
 	}
 	for i := finalStage; i >= 0; i-- {
 		if !allStages && !buildTargets[i] && stagesDependencies[i] == 0 && copyDependencies[i] == 0 {
@@ -462,12 +461,7 @@ func MakeKanikoStages(opts *config.KanikoOptions, stages []instructions.Stage, m
 					return nil, nil, fmt.Errorf("stage %d: --require-digest: %w", i, err)
 				}
 			}
-			res, ok := prefetched[remoteConfigKey{baseName: stage.BaseName, platform: platform}]
-			if ok {
-				baseConfig, baseImageDigest, err = res.cfg, res.digest, res.err
-			} else {
-				baseConfig, baseImageDigest, err = GetRemoteConfig(stage.BaseName, platform, metaArgs, opts)
-			}
+			baseConfig, baseImageDigest, err = GetRemoteConfig(stage.BaseName, platform, metaArgs, opts)
 			if err != nil && opts.WarmerMode {
 				logrus.Warnf("Ignoring ONBUILD of %s: %v", stage.BaseName, err)
 			} else if err != nil {
@@ -679,118 +673,61 @@ func resolveStagePlatform(rawPlatform string, platformArgs []string) (string, er
 	return platforms.Format(platforms.Normalize(parsed)), nil
 }
 
-const maxRemoteConfigConcurrency = 8
-
-type remoteConfigKey struct {
-	baseName string
-	platform string
-}
-
-type remoteConfigResult struct {
-	cfg    v1.Config
-	digest string
-	err    error
-}
-
-func prefetchRemoteConfigs(stages []instructions.Stage, stageByName map[string]int, buildTargets []bool, finalStage int, allStages bool, platformArgs []string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) map[remoteConfigKey]remoteConfigResult {
+// fetchRemoteConfigs looks up the needed base images concurrently to fill the manifest cache.
+// Errors are dropped, MakeKanikoStages repeats a failed lookup and reports it.
+func fetchRemoteConfigs(stages []instructions.Stage, stageByName map[string]int, buildTargets []bool, finalStage int, allStages bool, platformArgs []string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) {
+	var group errgroup.Group
+	group.SetLimit(8)
 	needed := slices.Clone(buildTargets)
-	seen := map[remoteConfigKey]bool{}
-	var keys []remoteConfigKey
-
 	for i := finalStage; i >= 0; i-- {
 		if !allStages && !needed[i] {
 			continue
 		}
 		stage := stages[i]
-		baseIdx := BaseImageIndex(i, stages)
-		switch {
-		case baseIdx != -1:
-			needed[baseIdx] = true
-		case stage.BaseName != constants.NoBaseImage:
+		baseImageIndex := BaseImageIndex(i, stages)
+		if baseImageIndex != -1 {
+			needed[baseImageIndex] = true
+		} else if stage.BaseName != constants.NoBaseImage {
 			platform := opts.CustomPlatform
+			var err error
 			if config.FF.FromPlatform && stage.Platform != "" {
-				resolved, err := resolveStagePlatform(stage.Platform, platformArgs)
-				if err != nil {
-					// MakeKanikoStages reports the stage-indexed error in order.
-					break
-				}
-				platform = resolved
+				platform, err = resolveStagePlatform(stage.Platform, platformArgs)
 			}
-			if opts.RequireDigest {
-				_, err := name.NewDigest(stage.BaseName)
-				if err != nil {
-					// MakeKanikoStages reports the stage-indexed error in order.
-					break
-				}
+			if err == nil && opts.RequireDigest {
+				_, err = name.NewDigest(stage.BaseName)
 			}
-			key := remoteConfigKey{baseName: stage.BaseName, platform: platform}
-			if !seen[key] {
-				seen[key] = true
-				keys = append(keys, key)
+			if err == nil {
+				group.Go(func() error {
+					_, _, _ = GetRemoteConfig(stage.BaseName, platform, metaArgs, opts)
+					return nil
+				})
+			}
+		}
+		need := func(from string) {
+			idx, ok := stageByName[strings.ToLower(from)]
+			if !ok {
+				var err error
+				idx, err = strconv.Atoi(from)
+				ok = err == nil
+			}
+			if ok && idx >= 0 && idx < i {
+				needed[idx] = true
 			}
 		}
 		for _, c := range stage.Commands {
 			switch cmd := c.(type) {
 			case *instructions.CopyCommand:
-				idx, ok := resolveStageRef(cmd.From, stageByName, i)
-				if ok {
-					needed[idx] = true
-				}
+				need(cmd.From)
 			case *instructions.RunCommand:
 				if config.FF.RunCrossStageBindMount {
 					for _, m := range CrossStageMounts(cmd) {
-						idx, ok := resolveStageRef(m.From, stageByName, i)
-						if ok {
-							needed[idx] = true
-						}
+						need(m.From)
 					}
 				}
 			}
 		}
 	}
-
-	if len(keys) <= 1 {
-		return nil
-	}
-
-	results := make([]remoteConfigResult, len(keys))
-	sem := make(chan struct{}, maxRemoteConfigConcurrency)
-	var wg sync.WaitGroup
-	for i, key := range keys {
-		sem <- struct{}{}
-		wg.Add(1)
-		go func(i int, key remoteConfigKey) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			cfg, digest, err := GetRemoteConfig(key.baseName, key.platform, metaArgs, opts)
-			results[i] = remoteConfigResult{cfg: cfg, digest: digest, err: err}
-		}(i, key)
-	}
-	wg.Wait()
-
-	out := make(map[remoteConfigKey]remoteConfigResult, len(keys))
-	for i, key := range keys {
-		out[key] = results[i]
-	}
-	return out
-}
-
-func resolveStageRef(from string, stageByName map[string]int, currentStage int) (int, bool) {
-	if from == "" {
-		return 0, false
-	}
-	idx, ok := stageByName[strings.ToLower(from)]
-	if !ok {
-		parsed, err := strconv.Atoi(from)
-		if err != nil {
-			return 0, false
-		}
-		idx = parsed
-	}
-	if idx < 0 || idx >= currentStage {
-		return 0, false
-	}
-	return idx, true
+	_ = group.Wait()
 }
 
 func filterOnBuild(cmds []instructions.Command) []instructions.Command {

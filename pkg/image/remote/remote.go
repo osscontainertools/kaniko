@@ -31,6 +31,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/singleflight"
 )
 
 type resolvedImage struct {
@@ -43,26 +44,17 @@ type manifestKey struct {
 	platform string
 }
 
-type manifestCall struct {
-	done chan struct{}
-	img  resolvedImage
-	err  error
-}
-
 var (
-	manifestMu       sync.Mutex
-	manifestCache    = make(map[manifestKey]resolvedImage)
-	manifestInFlight = make(map[manifestKey]*manifestCall)
-	GetImage         = getImage
+	manifestMu     sync.Mutex
+	manifestCache  = make(map[manifestKey]resolvedImage)
+	manifestFlight singleflight.Group
+	GetImage       = getImage
 )
 
 // ResetManifestCache forgets every resolved image, so the next lookup records
 // its mount source again after a mounts.Reset.
 func ResetManifestCache() {
-	manifestMu.Lock()
-	defer manifestMu.Unlock()
 	manifestCache = make(map[manifestKey]resolvedImage)
-	manifestInFlight = make(map[manifestKey]*manifestCall)
 }
 
 func getImage(ref name.Reference, options ...remote.Option) (v1.Image, []byte, error) {
@@ -93,39 +85,24 @@ func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, cust
 	logrus.Infof("Retrieving image manifest %s", image)
 
 	key := manifestKey{image, customPlatform}
-	manifestMu.Lock()
-	cached, ok := manifestCache[key]
-	inFlight, waiting := manifestInFlight[key]
-	switch {
-	case ok:
-		manifestMu.Unlock()
-		logrus.Infof("Returning cached image manifest")
-		return cached.image, cached.index, nil
-	case waiting:
-		manifestMu.Unlock()
-		<-inFlight.done
-		return inFlight.img.image, inFlight.img.index, inFlight.err
-	}
-	call := &manifestCall{done: make(chan struct{})}
-	manifestInFlight[key] = call
-	manifestMu.Unlock()
-
-	var remoteImage resolvedImage
-	var err error
-	defer func() {
+	result, err, _ := manifestFlight.Do(customPlatform+" "+image, func() (any, error) {
 		manifestMu.Lock()
-		if remoteImage.image != nil {
-			manifestCache[key] = remoteImage
-		}
-		call.img = remoteImage
-		call.err = err
-		delete(manifestInFlight, key)
-		close(call.done)
+		cached, ok := manifestCache[key]
 		manifestMu.Unlock()
-	}()
-
-	remoteImage, err = retrieveRemoteImageUncached(image, opts, customPlatform)
-	return remoteImage.image, remoteImage.index, err
+		if ok {
+			logrus.Infof("Returning cached image manifest")
+			return cached, nil
+		}
+		remoteImage, err := retrieveRemoteImageUncached(image, opts, customPlatform)
+		if remoteImage.image != nil {
+			manifestMu.Lock()
+			manifestCache[key] = remoteImage
+			manifestMu.Unlock()
+		}
+		return remoteImage, err
+	})
+	resolved := result.(resolvedImage)
+	return resolved.image, resolved.index, err
 }
 
 func retrieveRemoteImageUncached(image string, opts config.RegistryOptions, customPlatform string) (resolvedImage, error) {
