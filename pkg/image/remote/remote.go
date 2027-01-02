@@ -31,7 +31,6 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/timing"
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
-	"golang.org/x/sync/singleflight"
 )
 
 type resolvedImage struct {
@@ -45,10 +44,9 @@ type manifestKey struct {
 }
 
 var (
-	manifestMu     sync.Mutex
-	manifestCache  = make(map[manifestKey]resolvedImage)
-	manifestFlight singleflight.Group
-	GetImage       = getImage
+	manifestMu    sync.Mutex
+	manifestCache = make(map[manifestKey]resolvedImage)
+	GetImage      = getImage
 )
 
 // ResetManifestCache forgets every resolved image, so the next lookup records
@@ -82,18 +80,6 @@ func RetrieveRemoteImage(image string, opts config.RegistryOptions, customPlatfo
 }
 
 func RetrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, customPlatform string) (v1.Image, []byte, error) {
-	if !config.FF.ParallelRegistryFetch {
-		return retrieveRemoteImageAndIndex(image, opts, customPlatform)
-	}
-	result, err, _ := manifestFlight.Do(customPlatform+" "+image, func() (any, error) {
-		img, index, err := retrieveRemoteImageAndIndex(image, opts, customPlatform)
-		return resolvedImage{image: img, index: index}, err
-	})
-	resolved := result.(resolvedImage)
-	return resolved.image, resolved.index, err
-}
-
-func retrieveRemoteImageAndIndex(image string, opts config.RegistryOptions, customPlatform string) (v1.Image, []byte, error) {
 	logrus.Infof("Retrieving image manifest %s", image)
 
 	key := manifestKey{image, customPlatform}

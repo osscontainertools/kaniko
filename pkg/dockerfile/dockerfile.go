@@ -41,6 +41,7 @@ import (
 	"github.com/osscontainertools/kaniko/pkg/util"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 )
 
 var GetRemoteConfig = getRemoteConfig
@@ -670,6 +671,7 @@ func getRemoteConfig(baseName, platform string, metaArgs []instructions.ArgComma
 func fetchRemoteConfigs(stages []instructions.Stage, stageByName map[string]int, buildTargets []bool, finalStage int, allStages bool, platformArgs []string, metaArgs []instructions.ArgCommand, opts *config.KanikoOptions) {
 	var group errgroup.Group
 	group.SetLimit(8)
+	var flight singleflight.Group
 	needed := slices.Clone(buildTargets)
 	for i := finalStage; i >= 0; i-- {
 		if !allStages && !needed[i] {
@@ -692,7 +694,11 @@ func fetchRemoteConfigs(stages []instructions.Stage, stageByName map[string]int,
 			}
 			if err == nil {
 				group.Go(func() error {
-					_, _, _ = GetRemoteConfig(stage.BaseName, platform, metaArgs, opts)
+					// stages sharing a base would otherwise all miss the manifest cache at once
+					_, _, _ = flight.Do(platform+" "+stage.BaseName, func() (any, error) {
+						_, _, err := GetRemoteConfig(stage.BaseName, platform, metaArgs, opts)
+						return nil, err
+					})
 					return nil
 				})
 			}
