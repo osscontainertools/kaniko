@@ -356,7 +356,7 @@ func runBuildTargets(opts *config.KanikoOptions, targets []bake.ResolvedTarget, 
 		// and --pre-cleanup can delete a certificate file before a check has loaded it.
 		// A probe of the upload window fills in opts.HTTP1Registries, which the build reads.
 		checks.Go(checkPush)
-		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates || opts.PreCleanup || config.FF.ProbeUploadWindow {
+		if !config.FF.BackgroundPushCheck || !config.FF.ScopedRegistryCertificates || opts.PreCleanup || opts.ResolveHTTPVersion() == config.HTTPVersionAuto {
 			err := checks.Wait()
 			if err != nil {
 				return err
