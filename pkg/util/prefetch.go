@@ -37,7 +37,6 @@ var prefetchBufPool = sync.Pool{
 	},
 }
 
-// prefetchChunk carries either data (buf != nil, n > 0) or a terminal error (buf == nil).
 type prefetchChunk struct {
 	buf *[]byte
 	n   int
